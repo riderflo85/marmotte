@@ -5,6 +5,7 @@ of a subscription identifies the phone: nothing here writes it in an error beyon
 """
 
 import base64
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from pywebpush import webpush
 
 from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.models import Urgency
+from marmotte.notifications.utils.endpoints import is_push_service_endpoint
 from marmotte.notifications.utils.vapid import VapidKey
 from marmotte.notifications.utils.vapid import read_private_key
 
@@ -34,6 +36,8 @@ P256DH_BYTES = 65
 """Length of the browser's public key: an uncompressed P-256 point, ``0x04`` then its two coordinates."""
 AUTH_BYTES = 16
 """Length of the browser's authentication secret."""
+BASE64URL_PATTERN = re.compile(r"[A-Za-z0-9_-]*={0,2}")
+"""A base64url text, as the browsers write the keys of a subscription (with or without its ``=``)."""
 
 
 @dataclass(frozen=True)
@@ -155,7 +159,11 @@ class PywebpushSender:
     def send(self, target: PushTarget, message: PushMessage) -> SendResult:
         """Encrypt, sign and send ``message`` to ``target``, then say what the push service answered."""
         started = time.monotonic()
-        unusable = _unusable_keys(target)
+        # A row written another way than by the API must not make the Pi call an arbitrary host (SSRF).
+        if not is_push_service_endpoint(target.endpoint):
+            error_text = "endpoint is not the address of a known push service"
+            return SendResult(SendOutcome.FAILED, None, None, time.monotonic() - started, error_text)
+        unusable = unusable_keys(target.p256dh, target.auth)
         if unusable:
             # Checked here: pywebpush raises IndexError, not WebPushException, on an empty p256dh.
             return SendResult(SendOutcome.FAILED, None, None, time.monotonic() - started, unusable)
@@ -216,23 +224,29 @@ def _result_of(response: requests.Response, target: PushTarget, duration_s: floa
     return SendResult(outcome, status, _retry_after_s(response), duration_s, error)
 
 
-def _unusable_keys(target: PushTarget) -> str:
-    """Return why the keys of ``target`` cannot encrypt a message, or ``""`` when they have the right form."""
-    p256dh = _b64url_decode(target.p256dh)
-    if p256dh is None or len(p256dh) != P256DH_BYTES or p256dh[0] != 0x04:
+def unusable_keys(p256dh: str, auth: str) -> str:
+    """Return why the keys of a subscription cannot encrypt a message, or ``""`` when they have the right form.
+
+    Used when a phone subscribes, to refuse its keys at the door, and before each send. The reason never holds a key.
+    """
+    point = _b64url_decode(p256dh)
+    if point is None or len(point) != P256DH_BYTES or point[0] != 0x04:
         return f"unusable subscription keys: p256dh is not an uncompressed P-256 point ({P256DH_BYTES} bytes)"
-    auth = _b64url_decode(target.auth)
-    if auth is None or len(auth) != AUTH_BYTES:
+    secret = _b64url_decode(auth)
+    if secret is None or len(secret) != AUTH_BYTES:
         return f"unusable subscription keys: auth is not a {AUTH_BYTES}-byte secret"
     return ""
 
 
 def _b64url_decode(text: str) -> bytes | None:
     """Return the bytes of a base64url text, with or without its ``=``; ``None`` if it is not base64url."""
+    # b64decode silently drops what is not in its alphabet (a space, a newline) and takes "+" and "/": checked first.
+    if BASE64URL_PATTERN.fullmatch(text) is None:
+        return None
     unpadded = text.rstrip("=")
     try:
         return base64.urlsafe_b64decode(unpadded + "=" * (-len(unpadded) % 4))
-    except ValueError:  # binascii.Error, or a character that is not ASCII
+    except ValueError:  # binascii.Error: a length that no base64 text has
         return None
 
 

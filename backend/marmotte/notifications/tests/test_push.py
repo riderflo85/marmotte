@@ -341,6 +341,7 @@ class TestPywebpushSender:
             pytest.param("", _b64url(bytes(16)), id="empty"),
             pytest.param(_b64url(b"\x04" + bytes(10)), _b64url(bytes(16)), id="key-of-the-wrong-length"),
             pytest.param(_b64url(b"\x04" + bytes(64)), _b64url(bytes(16)), id="not-a-point-of-the-curve"),
+            pytest.param(PHONE_P256DH[:40] + "+" + PHONE_P256DH[41:], _b64url(bytes(16)), id="not-base64url"),
             pytest.param(_phone_public_key(), "", id="empty-auth"),
             pytest.param(_phone_public_key(), _b64url(bytes(8)), id="auth-of-the-wrong-length"),
         ],
@@ -359,6 +360,35 @@ class TestPywebpushSender:
         assert result.outcome == SendOutcome.FAILED
         assert result.http_status is None
         assert result.error
+        assert post.requests == []
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            "https://192.168.1.10/x",
+            "http://web.push.apple.com/x",
+            "https://evil.example\\.push.apple.com/x",
+            "https://127.0.0.1\\.push.apple.com/x",
+        ],
+    )
+    def test_endpoint_that_is_not_a_push_service_fails(
+        self, endpoint: str, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A row that did not come through the API cannot make the Pi call an arbitrary host: no request, FAILED."""
+        # GIVEN
+        webpush = FakeWebpush()
+        post = FakePost()
+        monkeypatch.setattr(push, "webpush", webpush)
+        monkeypatch.setattr(requests.Session, "post", post)
+        target = PushTarget(endpoint, PHONE_P256DH, PHONE_AUTH)
+        # WHEN
+        result = sender.send(target, _alert())
+        # THEN
+        assert result.outcome == SendOutcome.FAILED
+        assert result.http_status is None
+        assert result.error == "endpoint is not the address of a known push service"
+        assert endpoint not in result.error
+        assert webpush.calls == []
         assert post.requests == []
 
     @pytest.mark.parametrize("app_url", ["https://marmotte:8443", "marmotte.example:8443"])
