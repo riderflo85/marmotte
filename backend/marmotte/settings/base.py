@@ -12,3 +12,4 @@ from marmotte.settings.django.middlewares import *  # noqa: E402
 from marmotte.settings.django.paths import *  # noqa: E402
 from marmotte.settings.django.templates import *  # noqa: E402
 from marmotte.settings.project.data import *  # noqa: E402
+from marmotte.settings.project.notifications import *  # noqa: E402

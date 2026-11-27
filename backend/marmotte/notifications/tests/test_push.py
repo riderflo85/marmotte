@@ -1,0 +1,387 @@
+import base64
+import json
+import os
+import threading
+import time
+from datetime import UTC
+from datetime import datetime
+from http import HTTPStatus
+from pathlib import Path
+from uuid import uuid4
+
+import http_ece
+import pytest
+import requests
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+from django.utils import timezone
+from py_vapid import Vapid
+from py_vapid import Vapid01
+from pywebpush import WebPushException
+
+from marmotte.common.enums import NotificationKind
+from marmotte.notifications.models import PushSubscription
+from marmotte.notifications.tests.factories import make_phone
+from marmotte.notifications.utils import push
+from marmotte.notifications.utils.payload import build_message
+from marmotte.notifications.utils.push import PushMessage
+from marmotte.notifications.utils.push import PushTarget
+from marmotte.notifications.utils.push import PywebpushSender
+from marmotte.notifications.utils.push import SendOutcome
+from marmotte.notifications.utils.push import outcome_for_status
+from marmotte.notifications.utils.texts import notification_content
+from marmotte.notifications.utils.vapid import load_or_create_vapid_key
+
+EVENT_AT = datetime(2026, 1, 15, 13, 32, tzinfo=UTC)
+"""A winter event: 14:32 in Paris."""
+DEVICE_ID = "QGxDeviceIdentifier"
+"""The part of the endpoint that identifies the phone: it must never show in an error."""
+PHONE_P256DH = "B" + "A" * 86
+"""A browser public key of the right form (65 bytes, 0x04 first): enough where webpush is replaced."""
+PHONE_AUTH = "A" * 22
+"""A browser authentication secret of the right form (16 bytes)."""
+TARGET = PushTarget(endpoint=f"https://web.push.apple.com/{DEVICE_ID}", p256dh=PHONE_P256DH, auth=PHONE_AUTH)
+"""A subscription of an iPhone."""
+
+
+def _response(status: int, body: str = "", headers: dict[str, str] | None = None) -> requests.Response:
+    """Return an HTTP response of a push service, as requests builds it."""
+    response = requests.Response()
+    response.status_code = status
+    response.reason = HTTPStatus(status).phrase
+    response.headers.update(headers or {})
+    response._content = body.encode()
+    return response
+
+
+class FakeWebpush:
+    """Stands for ``pywebpush.webpush``: records each call, then answers or raises like the push service would."""
+
+    def __init__(self, answer: requests.Response | Exception | None = None) -> None:
+        self.answer = answer if answer is not None else _response(201)
+        self.calls: list[dict[str, object]] = []
+
+    def __call__(self, **kwargs: object) -> requests.Response:
+        claims = kwargs["vapid_claims"]
+        assert isinstance(claims, dict)
+        # Recorded as received: pywebpush then writes "aud" and "exp" into the dictionary it was given.
+        self.calls.append({**kwargs, "vapid_claims": dict(claims)})
+        claims |= {"aud": "https://web.push.apple.com", "exp": 1}
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+class FakePost:
+    """Stands for ``requests.Session.post``: records the HTTP request that the real pywebpush makes, and answers 201.
+
+    Set on the class, it receives no session: an object, unlike a function, is not bound to the instance.
+    """
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, dict[str, object]]] = []
+
+    def __call__(self, url: str, **kwargs: object) -> requests.Response:
+        self.requests.append((url, kwargs))
+        return _response(201)
+
+
+def _b64url(data: bytes) -> str:
+    """Return ``data`` in base64url without ``=``, as browsers write the keys of a subscription."""
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(text: str) -> bytes:
+    """Return the bytes of a base64url text written without ``=``."""
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def _phone_public_key() -> str:
+    """Return the public key of a new phone, as its browser gives it: uncompressed P-256 point in base64url."""
+    point = (
+        ec.generate_private_key(ec.SECP256R1())
+        .public_key()
+        .public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    )
+    return _b64url(point)
+
+
+def _alert() -> PushMessage:
+    """Return the message of a cry alert."""
+    return build_message(uuid4(), notification_content(NotificationKind.CRY, EVENT_AT), settings.APP_URL)
+
+
+@pytest.fixture
+def sender(tmp_path: Path) -> PywebpushSender:
+    """A real sender, with a VAPID key of its own."""
+    return PywebpushSender(load_or_create_vapid_key(tmp_path), settings.APP_URL)
+
+
+class TestOutcomeForStatus:
+    @pytest.mark.parametrize(
+        ("status", "outcome"),
+        [
+            (201, SendOutcome.SENT),
+            (200, SendOutcome.SENT),
+            (202, SendOutcome.SENT),
+            (404, SendOutcome.GONE),
+            (410, SendOutcome.GONE),
+            (400, SendOutcome.FAILED),
+            (413, SendOutcome.FAILED),
+            (403, SendOutcome.RETRY),
+            (429, SendOutcome.RETRY),
+            (500, SendOutcome.RETRY),
+            (503, SendOutcome.RETRY),
+        ],
+    )
+    def test_maps_the_http_status(self, status: int, outcome: SendOutcome) -> None:
+        """Each HTTP status of the push service gives what to do with the delivery."""
+        # WHEN
+        result = outcome_for_status(status)
+        # THEN
+        assert result == outcome
+
+
+@pytest.mark.django_db
+class TestPushTarget:
+    def test_of_copies_the_subscription(self) -> None:
+        """The target of a subscription has its endpoint and its keys."""
+        # GIVEN
+        phone = make_phone(endpoint="https://web.push.apple.com/abc")
+        # WHEN
+        target = PushTarget.of(PushSubscription.objects.get(phone=phone))
+        # THEN
+        assert target == PushTarget(endpoint="https://web.push.apple.com/abc", p256dh="client-key", auth="auth-secret")
+
+
+class TestPywebpushSender:
+    def test_passes_ttl_urgency_and_topic(self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The message goes out with its TTL, its Urgency and Topic headers, the VAPID claims and the timeout."""
+        # GIVEN
+        webpush = FakeWebpush()
+        monkeypatch.setattr(push, "webpush", webpush)
+        message = _alert()
+        # WHEN
+        result = sender.send(TARGET, message)
+        # THEN
+        assert result.outcome == SendOutcome.SENT
+        assert result.http_status == 201
+        assert result.error == ""
+        assert result.duration_s >= 0
+        [call] = webpush.calls
+        assert call["subscription_info"] == {
+            "endpoint": TARGET.endpoint,
+            "keys": {"p256dh": PHONE_P256DH, "auth": PHONE_AUTH},
+        }
+        assert call["data"] == message.payload
+        assert call["ttl"] == 600
+        assert call["headers"] == {"Urgency": "high", "Topic": message.topic}
+        assert call["vapid_claims"] == {"sub": "https://marmotte.example"}
+        assert isinstance(call["vapid_private_key"], Vapid01)
+        assert call["timeout"] == 8.0
+        assert isinstance(call["requests_session"], requests.Session)
+
+    @pytest.mark.parametrize("app_url", ["https://marmotte.example:8443", "https://marmotte.example:8443/"])
+    def test_subject_drops_the_port_of_the_app(
+        self, app_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The sub of the VAPID tokens is the scheme and host of the app: py_vapid refuses a port."""
+        # GIVEN
+        webpush = FakeWebpush()
+        monkeypatch.setattr(push, "webpush", webpush)
+        sender = PywebpushSender(load_or_create_vapid_key(tmp_path), app_url)
+        # WHEN
+        sender.send(TARGET, _alert())
+        # THEN
+        [call] = webpush.calls
+        assert call["vapid_claims"] == {"sub": "https://marmotte.example"}
+
+    def test_gives_fresh_claims_to_each_send(self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The claims that pywebpush fills in for one push service never reach the next send."""
+        # GIVEN
+        webpush = FakeWebpush()
+        monkeypatch.setattr(push, "webpush", webpush)
+        sender.send(TARGET, _alert())
+        # WHEN
+        sender.send(PushTarget("https://fcm.googleapis.com/fcm/send/xyz", PHONE_P256DH, PHONE_AUTH), _alert())
+        # THEN
+        assert webpush.calls[1]["vapid_claims"] == {"sub": "https://marmotte.example"}
+
+    def test_keeps_one_session_per_thread(self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Sends from one thread share their HTTP session; another thread gets its own."""
+        # GIVEN
+        webpush = FakeWebpush()
+        monkeypatch.setattr(push, "webpush", webpush)
+        # WHEN
+        sender.send(TARGET, _alert())
+        sender.send(TARGET, _alert())
+        other_thread = threading.Thread(target=sender.send, args=(TARGET, _alert()))
+        other_thread.start()
+        other_thread.join()
+        # THEN
+        first, second, third = (call["requests_session"] for call in webpush.calls)
+        assert first is second
+        assert third is not first
+
+    def test_maps_webpush_exception_to_result(self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A refusal of the push service gives its status, and the delay it asks for in seconds."""
+        # GIVEN
+        refusal = _response(429, '{"reason":"TooManyRequests"}', {"Retry-After": "30"})
+        monkeypatch.setattr(push, "webpush", FakeWebpush(WebPushException("Push failed", response=refusal)))
+        # WHEN
+        result = sender.send(TARGET, _alert())
+        # THEN
+        assert result.outcome == SendOutcome.RETRY
+        assert result.http_status == 429
+        assert result.retry_after_s == 30
+        assert result.error == 'HTTP 429 Too Many Requests: {"reason":"TooManyRequests"}'
+
+    @pytest.mark.parametrize("retry_after", ["Wed, 21 Oct 2026 07:28:00 GMT", "soon", "-5", "1.5", ""])
+    def test_ignores_a_retry_after_that_is_not_seconds(
+        self, retry_after: str, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only a whole number of seconds is kept from Retry-After: a date or anything else is left out."""
+        # GIVEN
+        refusal = _response(503, headers={"Retry-After": retry_after})
+        monkeypatch.setattr(push, "webpush", FakeWebpush(WebPushException("Push failed", response=refusal)))
+        # WHEN
+        result = sender.send(TARGET, _alert())
+        # THEN
+        assert result.outcome == SendOutcome.RETRY
+        assert result.http_status == 503
+        assert result.retry_after_s is None
+
+    def test_unknown_subscription_is_gone(self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A subscription that the push service no longer knows is gone, with the reason it gave."""
+        # GIVEN
+        refusal = _response(410, '{"reason":"Unregistered"}')
+        monkeypatch.setattr(push, "webpush", FakeWebpush(WebPushException("Push failed", response=refusal)))
+        # WHEN
+        result = sender.send(TARGET, _alert())
+        # THEN
+        assert result.outcome == SendOutcome.GONE
+        assert result.http_status == 410
+        assert "Unregistered" in result.error
+
+    def test_network_error_is_retried(self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A push service that cannot be reached is tried again later, without any HTTP status."""
+        # GIVEN
+        refusal = requests.ConnectionError(
+            f"HTTPSConnectionPool(host='web.push.apple.com', port=443): Max retries exceeded with url: /{DEVICE_ID}"
+        )
+        monkeypatch.setattr(push, "webpush", FakeWebpush(refusal))
+        # WHEN
+        result = sender.send(TARGET, _alert())
+        # THEN
+        assert result.outcome == SendOutcome.RETRY
+        assert result.http_status is None
+        assert result.retry_after_s is None
+        assert result.error == "ConnectionError (web.push.apple.com)"
+
+    def test_error_never_shows_the_endpoint(self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A push service that repeats the endpoint in its answer does not get it into the error."""
+        # GIVEN
+        refusal = _response(400, f"Bad request for {TARGET.endpoint}, token {DEVICE_ID}")
+        monkeypatch.setattr(push, "webpush", FakeWebpush(WebPushException("Push failed", response=refusal)))
+        # WHEN
+        result = sender.send(TARGET, _alert())
+        # THEN
+        assert result.outcome == SendOutcome.FAILED
+        assert DEVICE_ID not in result.error
+        assert "web.push.apple.com" in result.error
+
+    def test_real_pywebpush_encrypts_for_the_phone_and_signs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With the real pywebpush, the phone can decrypt the request, signed for the host of an app with a port."""
+        # GIVEN
+        phone_key = ec.generate_private_key(ec.SECP256R1())
+        phone_point = phone_key.public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+        )
+        auth_secret = os.urandom(16)
+        target = PushTarget(f"https://web.push.apple.com/{DEVICE_ID}", _b64url(phone_point), _b64url(auth_secret))
+        vapid_key = load_or_create_vapid_key(tmp_path)
+        sender = PywebpushSender(vapid_key, "https://marmotte.example:8443")
+        post = FakePost()
+        monkeypatch.setattr(requests.Session, "post", post)
+        message = _alert()
+        # WHEN
+        result = sender.send(target, message)
+        # THEN
+        assert result.outcome == SendOutcome.SENT, result.error
+        [(url, request)] = post.requests
+        assert url == target.endpoint
+        assert request["timeout"] == 8.0
+        headers = request["headers"]
+        assert isinstance(headers, dict)
+        assert headers["ttl"] == "600"
+        assert headers["urgency"] == "high"
+        assert headers["topic"] == message.topic
+        assert headers["content-encoding"] == "aes128gcm"
+        body = request["data"]
+        assert isinstance(body, bytes)
+        decrypted = http_ece.decrypt(body, private_key=phone_key, auth_secret=auth_secret, version="aes128gcm")
+        assert decrypted.decode() == message.payload
+        authorization = headers["authorization"]
+        assert Vapid.verify(authorization)
+        fields = dict(field.split("=", 1) for field in authorization.removeprefix("vapid ").split(","))
+        assert fields["k"] == vapid_key.public_key
+        claims = json.loads(_b64url_decode(fields["t"].split(".")[1]))
+        assert claims["sub"] == "https://marmotte.example"
+        assert claims["aud"] == "https://web.push.apple.com"
+        assert claims["exp"] > time.time() + 11 * 3600
+
+    @pytest.mark.parametrize(
+        ("p256dh", "auth"),
+        [
+            pytest.param("client-key", _b64url(bytes(16)), id="not-a-key"),
+            pytest.param("", _b64url(bytes(16)), id="empty"),
+            pytest.param(_b64url(b"\x04" + bytes(10)), _b64url(bytes(16)), id="key-of-the-wrong-length"),
+            pytest.param(_b64url(b"\x04" + bytes(64)), _b64url(bytes(16)), id="not-a-point-of-the-curve"),
+            pytest.param(_phone_public_key(), "", id="empty-auth"),
+            pytest.param(_phone_public_key(), _b64url(bytes(8)), id="auth-of-the-wrong-length"),
+        ],
+    )
+    def test_unusable_subscription_keys_fail(
+        self, p256dh: str, auth: str, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A subscription whose keys cannot be used fails at once, without any request."""
+        # GIVEN
+        post = FakePost()
+        monkeypatch.setattr(requests.Session, "post", post)
+        target = PushTarget(f"https://web.push.apple.com/{DEVICE_ID}", p256dh, auth)
+        # WHEN
+        result = sender.send(target, _alert())
+        # THEN
+        assert result.outcome == SendOutcome.FAILED
+        assert result.http_status is None
+        assert result.error
+        assert post.requests == []
+
+    @pytest.mark.parametrize("app_url", ["https://marmotte:8443", "marmotte.example:8443"])
+    def test_refuses_an_app_url_that_cannot_sign(self, app_url: str, tmp_path: Path) -> None:
+        """An address of the app that gives no valid VAPID subject stops the sender at once, naming the setting."""
+        # GIVEN
+        vapid_key = load_or_create_vapid_key(tmp_path)
+        # WHEN / THEN
+        with pytest.raises(ImproperlyConfigured, match="MARMOTTE_APP_URL"):
+            PywebpushSender(vapid_key, app_url)
+
+    @pytest.mark.hardware
+    def test_real_send(self) -> None:
+        """A test notification reaches a real phone subscribed with the key of the data folder."""
+        # GIVEN
+        subscription = os.environ.get("MARMOTTE_TEST_PUSH_SUBSCRIPTION")
+        if not subscription:
+            pytest.skip("MARMOTTE_TEST_PUSH_SUBSCRIPTION is not set (JSON of a subscription made with this key)")
+        data = json.loads(subscription)
+        target = PushTarget(endpoint=data["endpoint"], p256dh=data["keys"]["p256dh"], auth=data["keys"]["auth"])
+        sender = PywebpushSender(load_or_create_vapid_key(settings.DATA_DIR), settings.APP_URL)
+        content = notification_content(NotificationKind.TEST, timezone.now())
+        # WHEN
+        result = sender.send(target, build_message(uuid4(), content, settings.APP_URL))
+        # THEN
+        assert result.outcome == SendOutcome.SENT, result.error
