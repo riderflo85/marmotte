@@ -6,7 +6,11 @@ from marmotte.settings import to_bool
 # A final "/" is dropped: navigate = APP_URL + "/live" never doubles the slash.
 APP_URL = get_config_value("MARMOTTE_APP_URL", cast=lambda url: url.rstrip("/"))
 """Address of the app, without a final ``/`` (``https://marmotte.example:8443``): base of the links opened by the
-notifications; its scheme and host are the ``sub`` of the VAPID tokens. Its host must be in ``ALLOWED_HOSTS``."""
+notifications, and the default of ``VAPID_SUBJECT``. Its host must be in ``ALLOWED_HOSTS``."""
+
+VAPID_SUBJECT = get_config_value("MARMOTTE_VAPID_SUBJECT", default=APP_URL)
+"""Address whose scheme and host are the ``sub`` of the VAPID tokens: ``APP_URL`` unless set. py_vapid refuses an
+http address: on the PC, where the app is ``http://localhost:8000``, set it to ``https://marmotte.example``."""
 
 PUSH_TEST_PAGE = get_config_value("MARMOTTE_PUSH_TEST_PAGE", default="false", cast=to_bool)
 """Whether Django serves the Web Push test page under ``/push-test/``."""

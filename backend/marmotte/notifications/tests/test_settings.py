@@ -6,12 +6,14 @@ PRINT_SETTINGS = (
     "import django; django.setup(); from django.conf import settings; print(settings.APP_URL, settings.PUSH_TEST_PAGE)"
 )
 """Starts Django, then prints the address of the app and whether the test page is on."""
+PRINT_VAPID_SUBJECT = "import django; django.setup(); from django.conf import settings; print(settings.VAPID_SUBJECT)"
+"""Starts Django, then prints the address that gives the ``sub`` of the VAPID tokens."""
 
 
-def _run_django(**changes: str) -> subprocess.CompletedProcess[str]:
-    """Start Django in a new process, without any .env file, with ``changes`` to the environment of the tests."""
+def _run_django(*, code: str = PRINT_SETTINGS, **changes: str) -> subprocess.CompletedProcess[str]:
+    """Run ``code`` in a new process, without any .env file, with ``changes`` to the environment of the tests."""
     env = {**os.environ, "MARMOTTE_ENV_FILE": "", **changes}
-    return subprocess.run([sys.executable, "-c", PRINT_SETTINGS], env=env, capture_output=True, text=True, check=False)
+    return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=False)
 
 
 class TestNotificationSettings:
@@ -36,3 +38,23 @@ class TestNotificationSettings:
         result = _run_django(MARMOTTE_PUSH_TEST_PAGE="")
         # THEN
         assert result.stdout.split() == ["https://marmotte.example", "False"], result.stderr
+
+    def test_vapid_subject_defaults_to_the_app_url(self) -> None:
+        """Without MARMOTTE_VAPID_SUBJECT, the VAPID tokens name the address of the app."""
+        # WHEN
+        result = _run_django(
+            code=PRINT_VAPID_SUBJECT, MARMOTTE_APP_URL="https://marmotte.example:8443/", MARMOTTE_VAPID_SUBJECT=""
+        )
+        # THEN
+        assert result.stdout.split() == ["https://marmotte.example:8443"], result.stderr
+
+    def test_vapid_subject_replaces_an_app_url_on_localhost(self) -> None:
+        """On the PC, MARMOTTE_VAPID_SUBJECT gives the https address that the app on http://localhost cannot give."""
+        # WHEN
+        result = _run_django(
+            code=PRINT_VAPID_SUBJECT,
+            MARMOTTE_APP_URL="http://localhost:8000",
+            MARMOTTE_VAPID_SUBJECT="https://marmotte.example",
+        )
+        # THEN
+        assert result.stdout.split() == ["https://marmotte.example"], result.stderr

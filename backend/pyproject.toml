@@ -61,6 +61,7 @@ env = [
     "DJANGO_ALLOWED_HOSTS=testserver,localhost",
     "MARMOTTE_APP_URL=https://marmotte.example",
     "MARMOTTE_PUSH_TEST_PAGE=false",
+    "MARMOTTE_VAPID_SUBJECT=",
 ]
 markers = [
     "hardware: needs the real hardware (Raspberry Pi only)",

@@ -363,11 +363,11 @@ class TestPywebpushSender:
 
     @pytest.mark.parametrize("app_url", ["https://marmotte:8443", "marmotte.example:8443"])
     def test_refuses_an_app_url_that_cannot_sign(self, app_url: str, tmp_path: Path) -> None:
-        """An address of the app that gives no valid VAPID subject stops the sender at once, naming the setting."""
+        """An address of the app that gives no valid VAPID subject stops the sender at once, naming the settings."""
         # GIVEN
         vapid_key = load_or_create_vapid_key(tmp_path)
         # WHEN / THEN
-        with pytest.raises(ImproperlyConfigured, match="MARMOTTE_APP_URL"):
+        with pytest.raises(ImproperlyConfigured, match="MARMOTTE_VAPID_SUBJECT, or MARMOTTE_APP_URL without it"):
             PywebpushSender(vapid_key, app_url)
 
     @pytest.mark.hardware

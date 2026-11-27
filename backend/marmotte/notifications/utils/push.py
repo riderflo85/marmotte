@@ -134,7 +134,7 @@ class PywebpushSender:
     """Sends with pywebpush, signed with the VAPID key of the babyphone; one HTTP session per thread."""
 
     def __init__(self, vapid_key: VapidKey, subject: str, timeout_s: float = SEND_TIMEOUT_S) -> None:
-        """Load the private key once; ``subject`` is the address of the app (``settings.APP_URL``).
+        """Load the private key once; ``subject`` is ``settings.VAPID_SUBJECT`` (the address of the app by default).
 
         The ``sub`` of the VAPID tokens is ``subject`` without its port nor path (``vapid_subject``); a ``subject``
         that gives no valid ``sub`` raises ``ImproperlyConfigured``.
@@ -146,8 +146,8 @@ class PywebpushSender:
             self._vapid.sign({"sub": self._subject, "aud": "https://push.example"})
         except VapidException as error:
             raise ImproperlyConfigured(
-                f"MARMOTTE_APP_URL ({subject}) gives {self._subject} as the VAPID subject, which py_vapid refuses: "
-                "an https address whose host has a dot (or localhost) is expected."
+                f"py_vapid refuses {self._subject} as the VAPID subject, taken from {subject} (MARMOTTE_VAPID_SUBJECT, "
+                "or MARMOTTE_APP_URL without it): an https address whose host has a dot (or localhost) is expected."
             ) from error
         self._timeout_s = timeout_s
         self._local = threading.local()
