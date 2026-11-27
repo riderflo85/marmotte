@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#1f2937" />
+    <title>Marmotte — test des notifications</title>
+    <link rel="manifest" href="/push-test/manifest.webmanifest">
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 32rem;
+        padding: 1.5rem 1rem 3rem;
+        line-height: 1.45;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 0 0 0.5rem;
+      }
+      label {
+        display: block;
+        margin: 1.25rem 0 0.25rem;
+        font-weight: 600;
+      }
+      input,
+      button {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 0.8rem;
+        font-size: 1rem;
+        border-radius: 0.5rem;
+      }
+      input {
+        border: 1px solid #888;
+      }
+      button {
+        margin-top: 0.75rem;
+        border: 0;
+        background: #2563eb;
+        color: #fff;
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      #status {
+        margin-top: 1.5rem;
+        padding: 0.75rem;
+        border-radius: 0.5rem;
+        background: rgba(128, 128, 128, 0.15);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #status.error {
+        background: rgba(220, 38, 38, 0.18);
+      }
+      .hint {
+        font-size: 0.9rem;
+        opacity: 0.75;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Test des notifications</h1>
+    <p class="hint">
+      Page de diagnostic : elle abonne ce téléphone aux notifications de Marmotte et s'envoie un test. Sur iPhone,
+      ouvrez-la dans Safari, puis « Partager » &rarr; « Sur l'écran d'accueil », et lancez-la depuis l'icône ajoutée.
+    </p>
+
+    <label for="name">Nom du téléphone</label>
+    <input id="name" type="text" maxlength="40" autocomplete="off" placeholder="Téléphone de test" />
+
+    <button id="subscribe" type="button">Activer les notifications</button>
+    <button id="send-test" type="button" disabled>Envoyer un test</button>
+
+    <p id="status" role="status" aria-live="polite">Chargement…</p>
+
+    <script>
+      "use strict";
+
+      const SERVICE_WORKER_URL = "/push-test/sw.js";
+      const SERVICE_WORKER_SCOPE = "/push-test/";
+      const NAME_KEY = "marmotte-push-test-name";
+
+      const nameInput = document.getElementById("name");
+      const subscribeButton = document.getElementById("subscribe");
+      const sendTestButton = document.getElementById("send-test");
+      const statusLine = document.getElementById("status");
+
+      function setStatus(text, isError) {
+        statusLine.textContent = text;
+        statusLine.classList.toggle("error", Boolean(isError));
+      }
+
+      function describe(error) {
+        return error && error.message ? error.message : String(error);
+      }
+
+      function rememberedName() {
+        try {
+          return localStorage.getItem(NAME_KEY) || "";
+        } catch (error) {
+          return "";
+        }
+      }
+
+      function rememberName(name) {
+        try {
+          localStorage.setItem(NAME_KEY, name);
+        } catch (error) {
+          // The name is only a convenience: the page works without it being kept.
+        }
+      }
+
+      function currentName() {
+        return nameInput.value.trim();
+      }
+
+      // The API answers {"detail": "..."} on a refusal (422 for an invalid subscription).
+      async function failureDetail(response) {
+        try {
+          const body = await response.json();
+          if (body && typeof body.detail === "string") {
+            return body.detail;
+          }
+          if (body && Array.isArray(body.detail)) {
+            return body.detail.map((item) => item.msg || JSON.stringify(item)).join(" ; ");
+          }
+        } catch (error) {
+          // The answer is not JSON: only the status is known.
+        }
+        return "HTTP " + response.status;
+      }
+
+      // applicationServerKey wants the bytes of the public key, which the API gives in base64url.
+      function base64UrlToBytes(text) {
+        const padded = text + "=".repeat((4 - (text.length % 4)) % 4);
+        const binary = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+      }
+
+      async function fetchPublicKey() {
+        const response = await fetch("/api/notifications/vapid-key");
+        if (!response.ok) {
+          throw new Error("Clé du serveur indisponible : " + (await failureDetail(response)));
+        }
+        return (await response.json()).public_key;
+      }
+
+      // Asked when the page opens, so that the tap has no network call to wait for before subscribing; asked again by
+      // the tap if that first request failed.
+      let publicKeyRequest = null;
+      function loadPublicKey() {
+        if (publicKeyRequest === null) {
+          publicKeyRequest = fetchPublicKey().catch((error) => {
+            publicKeyRequest = null;
+            throw error;
+          });
+        }
+        return publicKeyRequest;
+      }
+
+      // Registered when the page opens, not in the tap: downloading the worker and waiting for its activation would
+      // otherwise sit between the permission and the subscription. Resolves with the active registration, once the
+      // worker is installed; the tap then finds it already resolved. A failure is remembered, so that the tap (a home
+      // screen app has no reload button) can try again.
+      let serviceWorkerRegistration = null;
+      let serviceWorkerFailed = false;
+      function startServiceWorker() {
+        serviceWorkerFailed = false;
+        serviceWorkerRegistration = navigator.serviceWorker
+          .register(SERVICE_WORKER_URL, { scope: SERVICE_WORKER_SCOPE })
+          .then(() => navigator.serviceWorker.ready);
+        serviceWorkerRegistration.catch(() => {
+          serviceWorkerFailed = true;
+        });
+        return serviceWorkerRegistration;
+      }
+
+      // Whether a subscription was made with this public key (one made with another key, after the data folder of the
+      // server was wiped or switched, would never be accepted by the push service for our messages). A subscription
+      // that does not tell its key is taken as matching.
+      function subscribedWithKey(subscription, keyBytes) {
+        const current = subscription.options && subscription.options.applicationServerKey;
+        if (!current) {
+          return true;
+        }
+        const bytes = new Uint8Array(current);
+        return bytes.length === keyBytes.length && bytes.every((value, index) => value === keyBytes[index]);
+      }
+
+      // Sends the subscription to the API, with the keys exactly as toJSON() gives them (base64url: the API refuses
+      // the standard base64).
+      async function sendSubscription(subscription, name) {
+        const json = subscription.toJSON();
+        const response = await fetch("/api/notifications/subscriptions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name, endpoint: json.endpoint, keys: json.keys }),
+        });
+        if (!response.ok) {
+          throw new Error(await failureDetail(response));
+        }
+        return response.json();
+      }
+
+      function registeredStatus(result, name) {
+        let text = "Notifications activées pour « " + name + " ».";
+        if (!result.receives_alerts) {
+          text += "\nCe téléphone est mis en sourdine : il ne reçoit pas les alertes.";
+        }
+        return text;
+      }
+
+      // Everything happens in this tap handler, as iOS requires: the permission is the first call (before any await),
+      // the subscription follows it directly, and what it needs (worker, key) was prepared when the page opened.
+      async function onSubscribeTap() {
+        const name = currentName();
+        if (!name) {
+          setStatus("Saisissez d'abord un nom pour ce téléphone.", true);
+          nameInput.focus();
+          return;
+        }
+        if (serviceWorkerFailed) {
+          // One new attempt per tap, started only after a failure and before the permission: the tap that follows
+          // finds the worker ready, as in the normal case.
+          setStatus("Le service de notifications n'a pas pu démarrer : touchez à nouveau le bouton.", true);
+          startWorker();
+          return;
+        }
+        subscribeButton.disabled = true;
+        try {
+          const permission = await Notification.requestPermission();
+          if (permission !== "granted") {
+            setStatus(
+              permission === "denied"
+                ? "Autorisation refusée. Autorisez les notifications dans les réglages du téléphone."
+                : "Autorisation non accordée : touchez à nouveau le bouton.",
+              true,
+            );
+            return;
+          }
+          setStatus("Abonnement en cours…");
+          const registration = await serviceWorkerRegistration;
+          const keyBytes = base64UrlToBytes(await loadPublicKey());
+          const existing = await registration.pushManager.getSubscription();
+          if (existing && !subscribedWithKey(existing, keyBytes)) {
+            // subscribe() refuses to change the key of a subscription: the old one goes first.
+            await existing.unsubscribe();
+          }
+          const subscription = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: keyBytes,
+          });
+          const result = await sendSubscription(subscription, name);
+          rememberName(name);
+          sendTestButton.disabled = false;
+          setStatus(registeredStatus(result, name));
+        } catch (error) {
+          setStatus("Échec de l'abonnement : " + describe(error), true);
+        } finally {
+          subscribeButton.disabled = false;
+        }
+      }
+
+      async function onSendTestTap() {
+        sendTestButton.disabled = true;
+        try {
+          const response = await fetch("/api/notifications/test", { method: "POST" });
+          if (!response.ok) {
+            throw new Error(await failureDetail(response));
+          }
+          const result = await response.json();
+          if (result.recipients === 0) {
+            setStatus("Test créé, mais aucun téléphone ne le recevra : aucun abonné.", true);
+          } else {
+            setStatus(
+              "Test envoyé à " +
+                result.recipients +
+                (result.recipients > 1 ? " téléphones" : " téléphone") +
+                ".\nLe service des notifications doit tourner pour l'envoyer.",
+            );
+          }
+        } catch (error) {
+          setStatus("Échec de l'envoi du test : " + describe(error), true);
+        } finally {
+          sendTestButton.disabled = false;
+        }
+      }
+
+      // Apple does not always tell that a subscription died: on each opening, the existing one is sent again.
+      async function refreshExistingSubscription(registration) {
+        const subscription = await registration.pushManager.getSubscription();
+        if (!subscription) {
+          setStatus("Pas encore d'abonnement : saisissez un nom, puis activez les notifications.");
+          return;
+        }
+        if (!subscribedWithKey(subscription, base64UrlToBytes(await loadPublicKey()))) {
+          setStatus(
+            "La clé du serveur a changé : l'ancien abonnement ne marchera plus. " +
+              "Touchez « Activer les notifications » pour vous abonner à nouveau.",
+            true,
+          );
+          return;
+        }
+        const name = currentName();
+        if (!name) {
+          setStatus(
+            "Abonnement trouvé. Saisissez le nom du téléphone, puis touchez « Activer les notifications » " +
+              "pour le renvoyer au serveur.",
+          );
+          sendTestButton.disabled = false;
+          return;
+        }
+        const result = await sendSubscription(subscription, name);
+        sendTestButton.disabled = false;
+        setStatus(registeredStatus(result, name));
+      }
+
+      // Registers the worker, then sends the existing subscription again; at opening, and again after a failure.
+      async function startWorker() {
+        let registration;
+        try {
+          registration = await startServiceWorker();
+        } catch (error) {
+          setStatus(
+            "Le service de notifications n'a pas pu démarrer (" +
+              describe(error) +
+              "). Touchez « Activer les notifications » pour réessayer.",
+            true,
+          );
+          return;
+        }
+        try {
+          await refreshExistingSubscription(registration);
+        } catch (error) {
+          setStatus("Abonnement existant non renvoyé : " + describe(error), true);
+        }
+      }
+
+      async function start() {
+        if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+          setStatus(
+            "Ce navigateur ne peut pas recevoir de notifications ici. Sur iPhone, ouvrez la page depuis l'icône de " +
+              "l'écran d'accueil (Partager, puis « Sur l'écran d'accueil »). Ailleurs, la page doit être servie en " +
+              "HTTPS (ou depuis localhost).",
+            true,
+          );
+          subscribeButton.disabled = true;
+          return;
+        }
+        loadPublicKey().catch(() => {
+          // Reported by the tap, which asks again.
+        });
+        await startWorker();
+      }
+
+      nameInput.value = rememberedName();
+      subscribeButton.addEventListener("click", onSubscribeTap);
+      sendTestButton.addEventListener("click", onSendTestTap);
+      start();
+    </script>
+  </body>
+</html>
