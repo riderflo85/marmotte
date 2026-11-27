@@ -6,6 +6,7 @@ load_env()
 
 from marmotte.settings.django.apps import *  # noqa: E402
 from marmotte.settings.django.core import *  # noqa: E402
+from marmotte.settings.django.databases import *  # noqa: E402
 from marmotte.settings.django.internationalization import *  # noqa: E402
 from marmotte.settings.django.middlewares import *  # noqa: E402
 from marmotte.settings.django.paths import *  # noqa: E402

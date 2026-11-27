@@ -6,6 +6,7 @@ THIRD_PARTY_APPS: list[str] = []
 
 LOCAL_APPS = [
     "marmotte.base",
+    "marmotte.phones",
 ]
 
 # https://docs.djangoproject.com/en/6.0/ref/settings/#installed-apps
