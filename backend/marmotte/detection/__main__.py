@@ -1,10 +1,11 @@
 """Command line of the detection service: `python -m marmotte.detection --wav FILE` or `--alsa DEVICE`.
 
 By default the alerts go to the send queue of the notifications (`QueueSink`, which sends them itself if the service
-does not, P73); the command then needs the Django settings, the database and the VAPID key. With `--print`, they are
-printed as JSON lines instead, with no database and no Django. The stats are logged on the error output every 10
-seconds. Ctrl+C or SIGTERM (systemd stop) stops the listening; the alerts still in the queue are then waited for, 15
-seconds at most. The mode is fixed to `sieste` (lot 4 plugs in the real mode).
+does not, P73, and from memory if the database refuses them, D99); the command then needs the Django settings, the
+database and the VAPID key. With `--print`, they are printed as JSON lines instead, with no database and no Django.
+The stats are logged on the error output every 10 seconds. Ctrl+C or SIGTERM (systemd stop) stops the listening; the
+alerts still in the queue are then waited for, 15 seconds at most. The mode is fixed to `sieste` (lot 4 plugs in the
+real mode).
 """
 
 import argparse
@@ -72,11 +73,13 @@ def _queue_sink() -> QueueSink:
     prepare_environment()
     django.setup()
     # Imported once Django is ready: they load the models.
+    from marmotte.detection.last_resort import LastResort
     from marmotte.detection.queue_sink import QueueSink
     from marmotte.notifications.utils.push import PywebpushSender
     from marmotte.notifications.utils.vapid import load_or_create_vapid_key
 
-    return QueueSink(PywebpushSender(load_or_create_vapid_key(settings.DATA_DIR), settings.VAPID_SUBJECT))
+    sender = PywebpushSender(load_or_create_vapid_key(settings.DATA_DIR), settings.VAPID_SUBJECT)
+    return QueueSink(sender, last_resort=LastResort(sender, settings.APP_URL))
 
 
 @contextlib.contextmanager

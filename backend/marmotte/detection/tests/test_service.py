@@ -20,6 +20,7 @@ from marmotte.common.enums import Mode
 from marmotte.common.enums import SoundClass
 from marmotte.detection import __main__ as detection_main
 from marmotte.detection.audio import ArraySource
+from marmotte.detection.last_resort import LastResort
 from marmotte.detection.pipeline import DetectionConfig
 from marmotte.detection.pipeline import DetectionPipeline
 from marmotte.detection.queue_sink import QueueSink
@@ -315,7 +316,7 @@ class TestMain:
         assert [json.loads(line)["kind"] for line in lines] == ["cry"]
 
     def test_queue_sink_is_built_with_the_real_sender(self, settings: Settings, tmp_path: Path) -> None:
-        """The factory loads (or creates) the VAPID key of the data folder and gives the sink the real sender."""
+        """The factory loads (or creates) the VAPID key of the data folder, and gives the sink a last resort."""
         # GIVEN
         settings.DATA_DIR = tmp_path
         # WHEN
@@ -324,6 +325,8 @@ class TestMain:
         try:
             assert isinstance(sink, QueueSink)
             assert (tmp_path / VAPID_KEY_FILE).exists()
+            # Without it the babyphone would go mute with the database, and nothing else would tell.
+            assert isinstance(sink.last_resort, LastResort)
         finally:
             sink.close()
 

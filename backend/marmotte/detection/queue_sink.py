@@ -6,6 +6,9 @@ alert, then hands it to the fallback thread. Every ``FALLBACK_POLL_S``, that thr
 among the alerts it follows (a delivery due for ``FALLBACK_DELAY``, or a claim older than ten seconds), sends it from a
 small pool of threads and records the result; an alert is followed until all its deliveries have ended.
 
+If the database refuses to store an alert, the writer thread hands it to the last resort (``last_resort``), which
+sends it from a copy in memory of the subscriptions: the safety net relies on the database, this one does not.
+
 This module imports Django, unlike the rest of the detection: only the command line loads it, and only without
 ``--print``.
 """
@@ -26,6 +29,7 @@ from django.db import connection
 from django.utils import timezone
 
 from marmotte.common.enums import NotificationKind
+from marmotte.detection.last_resort import LastResort
 from marmotte.detection.types import AlertEvent
 from marmotte.notifications.models import Claimant
 from marmotte.notifications.models import Delivery
@@ -84,15 +88,23 @@ class QueueSink:
     """An ``AlertSink`` that writes the alerts to the send queue, and sends them itself if the service does not."""
 
     def __init__(
-        self, sender: PushSender, clock: Clock = timezone.now, *, enqueue_retry_s: float = ENQUEUE_RETRY_S
+        self,
+        sender: PushSender,
+        clock: Clock = timezone.now,
+        *,
+        enqueue_retry_s: float = ENQUEUE_RETRY_S,
+        last_resort: LastResort | None = None,
     ) -> None:
         """``sender`` sends what the safety net takes; ``enqueue_retry_s`` is how long a failing write is tried again.
 
-        Nothing runs before ``start``: the methods can then be called one by one, from a single thread.
+        ``last_resort`` sends the alerts that the database refuses to store, from memory; without it, such an alert is
+        only logged as critical. Nothing runs before ``start``: the methods can then be called one by one, from a
+        single thread.
         """
         self._sender = sender
         self._clock = clock
         self._enqueue_retry_s = enqueue_retry_s
+        self._last_resort = last_resort
         self._writes: queue.Queue[AlertEvent] = queue.Queue()
         self._tracked: set[UUID] = set()
         self._lock = threading.Lock()
@@ -101,6 +113,11 @@ class QueueSink:
         self._threads: list[threading.Thread] = []
         self._writing: UUID | None = None
         self._closed = False
+
+    @property
+    def last_resort(self) -> LastResort | None:
+        """The last resort that sends the alerts the database refuses to store, or ``None`` without one."""
+        return self._last_resort
 
     @property
     def tracked(self) -> frozenset[UUID]:
@@ -121,7 +138,7 @@ class QueueSink:
 
         Once started, the writer thread does the same, blocking on the queue. A failed write is tried again for
         ``enqueue_retry_s`` (the database may be locked for a moment); an alert still not written then is logged as
-        critical. Never raises.
+        critical, and sent by the last resort if there is one. Never raises.
         """
         while True:
             try:
@@ -176,7 +193,11 @@ class QueueSink:
 
         Only the wait for the alerts is bounded by ``timeout_s``. Joining the threads and the pool comes after and can
         take longer: a send under way ends at the HTTP limits of the sender, a write under way at its retry window.
-        What is still not sent after the delay stays in the queue: the service sends it when it is back.
+        What is still not sent after the delay stays in the queue: the service sends it when it is back. The sends of
+        the last resort are waited for too, while the fallback thread goes on retrying them; nothing keeps them after
+        the delay, they are lost with the process. After the delay, the fallback thread finishes its current step,
+        which may send several due retries one after the other, each up to the HTTP limits of the sender: the join of
+        the threads can last that long, to keep in mind for the stop timeout of systemd (lot 11).
         """
         if self._closed:
             return
@@ -194,18 +215,30 @@ class QueueSink:
             logger.info("Queue sink closed")
 
     def _drain(self, timeout_s: float) -> None:
-        """Wait until no alert is waiting to be written and none is followed; give up after ``timeout_s``."""
+        """Wait until no alert is waiting to be written, none is followed and the last resort has nothing to retry.
+
+        Gives up after ``timeout_s``.
+        """
         deadline = time.monotonic() + timeout_s
-        while self._writes.unfinished_tasks or self.tracked:
+        while self._writes.unfinished_tasks or self.tracked or self._unsent_from_memory():
             if time.monotonic() >= deadline:
-                logger.warning(
+                message = (
                     "Closed before every alert was written and sent. Not written: %s. Written, not sent: %s. "
-                    "The notifications service sends what was written when it is back",
-                    _hex_list(self._unwritten()),
-                    _hex_list(self.tracked),
+                    "The notifications service sends what was written when it is back"
                 )
+                args = [_hex_list(self._unwritten()), _hex_list(self.tracked)]
+                from_memory = self._unsent_from_memory()
+                if from_memory:
+                    # Nobody else knows these alerts: nothing sends them after this.
+                    message += ". Sent from memory, not delivered, lost with the process: %s"
+                    args.append(_hex_list(from_memory))
+                logger.warning(message, *args)
                 return
             time.sleep(DRAIN_POLL_S)
+
+    def _unsent_from_memory(self) -> frozenset[UUID]:
+        """Return the alerts the last resort still has to send to a phone; none without a last resort."""
+        return frozenset() if self._last_resort is None else self._last_resort.pending_alerts
 
     def _unwritten(self) -> list[UUID]:
         """Return the alerts being written, then those waiting in memory."""
@@ -227,35 +260,59 @@ class QueueSink:
             connection.close()
 
     def _fallback_loop(self) -> None:
-        """Run a step every ``FALLBACK_POLL_S`` until the stop is asked; a failed step is logged, never fatal."""
+        """Run a step every ``FALLBACK_POLL_S`` until the stop is asked; a failed step is logged, never fatal.
+
+        Each turn is the step of the safety net, then, with a last resort, its copy and its retries. Each part has its
+        own guard: when the database fails, the step of the safety net fails every turn, and the last resort, made for
+        that case, must still get its turn.
+        """
         try:
             while not self._stop.is_set():
-                try:
-                    self.fallback_step()
-                except DatabaseError as error:
-                    # "database is locked", a full disk…: expected now and then, the traceback would add nothing.
-                    logger.warning("Fallback step failed on the database, tried again: %s", error)
-                except Exception:
-                    logger.exception("Fallback step failed, tried again")
+                self._guarded("Fallback step", self.fallback_step)
+                if self._last_resort is not None:
+                    self._guarded("Last resort refresh", self._last_resort.refresh_if_due)
+                    self._guarded("Last resort step", self._last_resort.step)
                 self._stop.wait(FALLBACK_POLL_S)
         finally:
             connection.close()
+
+    @staticmethod
+    def _guarded(name: str, step: Callable[[], None]) -> None:
+        """Run ``step``; a failure is logged as ``name`` failed, never raised."""
+        try:
+            step()
+        except DatabaseError as error:
+            # "database is locked", a full disk…: expected now and then, the traceback would add nothing.
+            logger.warning("%s failed on the database, tried again: %s", name, error)
+        except Exception:
+            logger.exception("%s failed, tried again", name)
 
     def _write_and_follow(self, event: AlertEvent) -> None:
         """Write ``event`` to the send queue and follow it; any failure is logged as critical, never raised."""
         self._writing = event.id
         try:
             self._enqueue_within_window(event)
-        except Exception:
+        except Exception as error:
             # Not only the database's errors: the thread outlives anything, but an alert never vanishes unlogged.
             logger.critical("Alert %s could not be written to the send queue", event.id.hex, exc_info=True)
+            self._send_from_memory(event, error)
         else:
             with self._lock:
                 self._tracked.add(event.id)
         finally:
             self._writing = None
-            # After the alert is followed: for ``close``, an alert is never in neither state.
+            # After the alert is followed, or handed over to the last resort: ``_send_from_memory`` returns once the
+            # first attempts are made and the retries are listed, so ``close`` never sees the alert in neither state.
             self._writes.task_done()
+
+    def _send_from_memory(self, event: AlertEvent, cause: Exception) -> None:
+        """Hand an alert that could not be written to the last resort, if there is one; never raises."""
+        if self._last_resort is None:
+            return
+        try:
+            self._last_resort.send(event, cause)
+        except Exception:
+            logger.exception("Alert %s could not be sent from memory either", event.id.hex)
 
     def _enqueue_within_window(self, event: AlertEvent) -> None:
         """Write ``event``, again after a failure on the database, until ``enqueue_retry_s`` has passed.
