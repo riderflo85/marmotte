@@ -149,8 +149,9 @@ class QueueSink:
         """Expire what is overdue, send what the service left among the followed alerts, then unfollow the ended ones.
 
         The safety net takes a delivery due for ``FALLBACK_DELAY`` or more, and a claim of ten seconds or more.
-        A delivery past the deadline of its notification and tried three times expires, as in the service: it is never
-        sent late.
+        A delivery expires under the rule of the service (``expire_overdue``): past the deadline of its notification,
+        tried three times, and its next attempt at or after the deadline. A delivery can therefore still be sent once
+        after its deadline, when its next attempt falls before it.
         """
         tracked = self.tracked
         if not tracked:

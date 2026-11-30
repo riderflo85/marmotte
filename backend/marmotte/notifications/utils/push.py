@@ -39,7 +39,9 @@ It is a total (``urllib3.util.Timeout(total=…)``): a bare number would be give
 separately, so a send could last twice as long and outlive the 10 s reservation of the delivery (``RESERVATION``),
 which another sender could then take over and send again (two copies on an iPhone). The DNS resolution of the host name
 is not covered and stays unbounded: ``getaddrinfo`` has no timeout, so a DNS server that does not answer can still hold
-a send for longer."""
+a send for longer. The total is not an exact cap either: urllib3 sets the socket timeout to the time left after the
+connection, and each later read can wait that long again, so a push service that trickles bytes slowly can still exceed
+8 s a little."""
 RAISED_ERROR_MAX_CHARS = 300
 """Characters kept of the text of an error that a sender raised (``send_or_retry``): ``Delivery.last_error`` size."""
 ERROR_BODY_MAX_CHARS = 200
@@ -240,6 +242,9 @@ class PywebpushSender:
             # Raised by the session at the first redirect (max_redirects is 0); its response is the redirect itself.
             if isinstance(error.response, requests.Response):
                 return _result_of(error.response, target, time.monotonic() - started)
+            # Defensive: requests always attaches the response to this error, so this branch should not be reached. If
+            # it ever is, ``http_status`` is None, which the logs of the processing and of the last resort read as a
+            # local refusal although a request was made.
             error_text = _redirect_error(None, urlsplit(target.endpoint).hostname)
             return SendResult(SendOutcome.FAILED, None, None, time.monotonic() - started, error_text)
         except requests.RequestException as error:

@@ -296,7 +296,7 @@ class TestLastResort:
         assert last_resort.pending == 0
 
     def test_gives_up_after_the_ttl_and_three_attempts(self, caplog: pytest.LogCaptureFixture) -> None:
-        """A push service that never takes the message: after the TTL and 3 attempts, it is dropped, never sent late."""
+        """A push service that never takes the message: it is dropped after the TTL and at least 3 attempts."""
         # GIVEN
         make_phone(endpoint=IPHONE)
         sender = FakePushSender()

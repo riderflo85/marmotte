@@ -1,6 +1,6 @@
 # Procédure : tester les notifications sur iPhone
 
-Dernière vérification : 2026-11-30 · aa6708c
+Dernière vérification : 2026-11-30 · 82527d6
 
 ## Résumé
 
@@ -77,7 +77,7 @@ flowchart TD
    certbot plugins
    ```
 
-   Attendu : la liste contient `dns-infomaniak` (« Automates dns-01 challenges using Infomaniak API »). Si `certbot` est introuvable, `uv tool update-shell`, puis rouvrir la session SSH. Rejoué sur le PC (certbot 5.10.0, plugin 0.3.3) ; non rejoué sur le Pi.
+   Attendu : la liste contient `dns-infomaniak` (« Automates dns-01 challenges using Infomaniak API »). Si `certbot` est introuvable, `uv tool update-shell`, puis rouvrir la session SSH. Rejoué sur le PC (certbot 5.10.0, plugin 0.3.3), puis sur le Pi le 2026-11-30.
 
 2. **Ranger le jeton dans un fichier que seul l'utilisateur lit, sur le Pi.** Le plugin lit une ligne `dns_infomaniak_token` dans un fichier INI ; certbot se plaint si d'autres utilisateurs peuvent le lire.
 
@@ -110,7 +110,7 @@ flowchart TD
      -d sentinelle.<domaine>.fr
    ```
 
-   Attendu : environ 2 minutes d'attente (le plugin laisse 120 s au DNS pour se propager, `--dns-infomaniak-propagation-seconds`), puis « Successfully received certificate » avec les deux chemins `fullchain.pem` et `privkey.pem`, sous `~/.config/marmotte/letsencrypt/live/sentinelle.<domaine>.fr/`. Pour essayer sans rien enregistrer, ajouter `--dry-run` (serveur d'essai de Let's Encrypt). Non rejouée ici : elle demande le vrai nom et le vrai jeton. Si elle échoue (jeton refusé, droits du fichier, nom inconnu), la cause est dans le journal de certbot : `tail -n 40 ~/.config/marmotte/letsencrypt-logs/letsencrypt.log`.
+   Attendu : environ 2 minutes d'attente (le plugin laisse 120 s au DNS pour se propager, `--dns-infomaniak-propagation-seconds`), puis « Successfully received certificate » avec les deux chemins `fullchain.pem` et `privkey.pem`, sous `~/.config/marmotte/letsencrypt/live/sentinelle.<domaine>.fr/`. Pour essayer sans rien enregistrer, ajouter `--dry-run` (serveur d'essai de Let's Encrypt). Rejouée sur le Pi le 2026-11-30, d'abord avec `--dry-run`, puis pour de bon. Si elle échoue (jeton refusé, droits du fichier, nom inconnu), la cause est dans le journal de certbot : `tail -n 40 ~/.config/marmotte/letsencrypt-logs/letsencrypt.log`.
 
    Contrôle : `openssl x509 -noout -subject -issuer -enddate -in ~/.config/marmotte/letsencrypt/live/sentinelle.<domaine>.fr/fullchain.pem` donne le nom, Let's Encrypt comme émetteur et une fin dans environ 90 jours.
 
@@ -137,7 +137,7 @@ flowchart TD
    just deploy
    ```
 
-   Attendu, à la fin : `Applying phones.0001_initial... OK` et `Applying notifications.0001_initial... OK` (« No migrations to apply » à un redéploiement), puis la version `0.1.0`. Le déploiement n'écrase ni `.env`, ni `.data/`, ni le modèle YAMNet. Une variable obligatoire absente du `.env` arrête la commande avec son nom. Non rejouée ici (le Pi n'est pas accessible depuis cette session).
+   Attendu, à la fin : `Applying phones.0001_initial... OK` et `Applying notifications.0001_initial... OK` (« No migrations to apply » à un redéploiement), puis la version `0.1.0`. Le déploiement n'écrase ni `.env`, ni `.data/`, ni le modèle YAMNet. Une variable obligatoire absente du `.env` arrête la commande avec son nom. Rejoué sur le Pi le 2026-11-30 : les deux migrations s'appliquent.
 
 6. **Lancer le serveur HTTPS et le service, sur le Pi, dans deux sessions SSH.**
 
@@ -159,7 +159,7 @@ flowchart TD
    uv run python -m marmotte.notifications 2>&1 | tee -ia ~/marmotte-notifications.log
    ```
 
-   Attendu : `Notifications service 0.1.0 started: 4 push threads, a round every 250 ms`. La clé VAPID est créée au premier démarrage dans `~/marmotte/backend/.data/vapid_private.pem` (droits 600). Chaque envoi laisse ensuite une ligne de cette forme (valeurs d'illustration) :
+   Attendu : `Notifications service 0.1.0 started: 4 push threads, a pause of 250 ms after each round`. La clé VAPID est créée au premier démarrage dans `~/marmotte/backend/.data/vapid_private.pem` (droits 600). Chaque envoi laisse ensuite une ligne de cette forme (valeurs d'illustration) :
 
    ```
    2026-11-30 10:25:15,612 INFO Push attempt notification=57db9988a98d47408279ff7c40362f37 kind=cry phone=1 urgency=high ttl=600 http_status=201 duration_ms=250 claimant=service outcome=sent attempt=1
@@ -206,10 +206,10 @@ flowchart TD
      ```
 
      Le pid est celui de `.venv/bin/python`, pas celui de `uv` (`ps -o pid,cmd -p <pid>` le montre). Relancer la même détection, toujours dans la session C. Attendu : le service figé ne réserve rien, l'alerte arrive par le filet à environ 2 s (`claimant=detection`). Puis, dans la session C, `kill -CONT <pid>` : le service reprend et ne renvoie rien, les envois étant déjà `sent`. La reprise à 10 s d'un envoi figé en cours n'est vérifiée que par les tests automatiques.
-   - **Scénario 5, un abonnement mort.** Supprimer l'app de l'iPhone (icône de l'écran d'accueil), puis « Envoyer un test » depuis la page de Chrome. Attendu : noter ce qu'Apple répond. Si c'est 410 (des lignes `Push attempt` avec `http_status=410` et `outcome=gone` dans le journal), l'abonnement de l'iPhone a `invalid_at` rempli et Chrome reçoit « iPhone ne reçoit plus les alertes », « Ouvre Marmotte sur ce téléphone pour les réactiver ». Sinon, F-37 n'est pas garanti avec Apple : à noter dans les résultats. Pour réabonner l'iPhone ensuite : ouvrir l'adresse dans Safari, « Partager », « Sur l'écran d'accueil », ouvrir l'app depuis l'icône, saisir le nom, « Activer les notifications ». Une app réinstallée a une nouvelle adresse d'abonnement : elle crée un nouveau téléphone dans la base. L'ancien abonnement n'est invalide (`invalid_at` rempli) qu'après une réponse 410 ou 404 ; tant qu'Apple n'a pas répondu ainsi, il reste valide et reçoit encore les alertes. Seul le même abonnement (la même adresse) redevient valide après un 410.
+   - **Scénario 5, un abonnement mort.** Supprimer l'app de l'iPhone (icône de l'écran d'accueil), puis « Envoyer un test » depuis la page de Chrome. Attendu : noter ce qu'Apple répond. Si c'est 410 (des lignes `Push attempt` avec `http_status=410` et `outcome=gone` dans le journal), l'abonnement de l'iPhone a `invalid_at` rempli et Chrome reçoit « iPhone ne reçoit plus les alertes », « Ouvre Marmotte sur ce téléphone pour les réactiver ». Sinon, F-37 n'est pas garanti avec Apple : à noter dans les résultats. Observé le 2026-11-30 (iOS 27) : Apple a répondu 201, sans 410, à trois tests envoyés sur environ 3 min après la suppression de l'app ; l'abonnement est resté valide et Chrome n'a pas été prévenu. Pour réabonner l'iPhone ensuite : ouvrir l'adresse dans Safari, « Partager », « Sur l'écran d'accueil », ouvrir l'app depuis l'icône, saisir le nom, « Activer les notifications ». Une app réinstallée a une nouvelle adresse d'abonnement : elle crée un nouveau téléphone dans la base. L'ancien abonnement n'est invalide (`invalid_at` rempli) qu'après une réponse 410 ou 404 ; tant qu'Apple n'a pas répondu ainsi, il reste valide et reçoit encore les alertes. Seul le même abonnement (la même adresse) redevient valide après un 410.
    - **Scénario 6, la priorité.** `grep 'kind=cry' ~/marmotte-notifications.log ~/marmotte-detection.log | grep -c 'urgency=high'` et `grep 'kind=cry' ~/marmotte-notifications.log ~/marmotte-detection.log | grep -vc 'urgency=high'`. Attendu : le premier compte toutes les lignes d'alerte, le second rend 0 ; les lignes `kind=test` portent `urgency=normal`. C'est `Urgency: high` sur les alertes (F-24).
 
-9. **Noter les résultats** dans `docs/plans/resultats-tests-prealables.md`, section « Lot 3 : notifications », sans le domaine réel : ce que chaque scénario a donné, la réponse d'Apple au scénario 5, les durées vues dans le journal. Si Apple refuse le jeton (403 `BadJwtToken`, ligne `Push service refused the VAPID token` en ERROR), ouvrir une entrée au backlog avec la piste du design : garder l'en-tête VAPID une heure par push service.
+9. **Noter les résultats** dans `docs/plans/resultats-tests-prealables.md`, section « Lot 3 : notifications (essai sur l'iPhone) », sans le domaine réel : ce que chaque scénario a donné, la réponse d'Apple au scénario 5, les durées vues dans le journal. Si Apple refuse le jeton (403 `BadJwtToken`, ligne `Push service refused the VAPID token` en ERROR), ouvrir une entrée au backlog avec la piste du design : garder l'en-tête VAPID une heure par push service.
 
 10. **Repartir d'une base vide (au besoin).** Les données du lot 3 sont jetables : sans appairage, chaque abonnement crée un téléphone. Arrêter d'abord les trois programmes (Ctrl+C dans chaque session), puis supprimer la base par ses chemins absolus (`/home/<utilisateur>` est le résultat de `echo $HOME` sur le Pi) et la recréer :
 
@@ -255,14 +255,14 @@ La procédure est réussie quand :
 
 ## Points d'attention
 
-- **Ce qui a été rejoué.** Sur le PC : l'installation de certbot et du plugin, la liste des plugins, les options du plugin, la création du fichier de droits 600, l'écriture du `.env` par `cat`, uvicorn en HTTPS sur un certificat d'essai, `migrate`, le démarrage et l'arrêt du service, la détection d'un pleur du banc, les deux commandes `manage.py shell` et les routes de l'API. **Non rejoué** : tout ce qui touche au Pi, à Infomaniak, à Let's Encrypt et à l'iPhone.
+- **Ce qui a été rejoué.** Sur le PC : l'installation de certbot et du plugin, la liste des plugins, les options du plugin, la création du fichier de droits 600, l'écriture du `.env` par `cat`, uvicorn en HTTPS sur un certificat d'essai, `migrate`, le démarrage et l'arrêt du service, la détection d'un pleur du banc, les deux commandes `manage.py shell` et les routes de l'API. Puis, le 2026-11-30, tout le reste sur le Pi de dev, avec l'iPhone (iOS 27) et Google Chrome : certbot (`--dry-run`, puis pour de bon), `just deploy`, uvicorn en HTTPS, le service, l'abonnement des deux téléphones et les scénarios 1 à 6. Les résultats sont dans `docs/plans/resultats-tests-prealables.md`.
 - **L'origine de la page doit être exactement celle de `MARMOTTE_APP_URL`** : le nom, le schéma et le port. Un abonnement et son service worker sont liés à l'origine, et la notification n'ouvre que des adresses de cette origine ; `localhost` n'est pas `127.0.0.1`, et l'adresse IP du Pi n'est pas son nom.
 - **Une alerte touchée ouvre `/live`, qui n'existe pas avant le lot 6** : une page 404 est normale ici. Seul le test (scénario 1) ouvre une vraie page.
 - **Sur iPhone, un onglet de Safari ne peut pas s'abonner** : il faut l'app de l'écran d'accueil, et l'abonnement se demande dans un geste de l'utilisateur.
-- **Apple peut ne pas répondre 410** pour une app supprimée, et refuser le jeton VAPID (403 `BadJwtToken`) : le scénario 5 et le journal du scénario 2 le diront. Aucun Android réel ici : Google passe par Chrome sur le PC.
+- **Apple ne répond pas 410** pour une app supprimée (scénario 5 : il répond 201), donc F-37 n'est pas garanti avec Apple ; il accepte en revanche le jeton VAPID (pas de 403 `BadJwtToken` au scénario 2). Aucun Android réel ici : Google passe par Chrome sur le PC.
 - **Le certificat dure 90 jours**, sans renouvellement automatique avant le lot 7. Let's Encrypt limite les émissions répétées du même nom : ne pas relancer `certbot certonly` en boucle, essayer avec `--dry-run`.
 - **Les sessions SSH portent les programmes** : si une session se ferme, son programme s'arrête.
-- **L'heure du Pi au démarrage** : un Pi rallumé après une longue extinction a une heure en retard jusqu'à la synchronisation (NTP). Apple ne refuse le jeton VAPID (403) que si ce retard dépasse 12 h ; en dessous, le jeton est accepté. Le 403 est retenté. Quand l'heure saute au-delà de l'échéance de l'alerte, une livraison dont les tentatives n'avaient pas atteint l'échéance n'expire pas : elle est retentée aussitôt, et l'alerte arrive donc en retard, pas perdue. Une livraison expire seulement quand sa prochaine tentative est à l'échéance ou après ; le journal le dit alors (`Delivery expired`, avec la notification et le téléphone). Pour le test, vérifier quand même que le Pi est à l'heure avant les scénarios.
+- **L'heure du Pi au démarrage** : un Pi rallumé après une longue extinction a une heure en retard jusqu'à la synchronisation (NTP). Apple ne refuse le jeton VAPID (403) que si ce retard dépasse 12 h ; en dessous, le jeton est accepté. Le 403 est retenté. Quand l'heure saute au-delà de l'échéance de l'alerte, une livraison dont les tentatives n'avaient pas atteint l'échéance n'expire pas : elle est retentée aussitôt, et l'alerte arrive donc en retard, pas perdue. Le retard réel est le temps jusqu'à la synchronisation de l'horloge (les heures ne sont que l'écart de l'horloge). Une livraison expire seulement quand sa prochaine tentative est à l'échéance ou après ; le journal le dit alors (`Delivery expired`, avec la notification et le téléphone). Si le service et la détection s'arrêtent tous deux avant que les tentatives n'atteignent l'échéance (service arrêté et détection redémarrée, ou coupure de courant), la livraison n'expire pas non plus : l'alerte part une fois quand le service revient, peut-être en retard. Pour le test, vérifier quand même que le Pi est à l'heure avant les scénarios.
 
 ## Références
 

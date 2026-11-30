@@ -27,8 +27,9 @@ logger = logging.getLogger(__name__)
 
 POLL_INTERVAL_S = 0.25
 """Pause between the end of a round and the start of the next, in seconds: a round starts 250 ms after the previous one
-ended. A round lasts as long as its sends, so a slow push service delays the next round (up to ``SEND_TIMEOUT_S`` per
-phase, connection then answer); the safety net of the detection then sends the cry alerts, after about 2 s (P73)."""
+ended. A round lasts as long as its sends, so a slow push service delays the next round (up to ``SEND_TIMEOUT_S`` in
+total, connection and answer together, DNS excepted; a service that trickles bytes can exceed it a little); the safety
+net of the detection then sends the cry alerts, after about 2 s (P73)."""
 SERVICE_WORKERS = 4
 """Threads that send at the same time: a push service slow to answer holds one of them, not the others."""
 RETENTION = timedelta(days=7)

@@ -223,8 +223,9 @@ class LastResort:
     def step(self) -> None:
         """Try again the sends that are due, and drop those whose alert is too old to be worth sending.
 
-        A send is dropped once the TTL of its alert is over and ``MIN_ATTEMPTS_BEFORE_EXPIRY`` attempts were made,
-        as in the queue: an alert is never sent late, and a jump of the clock cannot drop one tried only once.
+        The last resort keeps its own rule, on a monotonic clock (a jump of the wall clock changes nothing): a send is
+        dropped once the TTL of its alert is over and at least ``MIN_ATTEMPTS_BEFORE_EXPIRY`` attempts were made. A send
+        tried fewer times is still sent after the TTL, so a jump cannot drop one tried only once.
         Meant for the fallback thread alone, on each of its turns: two threads would send the same message twice.
         """
         now = self._monotonic()

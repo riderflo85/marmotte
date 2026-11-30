@@ -159,7 +159,10 @@ Mis à jour dans `docs/technique/choix-techniques-et-architecture.md` : § 5, 7.
   - à essayer : remplacer `#raw=-ac 1`, qui fait aussi la moyenne avec le canal muet (-6 dB), par `#raw=-af pan=mono|c0=c0`, qui ne garde que le canal gauche. Autre piste, au niveau d'ALSA : un module `route` qui ne garde que le gauche pour tous les lecteurs ;
   - logique jour/nuit et noir et blanc ;
   - vérification sur Brave (iPhone).
-- **Lot 7** (nom et HTTPS) : sous-domaine `sentinelle` ; enregistrement retrouvé par son nom.
+- **Lot 7** (nom et HTTPS) :
+  - sous-domaine `sentinelle` ; enregistrement retrouvé par son nom ;
+  - le certificat Let's Encrypt du lot 3 a été obtenu à la main (`certbot`, défi DNS-01 par le plugin d'Infomaniak) : le renouvellement automatique reste à écrire.
+- **Lot 8** (appairage) : F-37 n'est pas garanti avec Apple (section « Lot 3 : notifications (essai sur l'iPhone) ») ; P45, prévenir quand un téléphone destinataire ne s'est pas manifesté depuis longtemps, en s'appuyant sur le renvoi de l'abonnement à chaque ouverture de l'app.
 - **Lot 10** (capteur) : SHT31-D.
 - **Lot 11** (système et mises à jour) : client Mender à installer dans notre image ; la configuration retenue ci-dessous est à reprendre dans le script de préparation.
 - **Lot 14** (boîtier) : fil de commande du filtre IR-Cut.
@@ -322,3 +325,26 @@ Fait le 26 novembre 2026 sur le Pi de dev : le service de détection écoute le 
 - **Un pleur faible mêlé à une musique douce passe**, en sensibilité moyenne comme forte. Le son reste environ 10 dB au-dessus du bruit de fond : le modèle tournait sans doute, c'est la reconnaissance qui ne suit pas. C'est le constat de la tâche 6 : avec de la musique, une ou deux tranches seulement dépassent 0,5 par période de 10 s, alors que la fenêtre en demande 3 sur 6. Les scores tranche par tranche n'ont pas été relevés, et le banc ne contient aucun pleur mêlé à une musique.
 - **Décision de l'auteur** : limite acceptée pour la V1, car un haut-parleur de téléphone est bien plus faible qu'un vrai bébé. À revoir avec des essais en conditions réelles ; si YAMNet ne suffit pas, la piste est EfficientAT (`docs/pistes/efficientat.md`).
 - **Pour le prochain essai** : laisser au moins 60 s entre une alerte et le son suivant. Pendant la pause anti-rafale, aucune autre alerte de pleur ne part (F-21) : elle masque un son qui commence trop tôt.
+
+## Lot 3 : notifications (essai sur l'iPhone)
+
+Fait le 30 novembre 2026, d'après la tâche 12 du plan `docs/plans/2026-11-26-lot-3-notifications.md` et le runbook `docs/runbooks/tester-les-notifications-sur-iphone.md`. Matériel : le Pi 4 de dev, un iPhone sous iOS 27 avec l'app ajoutée à l'écran d'accueil depuis Safari, et Google Chrome sur le PC. Le nom est celui du lot 0 (`sentinelle.<domaine>.fr`), avec un certificat Let's Encrypt obtenu à la main sur le Pi.
+
+**Mise en place** : le nom pointe vers le Pi, l'heure est synchronisée, certbot et son plugin sont installés, le certificat est reçu (essai `--dry-run`, puis pour de bon), `just deploy` applique les migrations `phones` et `notifications`, uvicorn sert en HTTPS sur le port 8443 (`/api/health` répond depuis le PC), le service démarre (`Notifications service 0.1.0 started: 4 push threads, a pause of 250 ms after each round`), la clé VAPID est créée, et les deux téléphones s'abonnent.
+
+| Scénario | Résultat | Durées |
+|---|---|---|
+| 1. Test | Arrivé sur l'iPhone et sur Chrome ; toucher la notification sur l'iPhone ouvre la page de test (`navigate` marche sur iOS 27 avec le format déclaratif). Apple répond 201, sans `BadJwtToken` | Google 153 à 158 ms, Apple 388 ms (2 envois) |
+| 2. Pleur, service lancé | « Bébé pleure » arrivé sur les deux ; le téléphone sonne environ 2 s après l'envoi, selon l'auteur ; `urgency=high`, `ttl=600`, `claimant=service`, 201 | Apple 124 ms, Google 130 ms |
+| 3. Service arrêté | Alerte arrivée sur les deux par le filet (`claimant=detection`, 201), environ 2,4 s après la dernière ligne de stats de la détection (2 s de filet, 0,5 s de tour) ; les deux envois partent en parallèle ; la détection finit par `Queue sink closed` puis `Detection stopped` | Google 146 ms, Apple 396 ms |
+| 4. Service figé (`kill -STOP`) | Identique au 3 (`claimant=detection`) ; au `kill -CONT`, le service reprend sans rien renvoyer : **aucun doublon** sur l'iPhone | comme au 3 |
+| 5. App retirée de l'iPhone | Apple répond **201** aux trois tests envoyés depuis Chrome sur environ 3 min, jamais 410 : l'abonnement reste valide, Chrome n'est pas prévenu | Apple 503, 506 et 161 ms |
+| 6. Priorité | 6 lignes `kind=cry` avec `urgency=high`, 0 sans (F-24 vérifié) ; `kind=test` en `urgency=normal` | — |
+
+- **Durées d'un envoi** : de 124 à 506 ms chez Apple, de 60 à 164 ms chez Google. Environ 2 s entre l'envoi et la sonnerie, d'après l'auteur ; le filet part environ 2,4 s après la décision de la détection.
+- **Apple accepte l'identité VAPID** : 201 partout, aucun 403 `BadJwtToken`. La piste de garder l'en-tête VAPID une heure par push service n'est pas nécessaire.
+- **`navigate` marche sur iOS 27** avec le format déclaratif : toucher la notification de test ouvre la page de test.
+- **Pas de doublon** quand le service figé se réveille : les envois du filet sont déjà `sent`, il ne renvoie rien.
+- **F-24 vérifié** : toutes les alertes partent en `Urgency: high`, les tests en `normal`.
+- **F-37 n'est pas garanti avec Apple** (scénario 5) : pour une app retirée de l'écran d'accueil, Apple continue de répondre 201 et ne donne jamais le 410 qui marque l'abonnement invalide. C'est un comportement connu de WebKit (bug 249766). Le remède est prévu au lot 8 (P45) : prévenir quand un téléphone destinataire ne s'est pas manifesté depuis longtemps ; l'app renvoie son abonnement à chaque ouverture, ce qui donne la date de la dernière manifestation. Avec Google (Chrome), le 410 reste attendu : non essayé ici.
+- **Non vérifié** : le chemin de Google sur un vrai Android (Chrome sur le PC à la place), la reprise à 10 s d'un envoi figé en cours (tests automatiques seulement), le chemin non déclaratif d'iOS 16.4 à 18.3 (l'iPhone de l'essai est en iOS 27).

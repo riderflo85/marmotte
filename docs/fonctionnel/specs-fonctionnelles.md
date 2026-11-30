@@ -365,6 +365,7 @@ Le boîtier et ses câbles sont installés **à plus d'un mètre du lit** (recom
 
 - Une coupure de courant ou de Wi-Fi du babyphone ne se voit **qu'en ouvrant l'app** (F-45).
 - La **livraison des notifications** par Apple et Google n'est **pas garantie** : économie d'énergie, Android en veille profonde, modes Concentration et Ne pas déranger (d'où le conseil de F-07).
+- Sur **iPhone**, le retrait de l'app n'est pas toujours signalé par Apple : l'autre téléphone peut alors ne pas être prévenu (F-37). Le babyphone préviendra quand un téléphone ne s'est pas manifesté depuis longtemps (lot 8).
 - Le **son du live en arrière-plan**, téléphone verrouillé, n'est pas garanti, surtout sur iPhone : l'usage visé est « je regarde de temps en temps, sinon je reçois une alerte ».
 - L'IA reconnaît **un bébé**, pas **ce bébé-là** : un autre enfant qui pleure fort près du micro peut déclencher une alerte.
 - Si **internet tombe sur le lieu**, le téléphone ne trouve plus le babyphone au bout d'environ une minute, et les alertes ne partent plus.
