@@ -14,6 +14,11 @@ dependencies = [
     "soundfile>=0.14.0",
     "sounddevice>=0.5.6",
     "ai-edge-litert>=2.4.0",
+    "pywebpush>=2.5",
+    "cryptography>=50.0.2",
+    "requests>=2.34.2",
+    "py-vapid>=1.9.6",
+    "urllib3>=2.8.0",
 ]
 
 [tool.uv]
@@ -28,6 +33,7 @@ dev = [
     "pyright[nodejs]>=1.1.414",
     "pytest-env>=1.1",
     "django-stubs>=6.0",
+    "http-ece>=1.2.1",
 ]
 
 [build-system]
@@ -54,6 +60,9 @@ env = [
     "DJANGO_SETTINGS_MODULE=marmotte.settings.dev",
     "DJANGO_SECRET_KEY=test-only-secret-key",
     "DJANGO_ALLOWED_HOSTS=testserver,localhost",
+    "MARMOTTE_APP_URL=https://marmotte.example",
+    "MARMOTTE_PUSH_TEST_PAGE=false",
+    "MARMOTTE_VAPID_SUBJECT=",
 ]
 markers = [
     "hardware: needs the real hardware (Raspberry Pi only)",
@@ -105,6 +114,9 @@ ban-relative-imports = "parents"
 [tool.ruff.lint.per-file-ignores]
 # Settings files are assembled with star imports (base.py, dev.py, prod.py).
 "marmotte/settings/**" = ["F403", "F405"]
+# Generated migrations declare their dependencies and operations as class-level lists, as Django expects,
+# and Django indents their help_text lines by 24 columns: long descriptions go over 120.
+"**/migrations/**" = ["RUF012", "E501"]
 # pytest checks with assert.
 "**/tests/**" = ["S101"]
 "**/test_*.py" = ["S101"]
@@ -112,5 +124,7 @@ ban-relative-imports = "parents"
 [tool.pyright]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
+# Off in standard mode: the editor (Pylance) shows deprecated APIs, so the CI refuses them too.
+reportDeprecated = "error"
 venvPath = "."
 venv = ".venv"

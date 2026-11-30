@@ -18,7 +18,7 @@ test:
     cd frontend && npx vitest --run
 
 # Arguments dans l'ordre : `just deploy <hôte> <clé ssh>`. Une clé absente est ignorée (avec un avertissement) : ssh essaie alors ses clés habituelles.
-# Envoie le back sur le Pi de dev (sans le .env ni le modèle YAMNet du PC), installe ses dépendances et affiche la version
+# Envoie le back sur le Pi de dev (sans le .env ni le modèle YAMNet du PC), installe ses dépendances, applique les migrations et affiche la version
 deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -33,5 +33,6 @@ deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     set -euo pipefail
     cd ~/marmotte/backend
     uv sync --locked
+    uv run python manage.py migrate
     uv run python -c "from marmotte.__version__ import __version__; print(__version__)"
     EOF

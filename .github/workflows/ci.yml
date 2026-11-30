@@ -39,6 +39,17 @@ jobs:
       - run: uv run ruff check --config pyproject.toml . ../scripts
       - run: uv run ruff format --check --config pyproject.toml . ../scripts
       - run: uv run pyright . ../scripts
+      # Un modèle modifié sans sa migration échoue ici. manage.py charge les réglages hors de pytest : les variables
+      # que pytest-env fixe pour les tests sont données ici, et la base (un fichier vide) va dans un dossier jetable.
+      - name: Les migrations suivent les modèles
+        run: uv run python manage.py makemigrations --check --dry-run
+        env:
+          MARMOTTE_ENV_FILE: ""
+          DJANGO_SETTINGS_MODULE: marmotte.settings.dev
+          DJANGO_SECRET_KEY: ci-only-secret-key
+          DJANGO_ALLOWED_HOSTS: localhost
+          MARMOTTE_APP_URL: https://marmotte.example
+          MARMOTTE_DATA_DIR: ${{ runner.temp }}/marmotte-data
       - run: uv run pytest -m "not hardware and not model and not bench"
 
   # Banc de la détection avec le vrai modèle YAMNet (D81, P67) : un échec bloque la fusion.

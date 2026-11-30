@@ -29,3 +29,18 @@ class Sensitivity(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
+
+
+class NotificationKind(StrEnum):
+    """Kind of a push notification: an alert, or an information message for the parents."""
+
+    # Alerts: same values as SoundClass, an alert is NotificationKind(sound_class.value).
+    CRY = "cry"
+    WHIMPER = "whimper"
+    BABBLE = "babble"
+    LAUGH = "laugh"
+    SCREAM = "scream"
+    # Information messages.
+    RECIPIENT_REMOVED = "recipient_removed"
+    SUBSCRIPTION_INVALID = "subscription_invalid"
+    TEST = "test"

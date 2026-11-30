@@ -32,7 +32,7 @@ Le bébé dort comme une marmotte. Et chez les marmottes, pendant que les autres
 ```mermaid
 flowchart LR
     Bebe["Chambre :<br/>la marmotte<br/>(caméra, micro, capteur)"] -- "image et son<br/>directement, dans le Wi-Fi du lieu" --> Tel["Téléphones des parents<br/>(app Marmotte)"]
-    Bebe -- "« Bébé pleure — 14:32 »<br/>(texte chiffré)" --> Push["Apple / Google<br/>(notifications)"]
+    Bebe -- "« Bébé pleure »<br/>« Entendu à 14:32 »<br/>(texte chiffré)" --> Push["Apple / Google<br/>(notifications)"]
     Push --> Tel
 ```
 

@@ -1,0 +1,100 @@
+"""The ``marmotte-notifications`` service (D82): it sends the queued notifications, and purges the old ones.
+
+A round expires the overdue deliveries, purges the notifications older than ``RETENTION`` (at the first round, then once
+every ``PURGE_EVERY``), then claims the due deliveries and sends them in a pool of threads, so that a slow phone does
+not delay the other. The service pauses ``POLL_INTERVAL_S`` after each round, then starts the next. The safety net of
+the detection sends what the service leaves (P73). ``python -m marmotte.notifications`` starts it (``__main__.py``).
+"""
+
+import logging
+import threading
+from concurrent.futures import Executor
+from datetime import datetime
+from datetime import timedelta
+
+from django.utils import timezone
+
+from marmotte.notifications.models import UNFINISHED_STATUSES
+from marmotte.notifications.models import Claimant
+from marmotte.notifications.models import Notification
+from marmotte.notifications.utils.guard import guarded
+from marmotte.notifications.utils.processing import Clock
+from marmotte.notifications.utils.processing import expire_overdue
+from marmotte.notifications.utils.processing import process_due
+from marmotte.notifications.utils.push import PushSender
+
+logger = logging.getLogger(__name__)
+
+POLL_INTERVAL_S = 0.25
+"""Pause between the end of a round and the start of the next, in seconds: a round starts 250 ms after the previous one
+ended. A round lasts as long as its sends, so a slow push service delays the next round (up to ``SEND_TIMEOUT_S`` in
+total, connection and answer together, DNS excepted; a service that trickles bytes can exceed it a little); the safety
+net of the detection then sends the cry alerts, after about 2 s (P73)."""
+SERVICE_WORKERS = 4
+"""Threads that send at the same time: a push service slow to answer holds one of them, not the others."""
+RETENTION = timedelta(days=7)
+"""How long a notification and its deliveries stay in the database."""
+PURGE_EVERY = timedelta(hours=24)
+"""Time between two purges of the old notifications."""
+
+
+def purge_old(now: datetime) -> int:
+    """Delete the notifications queued more than ``RETENTION`` before ``now``, with their deliveries.
+
+    A notification that still has a delivery waiting (pending, or being sent) is kept, however old: after a jump of the
+    clock of more than ``RETENTION``, an alert not yet sent must not vanish. It goes at a later purge, once all its
+    deliveries are over. Returns how many notifications were deleted, deliveries not counted.
+    """
+    old = Notification.objects.filter(created_at__lt=now - RETENTION)
+    _, deleted = old.exclude(deliveries__status__in=UNFINISHED_STATUSES).delete()
+    purged = deleted.get(Notification._meta.label, 0)
+    if purged:
+        logger.info("Notifications older than %d days purged: %d", RETENTION.days, purged)
+    return purged
+
+
+class NotificationService:
+    """The loop of the service: a round, then a pause of ``POLL_INTERVAL_S``, until asked to stop."""
+
+    def __init__(self, sender: PushSender, clock: Clock = timezone.now, pool: Executor | None = None) -> None:
+        """``pool`` runs the sends, and is shut down when the loop ends; without it, they run one after the other."""
+        self._sender = sender
+        self._clock = clock
+        self._pool = pool
+        self._last_purge_at: datetime | None = None
+
+    def run_once(self, stop: threading.Event | None = None) -> None:
+        """Expire the overdue deliveries, purge the old notifications if due, then send the due deliveries.
+
+        Returns once the sends of the round have ended. Once ``stop`` is set, the round neither purges nor claims.
+        A failed purge is logged, and the round goes on; the other database errors are raised.
+        """
+        now = self._clock()
+        expire_overdue(now)
+        if stop is not None and stop.is_set():
+            return
+        purge_due = self._last_purge_at is None or now - self._last_purge_at >= PURGE_EVERY
+        # A purge that keeps failing must not hold up the alerts: it is logged, and the sends go on.
+        if purge_due and guarded(logger, "Purge of the old notifications", lambda: purge_old(now)):
+            self._last_purge_at = now
+        if stop is not None and stop.is_set():
+            return
+        process_due(self._sender, Claimant.SERVICE, self._clock, pool=self._pool)
+
+    def run(self, stop: threading.Event) -> None:
+        """Run a round, then pause ``POLL_INTERVAL_S``, until ``stop`` is set, then shut the pool down.
+
+        A failed round is logged and the next one tries again: a database locked a moment too long by another service
+        never stops the loop. Once ``stop`` is set, no round starts; a round under way finishes its sends.
+        """
+        try:
+            while not stop.is_set():
+                self._run_round(stop)
+                stop.wait(POLL_INTERVAL_S)
+        finally:
+            if self._pool is not None:
+                self._pool.shutdown(wait=True)
+
+    def _run_round(self, stop: threading.Event) -> None:
+        """Run one round; an error is logged instead of raised."""
+        guarded(logger, "Round of the notifications service", lambda: self.run_once(stop))

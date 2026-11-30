@@ -1,9 +1,12 @@
 from django.urls import URLPattern
 from django.urls import URLResolver
+from django.urls import include
 from django.urls import path
 
 from marmotte.api import api
 
 urlpatterns: list[URLPattern | URLResolver] = [
     path("api/", api.urls),
+    # Always mounted: the views answer 404 themselves unless MARMOTTE_PUSH_TEST_PAGE is on.
+    path("push-test/", include("marmotte.notifications.push_test_urls")),
 ]

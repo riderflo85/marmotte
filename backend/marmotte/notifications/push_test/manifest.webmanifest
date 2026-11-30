@@ -1,0 +1,10 @@
+{
+  "name": "Marmotte — test des notifications",
+  "short_name": "Marmotte test",
+  "lang": "fr",
+  "display": "standalone",
+  "start_url": "/push-test/",
+  "scope": "/push-test/",
+  "background_color": "#ffffff",
+  "theme_color": "#1f2937"
+}

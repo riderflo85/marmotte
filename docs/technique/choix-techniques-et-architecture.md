@@ -254,7 +254,7 @@ flowchart TB
    *Amendé le 2026-11-26 (banc d'essai, lot 2)* : chaque catégorie a son seuil. Celui des pleurs ne dépasse jamais 0,5, la valeur réglée au banc pour ne manquer aucun pleur long : faible et moyenne le gardent, forte le baisse à 0,4. Les seuils des gémissements, babillages et rires suivent la sensibilité (0,7, 0,5, 0,3). Au banc, aucune sensibilité ne manque un pleur long.
 7. **Mode** : notifications seulement en **Sieste** (D29). En Surveillance silencieuse, ni alerte ni filet (P23).
 8. **Pas de rafale** (P12) : une notification, puis une pause réglable avant la suivante.
-9. **Envoi** : l'alerte est déposée dans la **file d'envoi** et confiée à `marmotte-notifications`, qui l'envoie aux destinataires en priorité haute (`Urgency: high`, P19), avec un texte explicite, ex. « Bébé pleure — 14:32 » (P14). Voir le filet du § 8.3.
+9. **Envoi** : l'alerte est déposée dans la **file d'envoi** et confiée à `marmotte-notifications`, qui l'envoie aux destinataires en priorité haute (`Urgency: high`, P19), avec un texte explicite, ex. le titre « Bébé pleure » et le texte « Entendu à 14:32 » (P14, textes définis au lot 3). Voir le filet du § 8.3.
 10. **Événements** vers `marmotte-web` (niveau du micro, dernière détection, signe de vie), par un canal local, pour l'état en temps réel et la surveillance.
 
 ### 8.2 Précautions (D62)
@@ -276,10 +276,19 @@ flowchart TB
 
 Le service `marmotte-notifications` ajoute un intermédiaire sur le chemin critique. Pour qu'il ne devienne pas une cause de pleur manqué :
 
-- chaque alerte est d'abord **écrite dans une file d'envoi** (table SQLite, identifiant unique) : rien ne se perd si un service redémarre ;
-- `marmotte-notifications` est prévenu tout de suite par un canal local, envoie, puis marque l'alerte comme envoyée ;
-- **si l'alerte n'est pas marquée comme envoyée en 2 secondes environ** (service en panne ou bloqué), `marmotte-detection` l'envoie **lui-même**, avec la même bibliothèque d'envoi partagée, puis la marque ; l'identifiant unique évite le double envoi ;
+- chaque alerte est d'abord **écrite dans une file d'envoi** (tables SQLite `Notification` et `Delivery`, une livraison par téléphone ; l'identifiant de la notification est celui de l'alerte) : rien ne se perd si un service redémarre ;
+- `marmotte-notifications` relit la file **en continu (250 ms de pause entre deux tours)**, **réserve** chaque livraison par une requête SQL conditionnelle (un seul envoyeur la gagne), envoie, puis la marque envoyée ;
+  *Amendé le 2026-11-26 (lot 3, D95)* : le « canal local » qui prévenait le service est remplacé par cette relecture. Elle n'ajoute ni socket ni courtier de messages (Redis ne remplacerait pas SQLite et ajouterait un point de panne sur le chemin du pleur) et coûte 250 ms au plus, négligeables devant les ~8 s de la détection et la livraison par Apple ou Google ;
+- **si une livraison n'est pas prise en 2 secondes environ** (service en panne ou bloqué), `marmotte-detection` l'envoie **lui-même**, avec la même bibliothèque d'envoi et la même fonction de traitement, puis la marque ; la réservation (10 s, renouvelée juste avant l'envoi) évite le double envoi ;
+  *Amendé le 2026-11-26 (lot 3)* : le délai de ~2 s vaut pour une livraison **non réservée** (service arrêté, ou figé avant de la prendre). Pour une livraison **réservée par un service figé** en plein envoi, la détection la reprend au bout de ~10 s ; un doublon n'est alors possible que si le service se réveille, et le `Topic` du message ne remplace que la copie encore en attente chez Apple ou Google (un iPhone qui a déjà reçu la première copie affiche les deux) ;
+- **dernier recours** (D99) : si la base refuse l'écriture d'une alerte (carte SD passée en lecture seule, disque plein, verrou tenu trop longtemps), la détection l'envoie depuis une copie en mémoire des abonnements, relue chaque minute, sans ligne en base ; chaque passage est écrit en `CRITICAL` dans le journal ;
+- les nouvelles tentatives suivent 1, 2, 4… jusqu'à 60 s (`Retry-After` respecté, coupé à l'échéance de la notification sans jamais être plus court que l'attente simple). **Une livraison expire quand** l'échéance est passée, qu'elle a été tentée au moins trois fois **et** que sa prochaine tentative est à l'échéance ou après : le calendrier des tentatives est épuisé. Un saut d'horloge au démarrage (le Pi allume avec une heure en retard ; au-delà de 12 h de retard, Apple refuse le jeton VAPID, 403, qui est retenté) **retarde** donc une alerte dont les tentatives n'avaient pas atteint l'échéance, qui est retentée aussitôt, au lieu de la perdre ; un push service en panne plus longtemps que la garde finit, lui, par l'expiration (chaque expiration est journalisée, avec la notification et le téléphone) ;
+- l'envoi a un **délai total de 8 s** (connexion et réponse ensemble, hors résolution DNS), pour rester sous la réservation de 10 s, et **ne suit aucune redirection** : l'adresse du push service est contrôlée, pas celle vers laquelle il renverrait ; une redirection est un échec définitif, journalisé ;
+- la **purge** (7 jours) ne supprime jamais une notification qui a encore une livraison en attente : une alerte pas encore envoyée survit à un saut d'horloge ;
+- les services `marmotte-notifications` et `marmotte-detection` **refusent de démarrer sur une base qui a des migrations à appliquer** (message qui nomme `manage.py migrate`) : sans cela, leur première requête échouerait à chaque tour, et une alerte n'irait nulle part ;
 - les notifications d'information (changement de mode, panne, mise à jour…) passent par la même file, sans ce filet.
+
+Détail et réglages : `docs/features/notifications.md`.
 
 ### 8.4 Limites connues
 
@@ -294,8 +303,9 @@ Le service `marmotte-notifications` ajoute un intermédiaire sur le chemin criti
 ### 9.1 Pile
 
 - **Django 6** + **django-ninja**, servi en **ASGI** par **Uvicorn**. La plupart des fonctions restent synchrones ; l'asynchrone est réservé au temps réel et au relais vers go2rtc (§ 10.6 des notes : pièges du mélange synchrone / asynchrone).
-- **SQLite** en mode WAL, dans la partie données (D64).
-- **pywebpush** (MPL 2.0) pour les notifications, dans une **bibliothèque d'envoi partagée** utilisée par `marmotte-notifications` (et par le filet de `marmotte-detection`), avec des **clés VAPID** générées sur le Pi et rangées dans la partie données.
+- **SQLite** en mode WAL, dans la partie données (D64), partagée par les trois services Python par l'ORM de Django (`transaction_mode` `IMMEDIATE`, attente de verrou de 5 s : D95).
+- **pywebpush** (MPL 2.0) pour les notifications, dans une **bibliothèque d'envoi partagée** utilisée par `marmotte-notifications` (et par le filet de `marmotte-detection`), avec une **clé VAPID** générée sur le Pi, créée de façon atomique et rangée dans la partie données.
+  *Amendé le 2026-11-26 (lot 3, D96, D98)* : pywebpush, dont le mainteneur est unique, est isolée derrière l'interface `PushSender`, pour pouvoir la remplacer. Les messages sont au format **Web Push déclaratif** (`web_push: 8030`) : l'iPhone les affiche sans exécuter le code de l'app, d'où des textes écrits par le Pi. Alerte : `Urgency` haute et garde de 10 minutes chez Apple ou Google ; information : `Urgency` normale et garde de 24 h ; `Topic` égal à l'identifiant de la notification. L'historique est gardé 7 jours.
 - Le schéma **OpenAPI** produit par django-ninja sert à générer le client typé du front (P57).
 
 ### 9.2 Ce que fait `marmotte-web`
@@ -318,10 +328,13 @@ Le service `marmotte-notifications` ajoute un intermédiaire sur le chemin criti
 | Donnée | Contenu |
 |---|---|
 | Téléphone | Nom, empreinte de la clé d'appareil, dernière activité, destinataire des alertes oui ou non, abonnement Web Push |
+| Notifications | File d'envoi : `Notification` (type, textes, urgence, garde, échéance), `Delivery` (une par téléphone : statut, réservation, tentatives, dernier code HTTP, envoyeur) et `PushSubscription` (adresse du push service, clés, date d'invalidité) |
 | Réglages | Sensibilité, pause anti-rafale, caméra permanente ou à la demande, décalage de température |
 | Mode | Mode en cours, fin prévue de la Surveillance silencieuse |
 | Appairage | Code initial (actif ou non), invitations en cours (code, expiration, usage unique), compteurs d'essais |
 | Mises à jour | Version installée, version disponible, date de première disponibilité (rappel au bout de ~15 jours, D46) |
+
+*Amendé le 2026-11-26 (lot 3)* : tables réelles. `phones.Phone` (`name`, `receives_alerts`, `created_at`) porte la part du téléphone livrée au lot 3 ; l'empreinte de la clé d'appareil et la dernière activité viennent avec l'appairage (lot 8). `notifications.PushSubscription` est liée à un seul `Phone` (une app installée, un abonnement ; `invalid_at` vide tant qu'il est valide). `notifications.Notification` a pour clé l'identifiant de l'alerte (pour une alerte), et `notifications.Delivery` porte les statuts `pending`, `sending`, `sent`, `gone`, `failed` et `expired`. Le reste de l'esquisse (réglages, mode, appairage, mises à jour) n'est pas encore construit.
 
 Aucun enregistrement d'image ni de son n'est stocké (D6).
 
@@ -490,7 +503,7 @@ sequenceDiagram
     Mic->>Det: son (en continu)
     Det->>Det: volume > bruit de fond → YAMNet → fenêtre glissante
     Det->>Notif: alerte dans la file d'envoi
-    Notif->>Push: Web Push chiffré « Bébé pleure — 14:32 » (Urgency: high)
+    Notif->>Push: Web Push chiffré « Bébé pleure », « Entendu à 14:32 » (Urgency: high)
     Note over Det,Notif: si non envoyée en ~2 s : envoi direct par Det (filet)
     Push->>Tel: notification
     Tel->>Tel: le parent touche la notification → l'app ouvre le live

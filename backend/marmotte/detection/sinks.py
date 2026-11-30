@@ -1,4 +1,4 @@
-"""Where alerts go: a JSON lines stream for now (lot 3 adds the send queue)."""
+"""Where alerts go: the ``AlertSink`` contract, and a JSON lines stream (the send queue is in ``queue_sink``)."""
 
 import json
 from typing import Protocol

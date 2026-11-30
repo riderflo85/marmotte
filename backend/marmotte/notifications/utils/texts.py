@@ -1,0 +1,79 @@
+"""Texts of the notifications (D88), written by the Pi: the iPhone shows the declarative message as is."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import assert_never
+
+from django.utils import timezone
+
+from marmotte.common.enums import NotificationKind
+from marmotte.notifications.models import Urgency
+
+ALERT_TTL_S = 600
+"""How long Apple or Google keep an alert for an unreachable phone, in seconds (D98)."""
+INFO_TTL_S = 86_400
+"""How long Apple or Google keep an information message for an unreachable phone, in seconds: one day (D98)."""
+
+
+@dataclass(frozen=True)
+class NotificationContent:
+    """What a notification shows and how the push service handles it."""
+
+    title: str
+    """Title shown on the phone."""
+    body: str
+    """Text shown under the title."""
+    navigate_path: str
+    """Path of the app opened when the notification is touched."""
+    urgency: Urgency
+    """``high`` for an alert, ``normal`` for an information message."""
+    ttl_s: int
+    """How long the push service keeps the notification for an unreachable phone, in seconds."""
+
+
+def notification_content(
+    kind: NotificationKind, event_at: datetime, phone_name: str | None = None
+) -> NotificationContent:
+    """Return the French texts of a notification and how to send it.
+
+    The time of ``event_at`` is written ``HH:MM`` in the time zone of the babyphone (``TIME_ZONE``).
+    ``phone_name`` names the phone that no longer receives the alerts: required for ``SUBSCRIPTION_INVALID``.
+    """
+    time = timezone.localtime(event_at).strftime("%H:%M")
+    match kind:
+        case NotificationKind.CRY:
+            return _alert("Bébé pleure", time)
+        case NotificationKind.WHIMPER:
+            return _alert("Bébé gémit", time)
+        case NotificationKind.BABBLE:
+            return _alert("Bébé babille", time)
+        case NotificationKind.LAUGH:
+            return _alert("Bébé rit", time)
+        case NotificationKind.SCREAM:
+            return _alert("Bébé crie", time)
+        case NotificationKind.RECIPIENT_REMOVED:
+            return _information("Alertes coupées", "Tu ne reçois plus les alertes du babyphone", "/")
+        case NotificationKind.SUBSCRIPTION_INVALID:
+            if phone_name is None:
+                raise ValueError("SUBSCRIPTION_INVALID needs the phone_name of the phone that lost its subscription")
+            return _information(
+                f"{phone_name} ne reçoit plus les alertes", "Ouvre Marmotte sur ce téléphone pour les réactiver", "/"
+            )
+        case NotificationKind.TEST:
+            return _information("Notification de test", f"Envoyée à {time}", "/push-test/")
+        case _:
+            assert_never(kind)
+
+
+def _alert(title: str, time: str) -> NotificationContent:
+    """Return the content of an alert: urgent, short-lived, opens the live view."""
+    return NotificationContent(
+        title=title, body=f"Entendu à {time}", navigate_path="/live", urgency=Urgency.HIGH, ttl_s=ALERT_TTL_S
+    )
+
+
+def _information(title: str, body: str, navigate_path: str) -> NotificationContent:
+    """Return the content of an information message: normal urgency, kept one day."""
+    return NotificationContent(
+        title=title, body=body, navigate_path=navigate_path, urgency=Urgency.NORMAL, ttl_s=INFO_TTL_S
+    )

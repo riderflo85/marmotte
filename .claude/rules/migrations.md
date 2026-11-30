@@ -4,7 +4,7 @@ paths:
   - "backend/marmotte/**/models/**"
 ---
 
-# Migrations (à partir du lot 4)
+# Migrations (à partir du lot 3)
 
 - Une migration se génère (`cd backend && uv run python manage.py makemigrations <module>`), jamais à la main ; la relire avant de la garder.
 - Ne jamais modifier ni supprimer une migration déjà présente sur `main` : elle tourne peut-être déjà sur un babyphone. En cas de doute, demander à l'auteur.
