@@ -20,7 +20,8 @@ Le bébé dort comme une marmotte. Et chez les marmottes, pendant que les autres
 
 - **Il écoute le bébé** pendant la sieste et **envoie une notification** quand il pleure, gémit, babille ou crie, au plus quelques secondes après le début du pleur. Les bruits de la maison, les conversations ou la musique ne déclenchent rien.
 - **On touche la notification et on arrive sur le live** : l'image (en noir et blanc dans le noir, grâce à l'infrarouge) et le son, avec moins d'une seconde de délai, et un zoom au doigt.
-- **Deux modes** : **Sieste** (alertes actives) et **Surveillance silencieuse** pour un moment de jeu dans la chambre (image et son sans alerte), qui repasse tout seul en Sieste à la fin de la durée choisie.
+- **Une mise en place guidée** : une fois branché, l'app montre l'image pour cadrer la caméra et vérifie que le micro entend, avant de lancer la sieste. Si la pièce n'a pas changé, on passe directement à la sieste.
+- **Deux modes** : **Sieste** (alertes actives) et **Surveillance silencieuse** pour un moment de jeu dans la chambre (image et son sans alerte), jusqu'à ce qu'on relance la Sieste. Après une coupure de courant, il reprend tout seul le mode en cours.
 - **Les parents choisissent qui reçoit les alertes** : les deux téléphones, ou un seul, en un geste (« Je prends les alertes »).
 - **Il affiche la température et l'humidité** de la chambre, en vert, jaune ou orange.
 - **Il se surveille lui-même** : si la caméra, le micro ou l'écoute plante, il le relance et prévient. L'app montre en permanence s'il est en ligne et si l'image et le son arrivent.

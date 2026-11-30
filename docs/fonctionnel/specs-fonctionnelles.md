@@ -11,7 +11,7 @@
 
 Marmotte est un babyphone vidéo et son, fait maison, pour **surveiller le bébé pendant ses siestes**, à la maison comme en déplacement (amis, famille, salle des fêtes, lieux publics). Il prévient les parents **quand le bébé pleure ou fait du bruit**, et leur permet de **regarder le live** à tout moment depuis leur téléphone.
 
-**Dans la V1** : live image et son, détection des pleurs et notifications, modes Sieste et Surveillance silencieuse, température et humidité, configuration du Wi-Fi sans écran, appairage des deux téléphones, mises à jour avec retour arrière, boîtier imprimé.
+**Dans la V1** : live image et son, détection des pleurs et notifications, mise en place guidée, modes Sieste et Surveillance silencieuse, température et humidité, configuration du Wi-Fi sans écran, appairage des deux téléphones, mises à jour avec retour arrière, boîtier imprimé.
 
 **Hors V1** : voir § 14.
 
@@ -32,6 +32,8 @@ Marmotte est un babyphone vidéo et son, fait maison, pour **surveiller le béb�
 | **Mode Sieste** | Image, son, écoute par l'IA et alertes actives |
 | **Mode Surveillance silencieuse** | Image et son, sans alerte (ex. moment de jeu) |
 | **Mode Maintenance** | Pendant une mise à jour |
+| **Mise en place** | Les étapes guidées de l'app avant la Sieste : cadrage, test du micro, choix du mode |
+| **En service** | Le babyphone dont la Sieste ou la Surveillance silencieuse est lancée, jusqu'à « Terminer la sieste » ou « Terminer la surveillance » |
 | **Réseau de configuration** | Le Wi-Fi que diffuse le babyphone quand il ne trouve aucun réseau connu |
 | **Étiquette** | L'étiquette collée sous le boîtier (QR code, mot de passe, adresse, code d'appairage) |
 
@@ -69,6 +71,7 @@ Après l'appairage, l'app explique à quoi servent les notifications puis demand
 
 **F-08 Retrait d'un téléphone** (P42, P26, P27)
 Depuis n'importe quel téléphone appairé, la liste des téléphones permet d'en **retirer** un. Le **dernier destinataire des alertes ne peut pas être retiré en mode Sieste** (bouton grisé, avec l'explication). Le téléphone retiré reçoit une dernière notification.
+*Amendé le 2026-11-30 (conception du lot 4, D107)* : le dernier destinataire ne peut pas être retiré tant que le babyphone est **en service** (Sieste, compte à rebours ou Surveillance silencieuse), voir F-32.
 *Critère* : un téléphone retiré n'accède plus à rien et affiche « Ce téléphone n'est plus appairé » (F-47).
 
 **F-09 Réinitialisation** (P43)
@@ -85,19 +88,23 @@ Après quelques essais de code erronés, le babyphone impose une attente avant d
 
 **F-11 Démarrage et compte à rebours** (D28, P20)
 Quand le babyphone est **prêt** (caméra, micro et réseau opérationnels), un **compte à rebours de 30 secondes** démarre, affiché dans l'app (« Mode sieste dans 25 s »). Le **live est disponible pendant le compte à rebours**, pour orienter la caméra. À la fin, le babyphone passe en **mode Sieste**.
-*Critère* : de la mise sous tension à la Sieste, l'app affiche « démarrage », puis le compte à rebours, puis « Sieste » ; le live fonctionne pendant le compte à rebours.
+*Amendé le 2026-11-30 (conception du lot 4, D100, D101)* : le babyphone ne passe plus seul en Sieste. Au démarrage, il attend que le réseau, la caméra et le micro soient prêts, **au plus 2 minutes environ** ; au-delà, il continue avec ce qui marche et l'app affiche ce qui manque. Un parent fait ensuite la **mise en place** (F-56), ou la passe, et lance la Sieste : le **compte à rebours** (30 s par défaut, réglable) démarre alors, affiché dans l'app (« Mode sieste dans 25 s »), live disponible. Exception : après un redémarrage d'un babyphone en service, il reprend seul son mode (F-12).
+*Critère* : de la mise sous tension à la Sieste, l'app affiche « démarrage », puis la mise en place, puis le compte à rebours lancé par le parent, puis « Sieste » ; caméra débranchée, la mise en place s'affiche au bout de 2 minutes environ, avec l'avertissement de F-60 ; le live fonctionne pendant le compte à rebours.
 
 **F-12 Retour en Sieste après un redémarrage** (P21)
 Après **tout redémarrage** (plantage, coupure brève), le babyphone repasse en Sieste après le compte à rebours.
-*Critère* : un redémarrage provoqué en Surveillance silencieuse ramène en Sieste.
+*Amendé le 2026-11-30 (conception du lot 4, D105, D106)* : le babyphone remet le **mode en service** avant l'arrêt (§ 2), sans mise en place. En **Sieste**, il la reprend après le test automatique du micro (F-58) et le compte à rebours, et envoie « Babyphone redémarré, sieste reprise ». En **Surveillance silencieuse**, il la reprend tout de suite et envoie « Babyphone démarré en Surveillance ». S'il n'était pas en service (première mise en route, bouton « Terminer » de F-57), il attend la mise en place. Il ne distingue pas une coupure d'un débranchement volontaire : débranché sans « Terminer », il reprend son mode au branchement suivant.
+*Critère* : un redémarrage provoqué en Sieste ramène en Sieste, et un redémarrage en Surveillance silencieuse ramène en Surveillance, chacun avec sa notification ; après « Terminer », un redémarrage mène à la mise en place.
 
 **F-13 Surveillance silencieuse** (D30, D32, P23)
 Depuis l'app, on active la Surveillance silencieuse pour une **durée choisie** (ex. 30 min, 1 h). Image, son et mesures de température continuent ; **aucune alerte**, filet « hurlement » compris.
+*Amendé le 2026-11-30 (conception du lot 4, D101, D106, D108)* : c'est un mode à part entière, **sans durée** : elle dure jusqu'à ce qu'un parent lance la Sieste ou la termine (F-57). Elle se lance tout de suite, **sans mise en place ni compte à rebours**. Une durée facultative avec retour en Sieste est une piste pour la V2.
 *Critère* : pendant ce mode, des pleurs et des cris ne déclenchent aucune alerte.
 
 **F-14 Retour automatique en Sieste** (D32)
 À la fin de la durée, le babyphone repasse **seul** en Sieste et envoie « **Mode sieste réactivé** ». On peut **prolonger** avant la fin.
-*Critère* : à l'échéance, le mode change et la notification arrive ; la prolongation repousse l'échéance.
+*Amendé le 2026-11-30 (conception du lot 4, D108)* : **retirée pour la V1**. La Surveillance silencieuse n'a plus de durée (F-13) : elle ne repasse plus seule en Sieste. Piste V2 : une durée facultative, si elle s'avère utile.
+*Critère* : sans objet en V1.
 
 **F-15 Mode visible et partagé** (P22, P28)
 Le mode en cours est **affiché en grand** dans l'app. Un changement de mode fait par un parent est **notifié aux destinataires**.
@@ -106,6 +113,25 @@ Le mode en cours est **affiché en grand** dans l'app. Un changement de mode fai
 **F-16 Mode Maintenance** (D46)
 Pendant une mise à jour, le babyphone est en **Maintenance**, affiché dans l'app et notifié.
 *Critère* : voir F-53.
+
+**F-56 Mise en place** (D101)
+Avant la Sieste, l'app guide le parent en trois étapes : **cadrage** (le live s'affiche, on oriente la caméra), **test du micro** avec un bruit (F-58), puis **choix du mode** : **Sieste**, après un compte à rebours dont la durée se règle (30 s par défaut, modifiable aussi au lancement), ou **Surveillance silencieuse**, tout de suite. La mise en place **peut être passée** quand la pièce n'a pas changé depuis la dernière sieste. La Surveillance silencieuse n'en a pas besoin : les alertes y sont coupées.
+*Critère* : après le démarrage, l'app propose la mise en place ; on peut la suivre jusqu'au bout ou la passer, puis lancer l'un ou l'autre mode.
+
+**F-57 Terminer la sieste ou la surveillance** (D105, D106, P74)
+Un bouton « **Terminer la sieste** » ou « **Terminer la surveillance** », selon le mode, met fin au service (compte à rebours, Sieste ou Surveillance silencieuse) : le babyphone revient à la mise en place, sans alerte, et prévient les destinataires. Sans ce bouton, un babyphone débranché reprend son mode au branchement suivant (F-12).
+*Critère* : après le bouton, aucune alerte ne part, les destinataires sont prévenus, et un redémarrage mène à la mise en place.
+
+**F-58 Test du micro** (D102)
+Le micro est testé de deux façons :
+- **automatiquement à chaque démarrage**, sans personne : le micro doit renvoyer un vrai signal (une pièce calme fait un léger souffle ; un micro débranché renvoie un silence parfait). Ce test décide seul si la Sieste est possible. Il ne repère pas un micro qui renvoie un bruit constant sans rien entendre : c'est le rôle du second test ;
+- **avec un bruit du parent** (parler, taper dans les mains) pendant **5 secondes**, dans la mise en place et à tout moment depuis l'app, qui montre si le micro a entendu. Réussi, il ne bloque rien ; raté, le micro passe en panne (F-59), et le test peut être refait.
+
+*Critère* : micro débranché, le test automatique échoue ; micro branché, un bruit pendant le test avec le parent est entendu, et ce même test sans bruit échoue.
+
+**F-59 Micro en panne** (D103)
+Si le micro ne marche pas (test raté, ou micro muet en cours de route), la **Sieste est impossible** : aucune alerte ne peut partir. L'app l'affiche, et une notification prévient les destinataires. On ne peut plus lancer la Sieste : seule la **Surveillance silencieuse** peut être activée (image seulement, ni son ni alerte). Quand le micro revient (par exemple après la relance de la détection), le babyphone le teste à nouveau : en **Sieste**, les alertes reprennent seules, avec une notification ; en **Surveillance silencieuse**, le babyphone y reste, et la notification propose de lancer la Sieste (P74).
+*Critère* : micro débranché pendant une Sieste, la notification arrive et l'app ne propose plus que la Surveillance ; micro rebranché, les alertes reprennent et une notification le dit.
 
 ---
 
@@ -185,7 +211,8 @@ Par défaut, la caméra reste **allumée en permanence** (live instantané, cam�
 
 **F-32 Choix des destinataires** (D34, D35, P26)
 On choisit quels téléphones appairés reçoivent les alertes. En mode Sieste, **au moins un** téléphone doit les recevoir : couper le dernier est impossible (bouton grisé, avec l'explication).
-*Critère* : impossible de laisser zéro destinataire en Sieste.
+*Amendé le 2026-11-30 (conception du lot 4, D107)* : au moins un destinataire **tant que le babyphone est en service** (compte à rebours, Sieste ou Surveillance silencieuse), pas seulement en Sieste. À la mise en place, on peut tout couper, mais **lancer un mode sans destinataire est refusé** : l'app demande d'en choisir un.
+*Critère* : impossible de laisser zéro destinataire quand le babyphone est en service, ou de lancer un mode sans destinataire.
 
 **F-33 « Je prends les alertes »** (D36, P25)
 Un bouton, en un geste, fait de ce téléphone **le seul destinataire**. Un réglage à côté permet « les deux ».
@@ -261,6 +288,10 @@ Une coupure en cours de route n'ouvre pas le réseau de configuration : le babyp
 Si le babyphone ne reconnaît plus le téléphone, l'app affiche « **Ce téléphone n'est plus appairé** » et explique comment refaire l'appairage.
 *Critère* : après un retrait (F-08), l'app affiche ce message.
 
+**F-60 Caméra en panne** (D104)
+Si la caméra ne répond pas, au démarrage ou en cours de route, l'app affiche un **avertissement**. La Sieste continue : les alertes ne dépendent pas de la caméra. Un parent peut **accepter la panne** : l'avertissement devient un petit indicateur jusqu'au retour de la caméra. Accepter n'est jamais nécessaire pour lancer ou garder la Sieste (après un redémarrage la nuit, personne ne serait là pour le faire). En caméra à la demande (F-31), une caméra en veille n'est pas une panne.
+*Critère* : caméra débranchée, l'avertissement s'affiche et les alertes continuent ; accepté, il devient un indicateur ; caméra rebranchée, l'indicateur disparaît.
+
 ---
 
 ## 10. Réseaux Wi-Fi
@@ -313,7 +344,8 @@ L'app conseille de faire la mise à jour **à la maison** : elle télécharge pl
 | Correction de température | 0 °C | F-41 |
 | Destinataires des alertes | Les téléphones appairés | F-32 à F-34 |
 | Réseaux Wi-Fi connus | Ceux déjà utilisés | F-48, F-49 |
-| Durée de Surveillance silencieuse | Choisie à chaque activation | F-13 |
+| Durée de Surveillance silencieuse | Aucune : jusqu'à un changement de mode (D108) | F-13 |
+| Durée du compte à rebours avant la Sieste | 30 s (modifiable aussi au lancement) | F-11, F-56 |
 
 ---
 
@@ -375,6 +407,7 @@ Le boîtier et ses câbles sont installés **à plus d'un mètre du lit** (recom
 **Hors périmètre de la V1** :
 
 - Live à distance (V2, D18) ; veilleur à la maison (V2, D27) ; berceuse (V2, D40).
+- Durée facultative de la Surveillance silencieuse, avec retour automatique en Sieste (piste V2, D108).
 - Alertes et courbes de température ; accès invité ; module batterie intégré.
 - Enregistrement et replay (D6), parler au bébé (D39), veilleuse intégrée (D42).
 
@@ -386,6 +419,8 @@ Les textes sont définis au moment du développement (D88), lot par lot : ceux d
 
 *Amendé le 2026-11-26 (lot 3)* : les alertes passent de « Bébé pleure — 14:32 » à un titre « Bébé pleure » et un texte « Entendu à 14:32 », et les messages d'information du lot 3 (destinataire retiré, abonnement invalide, test) prennent leur forme définitive. Ces textes sont écrits par le Pi, puisque l'iPhone affiche le message sans exécuter le code de l'app.
 
+*Amendé le 2026-11-30 (conception du lot 4)* : les messages des modes, du micro et du destinataire réactivé prennent leur forme définitive, validée par l'auteur. « Destinataire réactivé » est un ajout : un téléphone remis parmi les destinataires en est prévenu, comme un téléphone retiré (F-35).
+
 | Type | Quand | Texte | Priorité | Statut |
 |---|---|---|---|---|
 | Alerte pleur | F-17 | Titre « Bébé pleure », texte « Entendu à 14:32 » | Haute | Définitif |
@@ -393,8 +428,17 @@ Les textes sont définis au moment du développement (D88), lot par lot : ceux d
 | Alerte babillage | F-17 | Titre « Bébé babille », texte « Entendu à 14:32 » | Haute | Définitif |
 | Alerte rire | F-17 | Titre « Bébé rit », texte « Entendu à 14:32 » | Haute | Définitif |
 | Alerte hurlement | F-20 | Titre « Bébé crie », texte « Entendu à 14:32 » | Haute | Définitif |
-| Mode changé | F-15 | « Surveillance silencieuse activée pour 1 h » | Normale | Exemple |
-| Sieste réactivée | F-14 | « Mode sieste réactivé » | Normale | Exemple |
+| Sieste lancée | F-15, F-56 | Titre « Sieste lancée », texte « Alertes actives à 14:32 » (heure de la fin du compte à rebours) | Normale | Définitif |
+| Surveillance lancée | F-15, F-56 | Titre « Surveillance silencieuse », texte « Alertes coupées depuis 14:32 » | Normale | Définitif |
+| Sieste réactivée | F-14 (retirée, D108) | — | — | Retiré |
+| Sieste terminée | F-57 | Titre « Sieste terminée », texte « Plus d'alertes depuis 14:32 » | Normale | Définitif |
+| Surveillance terminée | F-57 | Titre « Surveillance terminée », texte « Terminée à 14:32 » | Normale | Définitif |
+| Sieste reprise après un redémarrage | F-12 | Titre « Babyphone redémarré », texte « Sieste reprise, alertes actives à 14:32 » | Normale | Définitif |
+| Surveillance reprise après un redémarrage | F-12 | Titre « Babyphone démarré en Surveillance », texte « Les alertes restent coupées » | Normale | Définitif |
+| Micro en panne | F-59 | Titre « Micro en panne », texte « Les alertes ne fonctionnent plus depuis 14:32 » | Haute (P74) | Définitif |
+| Micro rétabli, en Sieste | F-59 | Titre « Micro rétabli », texte « Les alertes fonctionnent à nouveau » | Normale | Définitif |
+| Micro rétabli, en Surveillance | F-59 | Titre « Micro rétabli », texte « Tu peux relancer la sieste » | Normale | Définitif |
+| Destinataire réactivé | F-34 | Titre « Alertes activées », texte « Tu reçois les alertes du babyphone » | Normale | Définitif |
 | Panne relancée | F-44 | « Micro relancé après un incident » | Normale | Exemple |
 | Destinataire retiré | F-35 | Titre « Alertes coupées », texte « Tu ne reçois plus les alertes du babyphone » | Normale | Définitif |
 | Abonnement invalide | F-37 | Titre « `<nom du téléphone>` ne reçoit plus les alertes », texte « Ouvre Marmotte sur ce téléphone pour les réactiver » | Normale | Définitif |

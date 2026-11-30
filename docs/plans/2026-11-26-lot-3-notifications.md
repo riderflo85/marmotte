@@ -1,7 +1,5 @@
 # Lot 3 : notifications — plan détaillé
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** une alerte décidée par la détection est écrite dans une file SQLite puis envoyée en Web Push à chaque destinataire, par le service `marmotte-notifications` ou, s'il est arrêté ou figé, par le filet de la détection ; une alerte du banc arrive sur l'iPhone de l'auteur, service arrêté compris (issue #5).
 
 **Architecture:** deux applications Django nouvelles : `phones` (le téléphone, `receives_alerts`) et `notifications` (abonnements, notifications, livraisons, envoi). Les trois programmes (web, détection, notifications) partagent une base SQLite en WAL par l'ORM. L'envoi passe par l'interface `PushSender` (vrai : pywebpush ; doublure : `FakePushSender`). Une seule fonction de traitement (réservation atomique, envoi, résultat) sert au service (toutes les 250 ms) et au filet de la détection (livraisons dues depuis 2 s, réservations de plus de 10 s). Si la base refuse l'écriture, un « dernier recours » à part envoie depuis une copie en mémoire.
@@ -365,7 +363,7 @@ Fait par l'auteur sur le Pi de dev et son iPhone, en suivant le runbook ; Claude
 
 ### Fin du lot
 
-- [ ] Relecture de toute la branche par un relecteur neuf (superpowers:requesting-code-review), corrections.
+- [ ] Relecture de toute la branche, corrections.
 - [ ] Relire `docs/backlog.md` (entrées réglées ou nouvelles).
 - [ ] Skill `pre-push`, puis `pr-create` (titre `feat(notifications): send push notifications with a fallback in the detection`, `Closes #5`) ; fusion par squash après accord de l'auteur ; CI verte, durée du job `detection` sur ARM notée (moins de 15 min).
 - [ ] Mettre à jour la mémoire du projet (avancement du lot 3).

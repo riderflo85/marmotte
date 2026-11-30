@@ -1,7 +1,5 @@
 # Outils de Claude Code pour Marmotte — plan d'exécution
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** doter Marmotte de 8 skills, 3 règles et de permissions Claude Code adaptés à ses conventions, avec un backlog local relié aux issues GitHub.
 
 **Architecture:** `.claude/skills/<nom>/SKILL.md`, `.claude/rules/<sujet>.md` (chargées selon les chemins touchés), `.claude/settings.json` ; `docs/backlog.md` local (ignoré par Git) ; `CLAUDE.md` décrit skills et backlog. Les modèles de départ sont dans un dossier local de `fichiers de travail/` (jamais cité dans le dépôt).

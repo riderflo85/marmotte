@@ -1,7 +1,5 @@
 # Lot 2 : détection des pleurs — plan détaillé
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** le service `marmotte-detection` reconnaît les pleurs (et gémissements, babillages, rires, cris) dans un flux audio et émet des alertes qui tiennent les objectifs du banc d'essai : **zéro pleur manqué au-delà de 8 secondes, au plus une fausse alerte par sieste de 2 heures** (D81).
 
 **Architecture:** une chaîne en Python pur, sans Django, testable sur le PC : source audio → niveau et bruit de fond → YAMNet (si le niveau dépasse le bruit de fond) → fenêtre glissante → filet « hurlement » → anti-rafale → alerte. Le modèle est isolé derrière une interface `Classifier` (D62). Le banc d'essai rejoue des sons sous licence libre à travers la même chaîne et mesure les pleurs manqués et les fausses alertes. Les alertes sortent ici vers un journal ; le lot 3 les branchera sur la file d'envoi.

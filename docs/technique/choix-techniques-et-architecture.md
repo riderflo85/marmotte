@@ -66,7 +66,7 @@ Rien du bébé (image, son) ne sort du réseau local. Internet sert seulement au
 | **HTTPS** reconnu par les téléphones et **nom stable** d'un lieu à l'autre | D15, P7 | Nom à soi chez Infomaniak + certificat Let's Encrypt (T6, D93) |
 | Notification **au plus ~8 s** après le début d'un pleur qui dure ; un **hurlement jamais raté** | D24, D25 | Détection en deux étages, fenêtre glissante, filet « hurlement », programme de détection isolé |
 | **Panne silencieuse, niveau B** : état clair dans l'app, grosse alerte si le babyphone ne répond pas ; le Pi relance un composant planté et notifie | D26 | Surveillance par `marmotte-web`, relance par systemd, caméra allumée en permanence |
-| Modes **Sieste** et **Surveillance silencieuse**, compte à rebours de 30 s au démarrage, retour automatique en Sieste | D28 à D32, P20 à P23 | Machine à états dans `marmotte-web`, lue par `marmotte-detection` |
+| Modes **Sieste** et **Surveillance silencieuse**, séparés ; mise en place guidée puis compte à rebours lancé par le parent ; reprise du mode en service après un redémarrage ; au moins un destinataire en service ; micro en panne, caméra en panne (amendé le 2026-11-30) | D28 à D32, P20 à P23, D100 à D108, P74 | Machine à états dans `marmotte-web`, lue par `marmotte-detection` |
 | Choix des **téléphones qui reçoivent les alertes**, au moins un en Sieste | D34 à D37, P24 à P29 | Chaque téléphone est identifié (T7) ; abonnements Web Push par téléphone |
 | Température et humidité **affichées** en couleurs, une mesure par minute | D43, D44, P30 à P32 | Capteur SHT31-D déporté (T11) |
 | **Mises à jour à la demande**, mode « Maintenance », **retour arrière automatique** | D46 | Image A/B (T9) |
@@ -323,6 +323,8 @@ Détail et réglages : `docs/features/notifications.md`.
 | Capteur | Mesure au démarrage du mode Sieste puis toutes les minutes, en Sieste comme en Surveillance silencieuse (D43, P30) |
 | Réseau | Pilotage de NetworkManager (T8) et page du portail captif |
 
+*Amendé le 2026-11-30 (conception du lot 4, D100 à D108, P74)* : la machine à états des modes devient : **démarrage** (attente du réseau, de la caméra et du micro, au plus ~2 min ; test automatique du micro) → **mise en place** (le babyphone attend un parent : cadrage avec le live, test du micro avec un bruit, choix du mode ; elle peut être passée) → **compte à rebours** lancé par le parent (durée réglable, 30 s par défaut) → **Sieste**. La **Surveillance silencieuse** est un mode séparé : elle se lance sans compte à rebours ni mise en place, et n'a **pas de durée** (D108, le retour automatique en Sieste de D32 est retiré pour la V1). « **Terminer la sieste** » ou « **Terminer la surveillance** » ramène à la mise en place. Après un redémarrage, le babyphone remet le **mode en service** : la Sieste après le test automatique du micro et le compte à rebours, la Surveillance tout de suite, chacune avec sa notification ; s'il n'était pas en service, il attend la mise en place. **Au moins un destinataire** tant que le babyphone est en service ; lancer un mode sans destinataire est refusé (D107). **Micro en panne** : Sieste impossible, notification en priorité haute, seule la Surveillance peut être lancée ; quand le micro revient, la Sieste retrouve ses alertes, la Surveillance reste en Surveillance. **Caméra en panne** : avertissement dans l'app, que le parent peut accepter ; la Sieste continue. Les étapes de la mise en place sont gérées par l'app ; le flux temps réel porte l'état du micro, de la caméra et du réseau, le résultat des tests du micro et le niveau du son pendant le test avec le parent. Spec : F-11 à F-14, F-32, F-56 à F-60.
+
 ### 9.3 Données (esquisse)
 
 | Donnée | Contenu |
@@ -335,6 +337,8 @@ Détail et réglages : `docs/features/notifications.md`.
 | Mises à jour | Version installée, version disponible, date de première disponibilité (rappel au bout de ~15 jours, D46) |
 
 *Amendé le 2026-11-26 (lot 3)* : tables réelles. `phones.Phone` (`name`, `receives_alerts`, `created_at`) porte la part du téléphone livrée au lot 3 ; l'empreinte de la clé d'appareil et la dernière activité viennent avec l'appairage (lot 8). `notifications.PushSubscription` est liée à un seul `Phone` (une app installée, un abonnement ; `invalid_at` vide tant qu'il est valide). `notifications.Notification` a pour clé l'identifiant de l'alerte (pour une alerte), et `notifications.Delivery` porte les statuts `pending`, `sending`, `sent`, `gone`, `failed` et `expired`. Le reste de l'esquisse (réglages, mode, appairage, mises à jour) n'est pas encore construit.
+
+*Amendé le 2026-11-30 (conception du lot 4, D101 à D108)* : la ligne « Mode » devient : babyphone en service ou non, mode (Sieste ou Surveillance silencieuse), durée du compte à rebours (réglage, 30 s par défaut), résultat des tests du micro, panne de caméra acceptée ; il n'y a plus de fin prévue de la Surveillance silencieuse (D108). Le schéma détaillé est fixé par le design du lot 4.
 
 Aucun enregistrement d'image ni de son n'est stocké (D6).
 
@@ -519,7 +523,9 @@ sequenceDiagram
 1. On branche le babyphone. Il essaie l'Ethernet, puis les réseaux connus (dont ceux ajoutés à l'avance, P46).
 2. Il obtient une adresse ; le script de NetworkManager met à jour le nom chez Infomaniak.
 3. Quand caméra, micro et réseau sont prêts, le compte à rebours de 30 s démarre ; le live est déjà disponible pour orienter la caméra (P20).
+   *Amendé le 2026-11-30 (D100, D101)* : le babyphone attend que caméra, micro et réseau soient prêts, au plus ~2 min. Un parent fait alors la **mise en place** dans l'app : cadrage avec le live, test du micro avec un bruit, puis choix du mode. Il peut aussi la passer.
 4. Le babyphone passe en **Sieste**.
+   *Amendé le 2026-11-30 (D101)* : après le compte à rebours lancé par le parent, ou tout de suite en **Surveillance silencieuse** si c'est le mode choisi.
 5. Si aucun réseau n'est trouvé en ~45 s, il ouvre son réseau de configuration (§ 10.2).
 
 ---
@@ -649,6 +655,7 @@ Ces points sont des détails d'implémentation, à trancher pendant la construct
 - **V2 : live à distance par tunnel WireGuard**, avec le Pi 3B+ comme pivot à la maison (`docs/pistes/tunnel-wireguard.md`). Le nom du babyphone pointera vers l'adresse du Pi dans le tunnel.
 - **V2 : veilleur à la maison** (D27) : le Pi 3B+ reçoit un signe de vie et notifie s'il s'arrête.
 - **V2 : berceuse** sur enceinte externe (D40), avec la question de la détection pendant la lecture (§ 6.10).
+- **V2, à évaluer : durée facultative de la Surveillance silencieuse**, avec retour automatique en Sieste à la fin (D108).
 - **V2, si YAMNet ne suffit pas en conditions réelles : EfficientAT** à la place de YAMNet, derrière la même interface (`docs/pistes/efficientat.md`).
 - **Plus tard** : module batterie intégré (D38), alertes et courbes de température, accès invité, affinage de YAMNet avec les enregistrements du bébé, passkeys comme verrou supplémentaire.
 

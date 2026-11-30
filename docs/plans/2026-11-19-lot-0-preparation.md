@@ -1,6 +1,6 @@
 # Lot 0 : préparation et tests préalables — plan détaillé
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. **Ce lot se fait surtout à la main** (matériel, téléphones) : Claude prépare les commandes et les fichiers, l'auteur les exécute sur le Pi et les téléphones et rapporte les résultats.
+> Ce lot se fait surtout à la main, sur le Pi et les téléphones : les commandes et les fichiers sont prêts à l'avance, les résultats vont dans le rapport.
 
 **Goal:** lever les risques qui pourraient remettre en cause un choix technique avant d'écrire le code qui en dépend.
 
