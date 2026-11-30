@@ -1,7 +1,10 @@
 import io
 import json
+import os
+import signal
 import subprocess
 import sys
+import threading
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
@@ -10,6 +13,8 @@ from uuid import UUID
 import numpy as np
 import pytest
 import soundfile as sf
+from django.core.exceptions import ImproperlyConfigured
+from pytest_django import Settings
 
 from marmotte.common.enums import Mode
 from marmotte.common.enums import SoundClass
@@ -17,6 +22,7 @@ from marmotte.detection import __main__ as detection_main
 from marmotte.detection.audio import ArraySource
 from marmotte.detection.pipeline import DetectionConfig
 from marmotte.detection.pipeline import DetectionPipeline
+from marmotte.detection.queue_sink import QueueSink
 from marmotte.detection.service import run
 from marmotte.detection.sinks import JsonLinesSink
 from marmotte.detection.tests.fakes import FakeClassifier
@@ -25,9 +31,23 @@ from marmotte.detection.tests.fakes import silent
 from marmotte.detection.tests.test_pipeline import noise
 from marmotte.detection.types import AlertEvent
 from marmotte.detection.types import Audio
+from marmotte.notifications.utils.vapid import VAPID_KEY_FILE
 
 FIXTURES = Path(__file__).parent / "fixtures"
 START = datetime(2026, 1, 1, tzinfo=UTC)
+WAIT_TIMEOUT_S = 15.0
+"""Longest wait for a process to speak or to stop, in seconds: a failing test does not hang."""
+# The model is not needed to listen: a silent classifier stands for it, in the process the test starts.
+LISTEN_SCRIPT = """
+import sys
+from marmotte.detection import __main__ as detection_main
+from marmotte.detection.tests.fakes import silent
+
+detection_main.ensure_yamnet = lambda models_dir: models_dir / "yamnet.tflite"
+detection_main.YamnetClassifier = lambda model_path: silent()
+sys.exit(detection_main.main(sys.argv[1:]))
+"""
+"""Python program that runs the command line of the detection with a silent classifier, whatever arguments it gets."""
 
 
 def _cli(*args: str) -> subprocess.CompletedProcess[str]:
@@ -35,6 +55,26 @@ def _cli(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "marmotte.detection", *args], capture_output=True, text=True, check=False, timeout=120
     )
+
+
+def _read_until(process: subprocess.Popen[str], text: str) -> str:
+    """Return the error output of ``process`` up to its first line holding ``text``, or up to its end.
+
+    A process still silent after ``2 * WAIT_TIMEOUT_S`` (Django takes a moment to start) is killed: the test fails.
+    """
+    assert process.stderr is not None
+    watchdog = threading.Timer(2 * WAIT_TIMEOUT_S, process.kill)
+    watchdog.start()
+    lines: list[str] = []
+    try:
+        for line in process.stderr:
+            lines.append(line)
+            if text in line:
+                break
+    finally:
+        watchdog.cancel()
+        watchdog.join()
+    return "".join(lines)
 
 
 class TestJsonLinesSink:
@@ -79,6 +119,47 @@ class TestCommandLine:
         assert result.returncode == 2
         assert "--wav" in result.stderr
 
+    @pytest.mark.parametrize(
+        ("sink_args", "queued"),
+        [
+            pytest.param(["--print"], False, id="print"),
+            pytest.param([], True, id="queue"),
+        ],
+    )
+    def test_stops_cleanly_on_sigterm(self, sink_args: list[str], queued: bool, tmp_path: Path) -> None:
+        """SIGTERM (systemd stop) ends the listening as Ctrl+C does: the queue is closed, the status is 0."""
+        # GIVEN
+        sf.write(tmp_path / "loop.wav", noise(5, -50), 16_000)
+        # The queue sink needs the settings and the VAPID key, not the database: nothing is queued, so no migration.
+        env = {
+            **os.environ,
+            "MARMOTTE_ENV_FILE": "",
+            "MARMOTTE_DATA_DIR": str(tmp_path / "data"),
+            "DJANGO_SETTINGS_MODULE": "marmotte.settings.dev",
+        }
+        command = [sys.executable, "-c", LISTEN_SCRIPT, "--wav", str(tmp_path / "loop.wav"), "--loop", *sink_args]
+        with subprocess.Popen(
+            command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        ) as process:
+            try:
+                # The first stats line: the file is being read, the handlers are in place.
+                listening = _read_until(process, "dBFS")
+                # WHEN
+                process.send_signal(signal.SIGTERM)
+                status = process.wait(timeout=WAIT_TIMEOUT_S)
+                assert process.stderr is not None
+                rest = process.stderr.read()
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        # THEN
+        assert "dBFS" in listening, listening
+        assert status == 0, listening + rest
+        assert "Detection stopped" in rest, rest
+        assert queued == ("Queue sink closed" in rest), rest
+        if queued:
+            assert rest.index("Queue sink closed") < rest.index("Detection stopped")
+
     @pytest.mark.model
     def test_alerts_from_a_file(self, tmp_path: Path) -> None:
         """The deliverable of lot 2: alerts from a sound file, with the real model."""
@@ -86,7 +167,7 @@ class TestCommandLine:
         cry, rate = sf.read(FIXTURES / "cry_cc0.flac", dtype="float32")
         sf.write(tmp_path / "nap.flac", np.concatenate([noise(10, -60), cry, cry, cry, noise(3, -60)]), rate)
         # WHEN
-        result = _cli("--wav", str(tmp_path / "nap.flac"))
+        result = _cli("--wav", str(tmp_path / "nap.flac"), "--print")
         # THEN
         assert result.returncode == 0, result.stderr
         alerts = [json.loads(line) for line in result.stdout.splitlines()]
@@ -95,10 +176,30 @@ class TestCommandLine:
         assert 10.0 <= alerts[0]["offset_s"] <= 18.0
 
 
+class _FakeQueueSink:
+    """Stands for ``QueueSink`` in ``main``: it notes what happens to it in ``events``, and keeps the alerts."""
+
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+        self.alerts: list[AlertEvent] = []
+
+    def emit(self, event: AlertEvent) -> None:
+        """Keep the alert."""
+        self.alerts.append(event)
+
+    def start(self) -> None:
+        """Note that the threads started."""
+        self.events.append("sink start")
+
+    def close(self) -> None:
+        """Note that the sink was closed."""
+        self.events.append("sink close")
+
+
 class TestMain:
-    def test_opens_the_micro_after_the_model_and_closes_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The micro opens once the model is ready (no stale sound piles up), and closes on exit."""
-        # GIVEN
+    @pytest.fixture
+    def events(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        """Replace the model and the micro with fakes, and return the list where they note what happens to them."""
         events: list[str] = []
 
         class FakeMicro:
@@ -121,8 +222,143 @@ class TestMain:
         monkeypatch.setattr(detection_main, "ensure_yamnet", fake_ensure_yamnet)
         monkeypatch.setattr(detection_main, "YamnetClassifier", fake_classifier)
         monkeypatch.setattr(detection_main, "AlsaSource", FakeMicro)
+        return events
+
+    def test_opens_the_micro_after_the_model_and_closes_it(self, events: list[str]) -> None:
+        """The micro opens once the model is ready (no stale sound piles up), and closes on exit."""
+        # WHEN
+        code = detection_main.main(["--alsa", "micro", "--print"])
+        # THEN
+        assert code == 0
+        assert events == ["model", "open micro", "close"]
+
+    def test_sigterm_stops_the_listening_and_the_handler_is_restored(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """While listening, SIGTERM acts as Ctrl+C: the run stops, the micro closes, and the status is 0."""
+        # GIVEN
+        handler_before = signal.getsignal(signal.SIGTERM)
+
+        class SigtermMicro:
+            def __init__(self, device: str) -> None:
+                events.append(f"open {device}")
+
+            def read(self, n: int) -> Audio | None:
+                handler = signal.getsignal(signal.SIGTERM)
+                assert callable(handler)
+                # What the signal does in the main thread, without sending it: raise the interruption of Ctrl+C.
+                handler(signal.SIGTERM, None)
+                return None
+
+            def close(self) -> None:
+                events.append("close")
+
+        monkeypatch.setattr(detection_main, "AlsaSource", SigtermMicro)
+        # WHEN
+        code = detection_main.main(["--alsa", "micro", "--print"])
+        # THEN
+        assert code == 0
+        assert events == ["model", "open micro", "close"]
+        assert signal.getsignal(signal.SIGTERM) == handler_before
+
+    def test_default_sink_is_the_queue(self, events: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+        """Without --print, the queue sink is built first, started once the micro is open, closed after the micro."""
+        # GIVEN
+        sink = _FakeQueueSink(events)
+
+        def fake_queue_sink() -> _FakeQueueSink:
+            events.append("sink built")
+            return sink
+
+        monkeypatch.setattr(detection_main, "_queue_sink", fake_queue_sink)
         # WHEN
         code = detection_main.main(["--alsa", "micro"])
         # THEN
         assert code == 0
-        assert events == ["model", "open micro", "close"]
+        assert events == ["sink built", "model", "open micro", "sink start", "close", "sink close"]
+
+    def test_the_alerts_go_to_the_queue_sink_not_to_the_output(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Without --print, an alert reaches the queue sink and nothing is printed."""
+        # GIVEN
+        sink = _FakeQueueSink(events)
+        cry_signal = np.concatenate([noise(20, -55), noise(15, -35, seed=1)])
+        monkeypatch.setattr(detection_main, "_queue_sink", lambda: sink)
+        monkeypatch.setattr(detection_main, "AlsaSource", lambda device: ArraySource(cry_signal))
+        monkeypatch.setattr(detection_main, "YamnetClassifier", lambda model_path: loud_is_cry(-45))
+        # WHEN
+        code = detection_main.main(["--alsa", "micro"])
+        # THEN
+        assert code == 0
+        assert [alert.kind for alert in sink.alerts] == [SoundClass.CRY]
+        assert capsys.readouterr().out == ""
+
+    def test_print_never_builds_the_queue_sink(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """With --print, the alerts are printed as JSON lines and the queue sink (so Django) is never built."""
+
+        # GIVEN
+        def refuse_to_build() -> _FakeQueueSink:
+            raise AssertionError("the queue sink must not be built with --print")
+
+        cry_signal = np.concatenate([noise(20, -55), noise(15, -35, seed=1)])
+        monkeypatch.setattr(detection_main, "_queue_sink", refuse_to_build)
+        monkeypatch.setattr(detection_main, "AlsaSource", lambda device: ArraySource(cry_signal))
+        monkeypatch.setattr(detection_main, "YamnetClassifier", lambda model_path: loud_is_cry(-45))
+        # WHEN
+        code = detection_main.main(["--alsa", "micro", "--print"])
+        # THEN
+        lines = capsys.readouterr().out.splitlines()
+        assert code == 0
+        assert [json.loads(line)["kind"] for line in lines] == ["cry"]
+
+    def test_queue_sink_is_built_with_the_real_sender(self, settings: Settings, tmp_path: Path) -> None:
+        """The factory loads (or creates) the VAPID key of the data folder and gives the sink the real sender."""
+        # GIVEN
+        settings.DATA_DIR = tmp_path
+        # WHEN
+        sink = detection_main._queue_sink()
+        # THEN
+        try:
+            assert isinstance(sink, QueueSink)
+            assert (tmp_path / VAPID_KEY_FILE).exists()
+        finally:
+            sink.close()
+
+    def test_queue_sink_is_built_in_a_fresh_process(self, tmp_path: Path) -> None:
+        """Started for real, the factory sets Django up before it loads the models, then closes without error."""
+        # GIVEN
+        env = {
+            **os.environ,
+            "MARMOTTE_ENV_FILE": "",
+            "MARMOTTE_DATA_DIR": str(tmp_path),
+            "DJANGO_SETTINGS_MODULE": "marmotte.settings.dev",
+        }
+        code = (
+            "from marmotte.detection import __main__ as m\n"
+            "sink = m._queue_sink()\n"
+            "print(type(sink).__name__)\n"
+            "sink.close()"
+        )
+        # WHEN
+        result = subprocess.run(
+            [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=False, timeout=120
+        )
+        # THEN
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "QueueSink"
+        assert (tmp_path / VAPID_KEY_FILE).exists()
+
+    def test_a_wrong_vapid_subject_stops_the_start_up(
+        self, events: list[str], settings: Settings, tmp_path: Path
+    ) -> None:
+        """A VAPID subject that py_vapid refuses stops the detection before the model loads and the micro opens."""
+        # GIVEN
+        settings.DATA_DIR = tmp_path
+        settings.VAPID_SUBJECT = "https://marmotte"
+        # WHEN / THEN
+        with pytest.raises(ImproperlyConfigured, match="VAPID"):
+            detection_main.main(["--alsa", "micro"])
+        assert events == []

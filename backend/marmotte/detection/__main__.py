@@ -1,16 +1,23 @@
 """Command line of the detection service: `python -m marmotte.detection --wav FILE` or `--alsa DEVICE`.
 
-Alerts are printed as JSON lines; the stats are logged on the error output every 10 seconds.
-The mode is fixed to `sieste` (lot 4 plugs in the real mode).
+By default the alerts go to the send queue of the notifications (`QueueSink`, which sends them itself if the service
+does not, P73); the command then needs the Django settings, the database and the VAPID key. With `--print`, they are
+printed as JSON lines instead, with no database and no Django. The stats are logged on the error output every 10
+seconds. Ctrl+C or SIGTERM (systemd stop) stops the listening; the alerts still in the queue are then waited for, 15
+seconds at most. The mode is fixed to `sieste` (lot 4 plugs in the real mode).
 """
 
 import argparse
 import contextlib
 import logging
+import signal
 import sys
+from collections.abc import Iterator
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
+from types import FrameType
+from typing import TYPE_CHECKING
 
 from marmotte.common.enums import Mode
 from marmotte.common.enums import Sensitivity
@@ -23,10 +30,18 @@ from marmotte.detection.model_files import ensure_yamnet
 from marmotte.detection.pipeline import DetectionConfig
 from marmotte.detection.pipeline import DetectionPipeline
 from marmotte.detection.service import run
+from marmotte.detection.sinks import AlertSink
 from marmotte.detection.sinks import JsonLinesSink
+
+if TYPE_CHECKING:
+    # Only for the annotation: the module imports Django, which `--print` must not load.
+    from marmotte.detection.queue_sink import QueueSink
 
 STATS_EVERY_S = 10.0
 """Seconds of sound between two stats lines in the log."""
+
+# Named after the package: run with -m, this module is "__main__".
+logger = logging.getLogger("marmotte.detection")
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -35,14 +50,59 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     source.add_argument("--wav", type=Path, metavar="PATH", help="sound file to read (WAV, FLAC…)")
     source.add_argument("--alsa", metavar="DEVICE", help="ALSA device to listen to (e.g. micro)")
     parser.add_argument("--loop", action="store_true", help="read the sound file again and again")
+    parser.add_argument(
+        "--print", action="store_true", help="print the alerts as JSON lines instead of queuing them (no database)"
+    )
     parser.add_argument("--sensitivity", choices=[s.value for s in Sensitivity], default=Sensitivity.MEDIUM.value)
     parser.add_argument("--models-dir", type=Path, default=DEFAULT_MODELS_DIR, metavar="PATH")
     return parser.parse_args(argv)
 
 
+def _queue_sink() -> QueueSink:
+    """Build the sink that queues the alerts: set Django up, load the VAPID key and make the real sender.
+
+    The Django imports are here, so that `--print` and the bench never load Django. A wrong configuration (key,
+    subject, settings) raises: the detection must refuse to start, not run without being able to alert.
+    """
+    import django
+    from django.conf import settings
+
+    from marmotte.settings import prepare_environment
+
+    prepare_environment()
+    django.setup()
+    # Imported once Django is ready: they load the models.
+    from marmotte.detection.queue_sink import QueueSink
+    from marmotte.notifications.utils.push import PywebpushSender
+    from marmotte.notifications.utils.vapid import load_or_create_vapid_key
+
+    return QueueSink(PywebpushSender(load_or_create_vapid_key(settings.DATA_DIR), settings.VAPID_SUBJECT))
+
+
+@contextlib.contextmanager
+def _sigterm_as_ctrl_c() -> Iterator[None]:
+    """Turn SIGTERM into the ``KeyboardInterrupt`` of Ctrl+C while the block runs, then put the old handler back.
+
+    Python runs the handler in the main thread, which reads the micro: the interruption stops that loop, where the
+    ``finally`` of ``main`` waits for the queued alerts. Without it, systemd would kill the process at once.
+    Must run in the main thread, the only one that may set a signal handler.
+    """
+
+    def interrupt(_signal_number: int, _frame: FrameType | None) -> None:
+        raise KeyboardInterrupt
+
+    previous_handler = signal.signal(signal.SIGTERM, interrupt)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(message)s")
+    # Built before the model loads: a wrong configuration stops the start-up at once, with its error in view.
+    queue_sink = None if args.print else _queue_sink()
     pipeline = DetectionPipeline(
         YamnetClassifier(ensure_yamnet(args.models_dir)),
         DetectionConfig(sensitivity=Sensitivity(args.sensitivity)),
@@ -51,12 +111,23 @@ def main(argv: list[str] | None = None) -> int:
     )
     # The micro opens once the model is ready: no sound piles up while it loads.
     source: AudioSource = WavFileSource(args.wav, loop=args.loop) if args.wav else AlsaSource(args.alsa)
-    try:
-        # Ctrl+C stops listening without a traceback.
-        with contextlib.suppress(KeyboardInterrupt):
-            run(source, pipeline, JsonLinesSink(sys.stdout), stats_every_s=STATS_EVERY_S)
-    finally:
-        source.close()
+    sink: AlertSink = JsonLinesSink(sys.stdout) if queue_sink is None else queue_sink
+    with _sigterm_as_ctrl_c():
+        try:
+            # Ctrl+C and SIGTERM stop listening without a traceback.
+            with contextlib.suppress(KeyboardInterrupt):
+                if queue_sink is not None:
+                    queue_sink.start()
+                run(source, pipeline, sink, stats_every_s=STATS_EVERY_S)
+        finally:
+            try:
+                source.close()
+            finally:
+                if queue_sink is not None:
+                    # Waits for the alerts to be written and sent, 15 s at most; a second signal gives up the wait.
+                    with contextlib.suppress(KeyboardInterrupt):
+                        queue_sink.close()
+    logger.info("Detection stopped")
     return 0
 
 
