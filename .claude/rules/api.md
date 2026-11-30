@@ -15,4 +15,4 @@ paths:
 - Erreurs attendues : renvoyer le bon code avec un schéma d'erreur déclaré, ou lever `ninja.errors.HttpError(<code>, "<message>")` ; une exception non gérée donne une 500, jamais un comportement voulu.
 - Accès : en V1, l'API sera réservée aux téléphones appairés (clé d'appareil en cookie, lot 8). Aucune route ne doit exposer le live, une clé ou un secret sans cette protection une fois le lot 8 livré.
 - Temps réel : SSE pour pousser l'état vers l'app (P36, lot 4), pas de WebSocket.
-- Les réponses sont en anglais pour les identifiants et clés JSON ; les textes montrés aux parents viennent de l'app (en français).
+- Les réponses sont en anglais pour les identifiants et clés JSON ; les textes montrés aux parents viennent de l'app (en français). Exception : les textes des notifications Web Push sont écrits par le Pi (`backend/marmotte/notifications/utils/texts.py`), puisque l'iPhone affiche le message déclaratif sans exécuter le code de l'app (D98).

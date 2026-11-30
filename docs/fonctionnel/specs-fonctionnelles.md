@@ -152,7 +152,8 @@ Toucher une alerte ouvre l'app **directement sur le live**.
 
 **F-26 Une alerte n'est jamais perdue** (P73)
 Une alerte part même si un composant du babyphone (API, live, service de notifications) est en panne à ce moment-là.
-*Critère* : service de notifications arrêté exprès, un pleur du banc d'essai produit quand même une alerte.
+*Amendé le 2026-11-26 (lot 3)* : l'alerte est écrite en base avant tout envoi. Si le service de notifications ne l'a pas envoyée au bout d'environ **2 secondes** (arrêté, ou figé avant de la prendre), la détection l'envoie elle-même ; si le service s'est figé **en plein envoi**, elle la reprend au bout d'environ **10 secondes**. Si la base refuse même l'écriture (carte SD en lecture seule, disque plein), la détection envoie l'alerte depuis une copie en mémoire des abonnements.
+*Critère* : service de notifications arrêté exprès, un pleur du banc d'essai produit quand même une alerte ; il en va de même avec le service de notifications figé, l'alerte arrivant environ 2 secondes après la décision.
 
 ---
 
@@ -380,21 +381,24 @@ Le boîtier et ses câbles sont installés **à plus d'un mètre du lit** (recom
 
 ## 15. Notifications : liste et textes
 
-Les textes ci-dessous sont des **exemples provisoires** : ils seront définis au moment du développement (D88). L'heure est celle de l'événement.
+Les textes sont définis au moment du développement (D88), lot par lot : ceux du lot 3 sont **définitifs** (mention « Définitif »), les autres restent des **exemples provisoires**. Une notification a un **titre** et un **texte** ; l'heure est celle de l'événement, au format `HH:MM`.
 
-| Type | Quand | Texte (exemple) | Priorité |
-|---|---|---|---|
-| Alerte pleur | F-17 | « Bébé pleure — 14:32 » | Haute |
-| Alerte gémissement | F-17 | « Bébé gémit — 14:32 » | Haute |
-| Alerte babillage | F-17 | « Bébé babille — 14:32 » | Haute |
-| Alerte rire | F-17 | « Bébé rit — 14:32 » | Haute |
-| Alerte hurlement | F-20 | « Bébé crie — 14:32 » | Haute |
-| Mode changé | F-15 | « Surveillance silencieuse activée pour 1 h » | Normale |
-| Sieste réactivée | F-14 | « Mode sieste réactivé » | Normale |
-| Panne relancée | F-44 | « Micro relancé après un incident » | Normale |
-| Destinataire retiré | F-35 | « Tu ne reçois plus les alertes du babyphone » | Normale |
-| Abonnement invalide | F-37 | « L'iPhone ne reçoit plus les alertes » | Normale |
-| Nouveau téléphone | F-06 | « Nouveau téléphone appairé » | Normale |
-| Maintenance | F-16 | « Mise à jour en cours » | Normale |
-| Mise à jour réussie | F-53 | « Mise à jour réussie (version 1.2.0) » | Normale |
-| Mise à jour annulée | F-54 | « Mise à jour annulée, retour à la version 1.1.0 » | Normale |
+*Amendé le 2026-11-26 (lot 3)* : les alertes passent de « Bébé pleure — 14:32 » à un titre « Bébé pleure » et un texte « Entendu à 14:32 », et les messages d'information du lot 3 (destinataire retiré, abonnement invalide, test) prennent leur forme définitive. Ces textes sont écrits par le Pi, puisque l'iPhone affiche le message sans exécuter le code de l'app.
+
+| Type | Quand | Texte | Priorité | Statut |
+|---|---|---|---|---|
+| Alerte pleur | F-17 | Titre « Bébé pleure », texte « Entendu à 14:32 » | Haute | Définitif |
+| Alerte gémissement | F-17 | Titre « Bébé gémit », texte « Entendu à 14:32 » | Haute | Définitif |
+| Alerte babillage | F-17 | Titre « Bébé babille », texte « Entendu à 14:32 » | Haute | Définitif |
+| Alerte rire | F-17 | Titre « Bébé rit », texte « Entendu à 14:32 » | Haute | Définitif |
+| Alerte hurlement | F-20 | Titre « Bébé crie », texte « Entendu à 14:32 » | Haute | Définitif |
+| Mode changé | F-15 | « Surveillance silencieuse activée pour 1 h » | Normale | Exemple |
+| Sieste réactivée | F-14 | « Mode sieste réactivé » | Normale | Exemple |
+| Panne relancée | F-44 | « Micro relancé après un incident » | Normale | Exemple |
+| Destinataire retiré | F-35 | Titre « Alertes coupées », texte « Tu ne reçois plus les alertes du babyphone » | Normale | Définitif |
+| Abonnement invalide | F-37 | Titre « `<nom du téléphone>` ne reçoit plus les alertes », texte « Ouvre Marmotte sur ce téléphone pour les réactiver » | Normale | Définitif |
+| Test des notifications | Page de test (lot 3) | Titre « Notification de test », texte « Envoyée à 14:32 » | Normale | Définitif |
+| Nouveau téléphone | F-06 | « Nouveau téléphone appairé » | Normale | Exemple |
+| Maintenance | F-16 | « Mise à jour en cours » | Normale | Exemple |
+| Mise à jour réussie | F-53 | « Mise à jour réussie (version 1.2.0) » | Normale | Exemple |
+| Mise à jour annulée | F-54 | « Mise à jour annulée, retour à la version 1.1.0 » | Normale | Exemple |

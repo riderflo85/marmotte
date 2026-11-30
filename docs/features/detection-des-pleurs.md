@@ -1,16 +1,16 @@
 # Fonction : détection des pleurs
 
-Dernière vérification : 2026-11-25 · ec9b5bb
+Dernière vérification : 2026-11-30 · aa6708c
 
 ## Résumé
 
-Le module `marmotte.detection` écoute le micro et décide quand prévenir les parents : pleur, gémissement, babillage, rire, ou cri. Il compare le son au bruit de fond de la pièce, ne lance YAMNet que lorsqu'un son dépasse ce bruit de fond, et décide sur plusieurs tranches récentes pour tenir les 8 secondes entre le début d'un pleur et l'alerte. Au lot 2, le service lit un fichier son ou le micro et écrit ses alertes en JSON ; l'envoi des notifications (lot 3) et le vrai mode (lot 4) viendront s'y brancher.
+Le module `marmotte.detection` écoute le micro et décide quand prévenir les parents : pleur, gémissement, babillage, rire, ou cri. Il compare le son au bruit de fond de la pièce, ne lance YAMNet que lorsqu'un son dépasse ce bruit de fond, et décide sur plusieurs tranches récentes pour tenir les 8 secondes entre le début d'un pleur et l'alerte. Le service lit un fichier son ou le micro et met ses alertes dans la file d'envoi des notifications (lot 3, `docs/features/notifications.md`), avec `--print` en JSON ; le vrai mode (lot 4) viendra s'y brancher.
 
 ## Contexte
 
 Un pleur manqué est l'erreur la plus grave (D23) : une alerte doit partir au plus 8 s après le début d'un pleur qui dure (D24), sans réveiller les parents pour un bruit de la maison (au plus deux fausses alertes par sieste de 2 h, D81 amendé le 2026-11-26). Le tout tourne sur le processeur du Pi 4, à côté du live (6 % d'un cœur pour YAMNet, mesuré au lot 0).
 
-Le module est du Python pur, sans Django : il deviendra le service `marmotte-detection`, séparé de l'app (D82). Le modèle est caché derrière une interface `Classifier`, pour pouvoir passer à un autre modèle (EfficientAT, D62, piste pour la V2 : `docs/pistes/efficientat.md`) sans toucher au reste. La spec de référence est la § 8 de `docs/technique/choix-techniques-et-architecture.md` ; les mesures du banc sont dans `docs/plans/resultats-tests-prealables.md`, section « Banc de détection (lot 2) ».
+Le module est du Python pur, sans Django, sauf `queue_sink.py` et `last_resort.py` qui écrivent dans la file des notifications (lot 3) : il deviendra le service `marmotte-detection`, séparé de l'app (D82). Le modèle est caché derrière une interface `Classifier`, pour pouvoir passer à un autre modèle (EfficientAT, D62, piste pour la V2 : `docs/pistes/efficientat.md`) sans toucher au reste. La spec de référence est la § 8 de `docs/technique/choix-techniques-et-architecture.md` ; les mesures du banc sont dans `docs/plans/resultats-tests-prealables.md`, section « Banc de détection (lot 2) ».
 
 ## Architecture
 
@@ -29,7 +29,8 @@ flowchart TD
         NET["Filet « hurlement »<br/>Screaming ≥ 0,5"]
         PAUSE["Mode Sieste<br/>et pause anti-rafale"]
     end
-    SINK["JsonLinesSink<br/>une ligne JSON par alerte"]
+    SINK["QueueSink<br/>file d'envoi des notifications"]
+    JSON["JsonLinesSink<br/>option print : une ligne JSON par alerte"]
     MIC --> LEVEL
     FILE --> LEVEL
     LEVEL --> FLOOR --> GATE
@@ -37,9 +38,10 @@ flowchart TD
     YAM --> WIN --> PAUSE
     YAM --> NET --> PAUSE
     PAUSE --> SINK
+    PAUSE -. "option print" .-> JSON
 ```
 
-*Le son passe par le niveau et le bruit de fond ; YAMNet ne tourne que si la porte s'ouvre ; deux chemins mènent à une alerte.*
+*Le son passe par le niveau et le bruit de fond ; YAMNet ne tourne que si la porte s'ouvre ; deux chemins mènent à une alerte, qui va dans la file des notifications, ou en JSON avec `--print`.*
 
 Toutes les données circulent en mono 16 kHz, valeurs flottantes entre -1 et 1. Le son est découpé en **pas** de 7 800 échantillons (0,4875 s) ; une **tranche** de YAMNet couvre deux pas (15 600 échantillons, 0,975 s), et une nouvelle tranche est analysée à chaque pas.
 
@@ -52,7 +54,7 @@ sequenceDiagram
     participant Y as YAMNet
     participant D as Fenêtre et filet
     participant A as Anti-rafale
-    participant K as Sortie JSON
+    participant K as QueueSink ou sortie JSON
     S->>P: un pas de 0,4875 s
     P->>P: nettoie, filtre, mesure le niveau, met à jour le bruit de fond
     alt un des deux pas dépasse le fond de 3 dB
@@ -108,6 +110,7 @@ Le service en ligne de commande, dans `backend/` :
 |---|---|---|
 | `--wav PATH` ou `--alsa DEVICE` | obligatoire, l'un ou l'autre | Fichier son à lire, ou périphérique ALSA à écouter (`micro` sur le Pi) |
 | `--loop` | non | Relit le fichier en boucle |
+| `--print` | non | Écrit les alertes en JSON sur la sortie standard, sans base ni Django, au lieu de les mettre dans la file des notifications |
 | `--sensitivity` | `medium` | `low`, `medium` ou `high` |
 | `--models-dir PATH` | `backend/models` | Dossier de `models.toml` et du modèle |
 
@@ -117,7 +120,7 @@ Exemple réel, sur un fichier de 10 s de silence suivies de 9 s de pleurs :
 
 ```bash
 cd backend
-uv run python -m marmotte.detection --wav sieste.flac
+uv run python -m marmotte.detection --wav sieste.flac --print
 ```
 
 ```json
@@ -156,7 +159,7 @@ uv run python -m marmotte.detection.bench prepare telechargement.mp3 --label cry
 - **Un son continu peu au-dessus du bruit de fond s'y fond** : 6 dB au-dessus d'une musique, le modèle cesse de tourner après environ 30 s, d'où une seule alerte sur 2 minutes. Les vrais pleurs, entrecoupés de respirations, devraient l'éviter ; à vérifier avec des enregistrements réels.
 - **Mesures faites sur PC (x86)** ; le job ARM de la CI dira si le modèle se comporte pareil sur l'architecture du Pi.
 - **Le micro demande PortAudio** : `sounddevice` n'est importé qu'à l'ouverture d'`AlsaSource`, pour que le reste tourne sans `libportaudio2` (CI, PC). Si le périphérique ALSA se bloque, la lecture attend sans fin et la santé du micro ne bouge plus ; la surveillance des services viendra plus tard.
-- **Les alertes ne partent pas encore** : elles sont seulement écrites en JSON (file d'envoi au lot 3).
+- **Les alertes passent par la file des notifications** (lot 3) : sans `--print`, la détection a besoin du `.env` et de la base, et attend jusqu'à 15 s à l'arrêt que ses alertes soient envoyées. Voir `docs/features/notifications.md`.
 
 ## Tests & Vérification
 
@@ -169,7 +172,7 @@ uv run pytest marmotte/detection/tests/test_audio.py -m hardware                
 
 Les tests de la chaîne utilisent de faux classifieurs (`marmotte/detection/tests/fakes.py`) : on vérifie la décision sans le modèle. Les tests marqués `model` font tourner le vrai YAMNet (classification de l'extrait de pleur, porte qui claque, fête dès le démarrage, ligne de commande) ; `bench` rejoue le banc complet.
 
-Recette à la main : créer un fichier de 10 s de silence suivies d'un pleur, le passer à `python -m marmotte.detection --wav` et vérifier qu'une ligne `"kind": "cry"` sort, avec un `offset_s` dans les 8 s qui suivent le début du pleur.
+Recette à la main : créer un fichier de 10 s de silence suivies d'un pleur, le passer à `python -m marmotte.detection --wav … --print` et vérifier qu'une ligne `"kind": "cry"` sort, avec un `offset_s` dans les 8 s qui suivent le début du pleur.
 
 ## Fichiers clés
 
@@ -184,6 +187,7 @@ Recette à la main : créer un fichier de 10 s de silence suivies d'un pleur, le
 | `backend/marmotte/detection/decision.py` | Seuils, fenêtre glissante, filet, anti-rafale |
 | `backend/marmotte/detection/pipeline.py` | `DetectionConfig`, `DetectionPipeline`, statistiques |
 | `backend/marmotte/detection/service.py`, `sinks.py`, `__main__.py` | Boucle du service, sortie JSON, ligne de commande |
+| `backend/marmotte/detection/queue_sink.py`, `last_resort.py` | Alertes dans la file d'envoi, filet de la détection, dernier recours (lot 3) |
 | `backend/marmotte/detection/bench/` | Manifeste, préparation des sons, rejeu et garde-fou du banc |
 | `backend/bench/` | Sons du banc, `manifest.toml`, `CREDITS.md` |
 | `backend/models/models.toml` | Adresse, empreinte et licence du modèle |
