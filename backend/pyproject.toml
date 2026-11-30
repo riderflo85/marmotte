@@ -124,5 +124,7 @@ ban-relative-imports = "parents"
 [tool.pyright]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
+# Off in standard mode: the editor (Pylance) shows deprecated APIs, so the CI refuses them too.
+reportDeprecated = "error"
 venvPath = "."
 venv = ".venv"
