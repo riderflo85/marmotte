@@ -26,6 +26,7 @@ from marmotte.notifications.tests.fakes import FakePushSender
 from marmotte.notifications.tests.fakes import status_result
 from marmotte.notifications.utils.push import PushMessage
 from marmotte.notifications.utils.push import PushTarget
+from marmotte.notifications.utils.push import SendOutcome
 from marmotte.notifications.utils.push import SendResult
 from marmotte.notifications.utils.texts import ALERT_TTL_S
 
@@ -132,9 +133,10 @@ class TestLastResort:
         critical = [record for record in caplog.records if record.levelno == logging.CRITICAL]
         assert [record.name for record in critical] == [QUEUE_SINK_LOGGER, LAST_RESORT_LOGGER]
         line = critical[1].getMessage()
-        assert _event().id.hex in line
-        assert "OperationalError" in line
-        assert "2 subscription" in line
+        assert f"alert={_event().id.hex}" in line
+        assert "kind=cry" in line
+        assert "cause=OperationalError" in line
+        assert "subscriptions=2" in line
         assert IPHONE not in caplog.text
         assert ANDROID not in caplog.text
         assert sink.tracked == frozenset()
@@ -151,7 +153,7 @@ class TestLastResort:
         # THEN
         assert sender.sent == []
         assert last_resort.pending == 0
-        assert "0 subscription" in caplog.text
+        assert "subscriptions=0" in caplog.text
 
     def test_keeps_the_last_snapshot_when_reading_fails(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -362,8 +364,10 @@ class TestLastResort:
     def test_an_unexpected_error_counts_as_a_retry(self, caplog: pytest.LogCaptureFixture) -> None:
         """A sender that raises does not stop the others nor the alert: the send is tried again, and logged."""
         # GIVEN
+        # A phone that is not a recipient comes first: the pk of the iPhone differs from its place in the copy.
+        make_phone("Muted", receives_alerts=False)
         iphone = make_phone("iPhone", endpoint=IPHONE)
-        make_phone("Pixel", endpoint=ANDROID)
+        pixel = make_phone("Pixel", endpoint=ANDROID)
         sender = _RaisingOnce()
         now = [0.0]
         last_resort = _last_resort(sender, now)
@@ -382,7 +386,54 @@ class TestLastResort:
         assert len(errors) == 1
         # The traceback of the log holds the text of the error, so the endpoint of this test's error: not the line.
         assert IPHONE not in errors[0].getMessage()
-        assert f"phone {iphone.pk}" in errors[0].getMessage()
+        assert f"alert={_event().id.hex} kind=cry phone={iphone.pk} " in errors[0].getMessage()
+        assert f"phone={pixel.pk}" not in errors[0].getMessage()
+
+    def test_logs_each_attempt_in_key_value_form(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Each attempt is one line of ``key=value`` that names the alert and the phone, never its endpoint."""
+        # GIVEN
+        make_phone("Muted", receives_alerts=False)
+        iphone = make_phone("iPhone", endpoint=IPHONE)
+        sender = FakePushSender()
+        sender.respond(IPHONE, status_result(503))
+        now = [0.0]
+        last_resort = _last_resort(sender, now)
+        last_resort.refresh_if_due()
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LAST_RESORT_LOGGER):
+            last_resort.send(_event())
+            now[0] = 1.0
+            last_resort.step()
+        # THEN
+        description = f"alert={_event().id.hex} kind=cry phone={iphone.pk} urgency=high ttl=600"
+        lines = [record.getMessage() for record in caplog.records if record.levelno < logging.CRITICAL]
+        assert lines == [
+            f"Last resort attempt {description} http_status=503 duration_ms=0 outcome=retry attempt=1",
+            f"Last resort: not sent, tried again in 1 s: {description} HTTP 503",
+            f"Last resort attempt {description} http_status=201 duration_ms=0 outcome=sent attempt=2",
+        ]
+        assert IPHONE not in caplog.text
+
+    def test_names_a_local_refusal_apart_from_a_refusal_of_the_push_service(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A message refused before any request is not said to be refused by the push service."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE)
+        make_phone("Pixel", endpoint=ANDROID)
+        sender = FakePushSender()
+        sender.respond(IPHONE, SendResult(SendOutcome.FAILED, None, None, 0.0, "unusable subscription keys"))
+        sender.respond(ANDROID, status_result(400))
+        last_resort = _last_resort(sender, [0.0])
+        last_resort.refresh_if_due()
+        # WHEN
+        with caplog.at_level(logging.ERROR, logger=LAST_RESORT_LOGGER):
+            last_resort.send(_event())
+        # THEN
+        errors = [record.getMessage() for record in caplog.records if record.levelno == logging.ERROR]
+        assert len(errors) == 2
+        assert errors[0].startswith("Last resort: message refused before any request, never sent again: ")
+        assert errors[1].startswith("Last resort: message refused by the push service, never sent again: ")
 
     def test_back_to_the_queue_when_the_database_returns(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """After a refused write, the next alert is written to the queue again: the last resort is for one alert."""

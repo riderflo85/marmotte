@@ -18,6 +18,7 @@ dependencies = [
     "cryptography>=50.0.2",
     "requests>=2.34.2",
     "py-vapid>=1.9.6",
+    "urllib3>=2.8.0",
 ]
 
 [tool.uv]

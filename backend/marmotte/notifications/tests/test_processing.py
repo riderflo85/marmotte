@@ -22,6 +22,7 @@ from marmotte.notifications.tests.factories import make_phone
 from marmotte.notifications.tests.fakes import FakePushSender
 from marmotte.notifications.tests.fakes import sent_result
 from marmotte.notifications.tests.fakes import status_result
+from marmotte.notifications.utils import processing
 from marmotte.notifications.utils.payload import build_message
 from marmotte.notifications.utils.payload import content_of
 from marmotte.notifications.utils.processing import RESERVATION
@@ -29,6 +30,7 @@ from marmotte.notifications.utils.processing import Clock
 from marmotte.notifications.utils.processing import claim_due
 from marmotte.notifications.utils.processing import expire_overdue
 from marmotte.notifications.utils.processing import process_due
+from marmotte.notifications.utils.processing import retry_delay_s
 from marmotte.notifications.utils.processing import send_claimed
 from marmotte.notifications.utils.push import PushMessage
 from marmotte.notifications.utils.push import PushTarget
@@ -81,6 +83,54 @@ class _BrokenSender:
     def send(self, target: PushTarget, message: PushMessage) -> SendResult:
         """Raise the error."""
         raise self._error
+
+
+class _RefusesWrites:
+    """A database execute wrapper that refuses the first ``count`` writes of a result, as a locked database would."""
+
+    def __init__(self, count: int) -> None:
+        self.refused = 0
+        self._count = count
+
+    def __call__(
+        self,
+        execute: Callable[[str, object, bool, dict[str, object]], object],
+        sql: str,
+        params: object,
+        many: bool,
+        context: dict[str, object],
+    ) -> object:
+        """Refuse the write of a result while the count lasts, let every other statement through."""
+        if sql.startswith("UPDATE") and '"last_http_status"' in sql and self.refused < self._count:
+            self.refused += 1
+            raise OperationalError("database is locked")
+        return execute(sql, params, many, context)
+
+
+class TestRetryDelay:
+    @pytest.mark.parametrize(
+        ("attempts", "retry_after_s", "to_deadline_s", "delay_s"),
+        [
+            pytest.param(1, None, 600.0, 1.0, id="first-backoff"),
+            pytest.param(3, None, 600.0, 4.0, id="third-backoff"),
+            pytest.param(7, None, 600.0, 60.0, id="backoff-stops-at-60-s"),
+            pytest.param(12, None, 600.0, 60.0, id="backoff-stays-at-60-s"),
+            pytest.param(1, 30.0, 600.0, 30.0, id="retry-after-wins-when-longer"),
+            pytest.param(4, 2.0, 600.0, 8.0, id="backoff-wins-when-longer"),
+            pytest.param(1, 3600.0, 500.0, 500.0, id="stops-at-the-deadline"),
+            pytest.param(1, 3600.0, 0.0, 1.0, id="never-below-the-backoff-at-the-deadline"),
+            pytest.param(2, 3600.0, -7200.0, 2.0, id="never-below-the-backoff-past-the-deadline"),
+            pytest.param(1, 0.0, 600.0, 1.0, id="zero-retry-after"),
+        ],
+    )
+    def test_gives_the_wait_before_the_next_try(
+        self, attempts: int, retry_after_s: float | None, to_deadline_s: float, delay_s: float
+    ) -> None:
+        """The backoff, or the Retry-After when longer, cut at the deadline but never under the backoff."""
+        # WHEN
+        result = retry_delay_s(attempts, retry_after_s, to_deadline_s)
+        # THEN
+        assert result == delay_s
 
 
 @pytest.mark.django_db
@@ -408,6 +458,52 @@ class TestSendClaimed:
         assert len(errors) == 1
         assert claim_due(Claimant.SERVICE, START + timedelta(hours=1)) == []
 
+    def test_a_local_refusal_is_not_said_to_come_from_the_push_service(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A message refused before any request is logged as not sent, not as refused by the push service."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        enqueue(NotificationKind.CRY, START, now=START)
+        local = SendResult(SendOutcome.FAILED, None, None, 0.0, "unusable subscription keys: auth is not a secret")
+        sender = FakePushSender()
+        sender.respond(IPHONE_ENDPOINT, local)
+        [delivery_id] = claim_due(Claimant.SERVICE, START)
+        # WHEN
+        with caplog.at_level(logging.ERROR, logger=PROCESSING_LOGGER):
+            outcome = send_claimed(delivery_id, sender, Claimant.SERVICE, _clock([START]))
+        # THEN
+        [error] = [record.getMessage() for record in caplog.records]
+        assert outcome == SendOutcome.FAILED
+        assert error.startswith("Message not sent, refused before any request, never sent again: ")
+        assert "unusable subscription keys: auth is not a secret" in error
+        assert "notification=" in error
+        assert "Push service refused" not in error
+
+    def test_a_redirect_is_logged_as_an_error(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A push service that answers with a redirect gives a FAILED delivery and an error that says so."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        enqueue(NotificationKind.CRY, START, now=START)
+        redirect = SendResult(
+            SendOutcome.FAILED,
+            301,
+            None,
+            0.0,
+            "push service answered a redirect (HTTP 301 from web.push.apple.com), not followed",
+        )
+        sender = FakePushSender()
+        sender.respond(IPHONE_ENDPOINT, redirect)
+        [delivery_id] = claim_due(Claimant.SERVICE, START)
+        # WHEN
+        with caplog.at_level(logging.ERROR, logger=PROCESSING_LOGGER):
+            send_claimed(delivery_id, sender, Claimant.SERVICE, _clock([START]))
+        # THEN
+        [error] = [record.getMessage() for record in caplog.records]
+        delivery = Delivery.objects.get(pk=delivery_id)
+        assert "push service answered a redirect" in error
+        assert "HTTP 301" in error
+        assert delivery.status == DeliveryStatus.FAILED
+        assert delivery.last_http_status == 301
+
     def test_late_sent_is_never_undone(self) -> None:
         """A delivery sent by the program that took it over stays sent when its first holder ends with a failure."""
         # GIVEN
@@ -539,35 +635,73 @@ class TestSendClaimed:
         assert sender.sent == []
         assert delivery.claimed_at == START + RESERVATION
 
-    def test_logs_an_attempt_even_if_its_result_cannot_be_written(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_logs_an_attempt_even_if_its_result_cannot_be_written(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """An attempt that reached the push service is in the log even when the database refuses its result."""
         # GIVEN
         make_phone("iPhone")
         alert = enqueue(NotificationKind.CRY, START, now=START)
         [delivery_id] = claim_due(Claimant.SERVICE, START)
-
-        def database_locked(
-            execute: Callable[[str, object, bool, dict[str, object]], object],
-            sql: str,
-            params: object,
-            many: bool,
-            context: dict[str, object],
-        ) -> object:
-            """Refuse the writing of a result, as a database locked for too long would."""
-            if sql.startswith("UPDATE") and '"last_http_status"' in sql:
-                raise OperationalError("database is locked")
-            return execute(sql, params, many, context)
-
+        monkeypatch.setattr(processing, "SENT_WRITE_WINDOW_S", 0.0)
         # WHEN / THEN
         with (
             caplog.at_level(logging.INFO, logger=PROCESSING_LOGGER),
-            connection.execute_wrapper(database_locked),
+            connection.execute_wrapper(_RefusesWrites(10)),
             pytest.raises(OperationalError),
         ):
             send_claimed(delivery_id, FakePushSender(), Claimant.SERVICE, _clock([START]))
-        [line] = [record.getMessage() for record in caplog.records if record.name == PROCESSING_LOGGER]
+        [line, _error] = [record.getMessage() for record in caplog.records if record.name == PROCESSING_LOGGER]
         assert f"notification={alert.pk.hex}" in line
         assert "outcome=sent" in line
+
+    # Outside the transaction of the test, as in production: a refused write would mark that transaction for rollback.
+    @pytest.mark.django_db(transaction=True)
+    def test_writes_a_sent_result_again_while_the_database_refuses(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A 201 whose write is refused twice is written at the third try: the delivery is not sent again."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.CRY, START, now=START)
+        [delivery_id] = claim_due(Claimant.SERVICE, START)
+        sender = FakePushSender()
+        refuses = _RefusesWrites(2)
+        # WHEN
+        with caplog.at_level(logging.WARNING, logger=PROCESSING_LOGGER), connection.execute_wrapper(refuses):
+            outcome = send_claimed(delivery_id, sender, Claimant.SERVICE, _clock([START]))
+        # THEN
+        delivery = Delivery.objects.get(pk=delivery_id)
+        assert refuses.refused == 2
+        assert outcome == SendOutcome.SENT
+        assert delivery.status == DeliveryStatus.SENT
+        assert delivery.attempts == 1
+        assert len(sender.sent) == 1
+        assert [record for record in caplog.records if record.name == PROCESSING_LOGGER] == []
+
+    @pytest.mark.django_db(transaction=True)
+    def test_logs_an_error_when_a_sent_result_cannot_be_written_at_all(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A 201 that the database keeps refusing: an ERROR names the delivery, and the delivery stays claimed."""
+        # GIVEN
+        make_phone("iPhone")
+        alert = enqueue(NotificationKind.CRY, START, now=START)
+        [delivery_id] = claim_due(Claimant.SERVICE, START)
+        monkeypatch.setattr(processing, "SENT_WRITE_WINDOW_S", 0.3)
+        refuses = _RefusesWrites(1000)
+        # WHEN
+        with (
+            caplog.at_level(logging.ERROR, logger=PROCESSING_LOGGER),
+            connection.execute_wrapper(refuses),
+            pytest.raises(OperationalError),
+        ):
+            send_claimed(delivery_id, FakePushSender(), Claimant.SERVICE, _clock([START]))
+        # THEN
+        [error] = [record.getMessage() for record in caplog.records if record.name == PROCESSING_LOGGER]
+        assert refuses.refused >= 2
+        assert f"notification={alert.pk.hex}" in error
+        assert "could not be written" in error
+        assert "sent again" in error
+        assert Delivery.objects.get(pk=delivery_id).status == DeliveryStatus.SENDING
 
     def test_skips_a_delivery_taken_over_before_its_turn(self) -> None:
         """A claimed delivery taken over by another program before it was sent is not sent a second time."""
@@ -633,22 +767,85 @@ class TestSendClaimed:
 
 @pytest.mark.django_db
 class TestExpireOverdue:
-    def test_expires_after_deadline_and_three_attempts(self, caplog: pytest.LogCaptureFixture) -> None:
-        """A delivery tried 3 times expires once the deadline of its notification is past, with a warning in the log."""
+    def test_expires_once_the_retries_have_reached_the_deadline(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A push service down past the TTL: tried until the next try would pass the deadline, then expired."""
+        # GIVEN
+        iphone = make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        alert = enqueue(NotificationKind.CRY, START, now=START)
+        sender = FakePushSender()
+        sender.respond(IPHONE_ENDPOINT, *[status_result(503)] * 50)
+        now = [START]
+        clock = _clock(now)
+        last_attempt_at = START
+        # WHEN
+        with caplog.at_level(logging.WARNING, logger=PROCESSING_LOGGER):
+            for _ in range(50):
+                if expire_overdue(now[0]):
+                    break
+                process_due(sender, Claimant.SERVICE, clock)
+                last_attempt_at = now[0]
+                now[0] = Delivery.objects.get().next_attempt_at
+        # THEN
+        delivery = Delivery.objects.get()
+        [warning] = [record.getMessage() for record in caplog.records if record.name == PROCESSING_LOGGER]
+        assert delivery.status == DeliveryStatus.EXPIRED
+        assert delivery.attempts == len(sender.sent) >= 3
+        assert last_attempt_at <= alert.deadline_at < now[0]
+        assert warning == (
+            f"Delivery expired, tried without success until its deadline: notification={alert.pk.hex} kind=cry "
+            f"phone={iphone.pk} urgency=high ttl=600 attempts={delivery.attempts}"
+        )
+
+    def test_does_not_expire_while_the_retries_are_before_the_deadline(self) -> None:
+        """A clock jump past the deadline does not expire a delivery whose next try is still before it: it is tried."""
         # GIVEN
         make_phone("iPhone")
         alert = enqueue(NotificationKind.CRY, START, now=START)
-        Delivery.objects.update(attempts=3)
+        Delivery.objects.update(attempts=3, next_attempt_at=START + timedelta(seconds=7))
+        jumped = alert.deadline_at + timedelta(hours=13)
         # WHEN
-        with caplog.at_level(logging.WARNING, logger=PROCESSING_LOGGER):
-            at_deadline = expire_overdue(alert.deadline_at)
-            after_deadline = expire_overdue(alert.deadline_at + timedelta(seconds=1))
+        expired = expire_overdue(jumped)
         # THEN
-        [warning] = [record.getMessage() for record in caplog.records if record.name == PROCESSING_LOGGER]
-        assert at_deadline == 0
-        assert after_deadline == 1
-        assert Delivery.objects.get().status == DeliveryStatus.EXPIRED
-        assert warning == "Deliveries expired before the push service took them: 1"
+        delivery = Delivery.objects.get()
+        assert expired == 0
+        assert delivery.status == DeliveryStatus.PENDING
+        assert claim_due(Claimant.SERVICE, jumped) == [delivery.pk]
+
+    @pytest.mark.parametrize(
+        ("next_attempt_offset", "expired"),
+        [
+            pytest.param(timedelta(microseconds=-1), 0, id="just-before-the-deadline"),
+            pytest.param(timedelta(0), 1, id="at-the-deadline"),
+            pytest.param(timedelta(seconds=3), 1, id="after-the-deadline"),
+        ],
+    )
+    def test_expires_when_the_next_try_is_not_before_the_deadline(
+        self, next_attempt_offset: timedelta, expired: int
+    ) -> None:
+        """The retry schedule has reached the deadline when the next try is at it or after it, not before."""
+        # GIVEN
+        make_phone("iPhone")
+        alert = enqueue(NotificationKind.CRY, START, now=START)
+        Delivery.objects.update(attempts=3, next_attempt_at=alert.deadline_at + next_attempt_offset)
+        # WHEN
+        result = expire_overdue(alert.deadline_at + timedelta(seconds=10))
+        # THEN
+        assert result == expired
+
+    def test_a_stale_reservation_before_the_deadline_is_taken_over_not_expired(self) -> None:
+        """A sender that died while the next try was before the deadline leaves the delivery to be tried again."""
+        # GIVEN
+        make_phone("iPhone")
+        alert = enqueue(NotificationKind.CRY, START, now=START)
+        Delivery.objects.update(attempts=3, next_attempt_at=START + timedelta(seconds=7))
+        claim_due(Claimant.SERVICE, START + timedelta(seconds=7))
+        jumped = alert.deadline_at + timedelta(hours=13)
+        # WHEN
+        expired = expire_overdue(jumped)
+        taken = claim_due(Claimant.SERVICE, jumped)
+        # THEN
+        assert expired == 0
+        assert taken == [Delivery.objects.get().pk]
 
     def test_does_not_expire_before_three_attempts(self) -> None:
         """A clock jump 2 h past the deadline does not expire an alert tried only once: it is tried again."""

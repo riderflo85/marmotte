@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 import os
 import signal
 import subprocess
@@ -14,6 +15,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 from django.core.exceptions import ImproperlyConfigured
+from django.db import connection
+from django.db.migrations.recorder import MigrationRecorder
 from pytest_django import Settings
 
 from marmotte.common.enums import Mode
@@ -49,6 +52,22 @@ detection_main.YamnetClassifier = lambda model_path: silent()
 sys.exit(detection_main.main(sys.argv[1:]))
 """
 """Python program that runs the command line of the detection with a silent classifier, whatever arguments it gets."""
+
+
+def _env(data_dir: Path) -> dict[str, str]:
+    """Return the environment of a detection process of a test: its own data folder, no ``.env`` file."""
+    return {
+        **os.environ,
+        "MARMOTTE_ENV_FILE": "",
+        "MARMOTTE_DATA_DIR": str(data_dir),
+        "DJANGO_SETTINGS_MODULE": "marmotte.settings.dev",
+    }
+
+
+def _migrate(env: dict[str, str]) -> None:
+    """Apply the migrations to the database of ``env``: the queue sink refuses to start without them."""
+    migrate = [sys.executable, "-m", "django", "migrate", "--verbosity=0"]
+    subprocess.run(migrate, env=env, capture_output=True, check=True, timeout=120)
 
 
 def _cli(*args: str) -> subprocess.CompletedProcess[str]:
@@ -131,13 +150,9 @@ class TestCommandLine:
         """SIGTERM (systemd stop) ends the listening as Ctrl+C does: the queue is closed, the status is 0."""
         # GIVEN
         sf.write(tmp_path / "loop.wav", noise(5, -50), 16_000)
-        # The queue sink needs the settings and the VAPID key, not the database: nothing is queued, so no migration.
-        env = {
-            **os.environ,
-            "MARMOTTE_ENV_FILE": "",
-            "MARMOTTE_DATA_DIR": str(tmp_path / "data"),
-            "DJANGO_SETTINGS_MODULE": "marmotte.settings.dev",
-        }
+        env = _env(tmp_path / "data")
+        if queued:
+            _migrate(env)
         command = [sys.executable, "-c", LISTEN_SCRIPT, "--wav", str(tmp_path / "loop.wav"), "--loop", *sink_args]
         with subprocess.Popen(
             command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
@@ -147,9 +162,9 @@ class TestCommandLine:
                 listening = _read_until(process, "dBFS")
                 # WHEN
                 process.send_signal(signal.SIGTERM)
-                status = process.wait(timeout=WAIT_TIMEOUT_S)
-                assert process.stderr is not None
-                rest = process.stderr.read()
+                # Reads the rest of the log while it waits: a child that fills an unread pipe would block.
+                _, rest = process.communicate(timeout=WAIT_TIMEOUT_S)
+                status = process.returncode
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -315,6 +330,7 @@ class TestMain:
         assert code == 0
         assert [json.loads(line)["kind"] for line in lines] == ["cry"]
 
+    @pytest.mark.django_db
     def test_queue_sink_is_built_with_the_real_sender(self, settings: Settings, tmp_path: Path) -> None:
         """The factory loads (or creates) the VAPID key of the data folder, and gives the sink a last resort."""
         # GIVEN
@@ -333,12 +349,8 @@ class TestMain:
     def test_queue_sink_is_built_in_a_fresh_process(self, tmp_path: Path) -> None:
         """Started for real, the factory sets Django up before it loads the models, then closes without error."""
         # GIVEN
-        env = {
-            **os.environ,
-            "MARMOTTE_ENV_FILE": "",
-            "MARMOTTE_DATA_DIR": str(tmp_path),
-            "DJANGO_SETTINGS_MODULE": "marmotte.settings.dev",
-        }
+        env = _env(tmp_path)
+        _migrate(env)
         code = (
             "from marmotte.detection import __main__ as m\n"
             "sink = m._queue_sink()\n"
@@ -353,6 +365,38 @@ class TestMain:
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == "QueueSink"
         assert (tmp_path / VAPID_KEY_FILE).exists()
+
+    @pytest.mark.django_db
+    def test_queue_sink_refuses_a_database_to_migrate(
+        self, caplog: pytest.LogCaptureFixture, settings: Settings, tmp_path: Path
+    ) -> None:
+        """A database that lacks a migration stops the start-up (status 1) after an error that names the command."""
+        # GIVEN
+        settings.DATA_DIR = tmp_path
+        MigrationRecorder(connection).record_unapplied("notifications", "0001_initial")
+        # WHEN
+        with caplog.at_level(logging.ERROR, logger="marmotte.detection"), pytest.raises(SystemExit) as stop:
+            detection_main._queue_sink()
+        # THEN
+        [error] = [record.getMessage() for record in caplog.records if record.name == "marmotte.detection"]
+        assert stop.value.code == 1
+        assert "notifications.0001_initial" in error
+        assert "manage.py migrate" in error
+
+    def test_refuses_to_start_for_real_on_a_database_never_migrated(self, tmp_path: Path) -> None:
+        """Started for real on an empty data folder, the detection exits with status 1 before it listens."""
+        # GIVEN
+        sf.write(tmp_path / "loop.wav", noise(5, -50), 16_000)
+        command = [sys.executable, "-c", LISTEN_SCRIPT, "--wav", str(tmp_path / "loop.wav"), "--loop"]
+        # WHEN
+        result = subprocess.run(
+            command, env=_env(tmp_path / "data"), capture_output=True, text=True, check=False, timeout=120
+        )
+        # THEN
+        assert result.returncode == 1, result.stderr
+        assert "Detection not started" in result.stderr
+        assert "manage.py migrate" in result.stderr
+        assert "dBFS" not in result.stderr
 
     def test_a_wrong_vapid_subject_stops_the_start_up(
         self, events: list[str], settings: Settings, tmp_path: Path

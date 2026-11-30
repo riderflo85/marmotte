@@ -17,6 +17,10 @@ class DeliveryStatus(models.TextChoices):
     EXPIRED = "expired"
 
 
+UNFINISHED_STATUSES = (DeliveryStatus.PENDING, DeliveryStatus.SENDING)
+"""Statuses of a delivery that is not over; the others (sent, gone, failed, expired) are final."""
+
+
 class Claimant(models.TextChoices):
     """Program that sends a delivery: the notifications service, or the safety net of the detection."""
 

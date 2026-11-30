@@ -5,6 +5,7 @@ of a subscription identifies the phone: nothing here writes it in an error beyon
 """
 
 import base64
+import logging
 import re
 import threading
 import time
@@ -16,20 +17,31 @@ from typing import cast
 from urllib.parse import urlsplit
 
 import requests
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from py_vapid import Vapid
 from py_vapid import VapidException
 from pywebpush import WebPushException
 from pywebpush import webpush
+from urllib3.util import Timeout
 
 from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.models import Urgency
 from marmotte.notifications.utils.endpoints import is_push_service_endpoint
 from marmotte.notifications.utils.vapid import VapidKey
+from marmotte.notifications.utils.vapid import load_or_create_vapid_key
 from marmotte.notifications.utils.vapid import read_private_key
 
 SEND_TIMEOUT_S = 8.0
-"""Longest wait for the push service to connect, then to answer, in seconds."""
+"""Longest time of a send, the connection and the answer together, in seconds.
+
+It is a total (``urllib3.util.Timeout(total=…)``): a bare number would be given to the connection and to each read
+separately, so a send could last twice as long and outlive the 10 s reservation of the delivery (``RESERVATION``),
+which another sender could then take over and send again (two copies on an iPhone). The DNS resolution of the host name
+is not covered and stays unbounded: ``getaddrinfo`` has no timeout, so a DNS server that does not answer can still hold
+a send for longer."""
+RAISED_ERROR_MAX_CHARS = 300
+"""Characters kept of the text of an error that a sender raised (``send_or_retry``): ``Delivery.last_error`` size."""
 ERROR_BODY_MAX_CHARS = 200
 """Characters kept from the body of a refusal ({"reason":"BadJwtToken"} from Apple): enough to say why."""
 P256DH_BYTES = 65
@@ -104,7 +116,8 @@ def outcome_for_status(status: int) -> SendOutcome:
     """Return what an HTTP status of the push service means for the delivery.
 
     403 is tried again: a VAPID token signed by a clock still late (Pi just switched on, time not yet synchronised)
-    is refused until the clock is right.
+    is refused until the clock is right. A redirect (3xx) is final: it is never followed (the address was checked, not
+    the one it points to), and a push service that redirects once would do it again.
     """
     match status:
         case 200 | 201 | 202:
@@ -112,6 +125,8 @@ def outcome_for_status(status: int) -> SendOutcome:
         case 404 | 410:
             return SendOutcome.GONE
         case 400 | 413:
+            return SendOutcome.FAILED
+        case _ if 300 <= status < 400:
             return SendOutcome.FAILED
         case _:
             return SendOutcome.RETRY
@@ -132,6 +147,25 @@ class PushSender(Protocol):
     def send(self, target: PushTarget, message: PushMessage) -> SendResult:
         """Send ``message`` to ``target``; a refusal or a network error is a result, not an exception."""
         ...
+
+
+def send_or_retry(
+    sender: PushSender, target: PushTarget, message: PushMessage, log: logging.Logger, description: str
+) -> SendResult:
+    """Send ``message`` with ``sender``; an error it raises becomes a ``RETRY`` result instead of stopping the sends.
+
+    A sender reports a refusal or a network error as a result: an exception is a bug, or something nobody foresaw. It is
+    logged by ``log`` with its traceback, the attempt being named by ``description`` (which holds no endpoint), and the
+    send is tried again later, like a network error. The error text of the result has the endpoint removed and is cut
+    at ``RAISED_ERROR_MAX_CHARS``.
+    """
+    started = time.monotonic()
+    try:
+        return sender.send(target, message)
+    except Exception as error:
+        log.exception("Push attempt %s raised an unexpected error, tried again", description)
+        error_text = _without_endpoint(f"{type(error).__name__}: {error}", target)[:RAISED_ERROR_MAX_CHARS]
+        return SendResult(SendOutcome.RETRY, None, None, time.monotonic() - started, error_text)
 
 
 class PywebpushSender:
@@ -155,6 +189,15 @@ class PywebpushSender:
             ) from error
         self._timeout_s = timeout_s
         self._local = threading.local()
+
+    @classmethod
+    def from_settings(cls) -> Self:
+        """Return the sender of the babyphone, from its settings: the VAPID key of ``DATA_DIR``, and ``VAPID_SUBJECT``.
+
+        The key is created at the first call (``load_or_create_vapid_key``). Both services that send (notifications,
+        detection) build their sender this way; a wrong ``VAPID_SUBJECT`` raises ``ImproperlyConfigured``.
+        """
+        return cls(load_or_create_vapid_key(settings.DATA_DIR), settings.VAPID_SUBJECT)
 
     def send(self, target: PushTarget, message: PushMessage) -> SendResult:
         """Encrypt, sign and send ``message`` to ``target``, then say what the push service answered."""
@@ -182,7 +225,8 @@ class PywebpushSender:
                     vapid_claims={"sub": self._subject},
                     ttl=message.ttl_s,
                     headers={"Urgency": message.urgency.value, "Topic": message.topic},
-                    timeout=self._timeout_s,
+                    # requests hands a Timeout to urllib3 as it is; pywebpush annotates the parameter as a float.
+                    timeout=Timeout(total=self._timeout_s),  # pyright: ignore[reportArgumentType]
                     requests_session=self._session(),
                 ),
             )
@@ -191,6 +235,12 @@ class PywebpushSender:
                 return _result_of(error.response, target, time.monotonic() - started)
             # Raised before sending: the keys of the subscription cannot be used.
             error_text = _without_endpoint(str(error.message), target)
+            return SendResult(SendOutcome.FAILED, None, None, time.monotonic() - started, error_text)
+        except requests.TooManyRedirects as error:
+            # Raised by the session at the first redirect (max_redirects is 0); its response is the redirect itself.
+            if isinstance(error.response, requests.Response):
+                return _result_of(error.response, target, time.monotonic() - started)
+            error_text = _redirect_error(None, urlsplit(target.endpoint).hostname)
             return SendResult(SendOutcome.FAILED, None, None, time.monotonic() - started, error_text)
         except requests.RequestException as error:
             # The message of requests holds the whole address: only the host of the push service is kept.
@@ -207,6 +257,9 @@ class PywebpushSender:
         session = getattr(self._local, "session", None)
         if session is None:
             session = self._local.session = requests.Session()
+            # A redirect is never followed: the first one raises TooManyRedirects, before any request goes to the
+            # address it points to (the endpoint was checked by ``is_push_service_endpoint``, that address was not).
+            session.max_redirects = 0
         return session
 
 
@@ -216,12 +269,22 @@ def _result_of(response: requests.Response, target: PushTarget, duration_s: floa
     outcome = outcome_for_status(status)
     if outcome == SendOutcome.SENT:
         return SendResult(outcome, status, None, duration_s)
+    if 300 <= status < 400:
+        # Neither the body nor the Location header: the address it points to is not the push service's.
+        host = urlsplit(target.endpoint).hostname
+        return SendResult(outcome, status, None, duration_s, _redirect_error(status, host))
     error = " ".join(part for part in (f"HTTP {status}", response.reason or "") if part)
     # Shortened after the endpoint is removed: a cut endpoint would no longer be found.
     body = _without_endpoint(response.text.strip(), target)[:ERROR_BODY_MAX_CHARS]
     if body:
         error += f": {body}"
     return SendResult(outcome, status, _retry_after_s(response), duration_s, error)
+
+
+def _redirect_error(status: int | None, host: str | None) -> str:
+    """Return the error of a redirect: its status and the host of the push service that sent it, nothing else."""
+    answer = "push service answered a redirect"
+    return f"{answer} (HTTP {status} from {host}), not followed" if status else f"{answer} (from {host}), not followed"
 
 
 def unusable_keys(p256dh: str, auth: str) -> str:

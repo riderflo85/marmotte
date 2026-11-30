@@ -12,7 +12,6 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import django
-from django.conf import settings
 
 from marmotte.__version__ import __version__
 from marmotte.settings import prepare_environment
@@ -35,13 +34,20 @@ def main(argv: list[str] | None = None) -> int:
     prepare_environment()
     django.setup()
     # Imported once Django is ready: they load the models.
+    from marmotte.base.utils.migrations import PendingMigrationsError
+    from marmotte.base.utils.migrations import ensure_migrations_applied
     from marmotte.notifications.service import POLL_INTERVAL_S
     from marmotte.notifications.service import SERVICE_WORKERS
     from marmotte.notifications.service import NotificationService
     from marmotte.notifications.utils.push import PywebpushSender
-    from marmotte.notifications.utils.vapid import load_or_create_vapid_key
 
-    sender = PywebpushSender(load_or_create_vapid_key(settings.DATA_DIR), settings.VAPID_SUBJECT)
+    sender = PywebpushSender.from_settings()
+    try:
+        ensure_migrations_applied()
+    except PendingMigrationsError as error:
+        # Refuse to start: a missing table would fail every round. systemd shows this line, and tries again later.
+        logger.error("Notifications service not started: %s", error)
+        return 1
     service = NotificationService(sender, pool=ThreadPoolExecutor(SERVICE_WORKERS, thread_name_prefix="push"))
     stop = threading.Event()
     # The loop runs in its own thread: Python runs the signal handlers in the main thread, between two instructions.
@@ -51,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     previous_handlers = {number: signal.signal(number, lambda _number, _frame: stop.set()) for number in STOP_SIGNALS}
     try:
         logger.info(
-            "Notifications service %s started: %d push threads, a round every %d ms",
+            "Notifications service %s started: %d push threads, a pause of %d ms after each round",
             __version__,
             SERVICE_WORKERS,
             round(POLL_INTERVAL_S * 1000),

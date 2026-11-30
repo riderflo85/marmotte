@@ -31,9 +31,10 @@ from django.utils import timezone
 from marmotte.common.enums import NotificationKind
 from marmotte.detection.last_resort import LastResort
 from marmotte.detection.types import AlertEvent
+from marmotte.notifications.models import UNFINISHED_STATUSES
 from marmotte.notifications.models import Claimant
 from marmotte.notifications.models import Delivery
-from marmotte.notifications.models import DeliveryStatus
+from marmotte.notifications.utils.guard import guarded
 from marmotte.notifications.utils.processing import Clock
 from marmotte.notifications.utils.processing import expire_overdue
 from marmotte.notifications.utils.processing import process_due
@@ -64,9 +65,6 @@ FALLBACK_WORKERS = 2
 """Threads that send at the same time for the safety net: a slow push service holds one of them, not the other."""
 THREAD_PREFIX = "queue-sink"
 """Start of the name of every thread of the sink (writer, fallback, senders)."""
-
-_UNFINISHED = (DeliveryStatus.PENDING, DeliveryStatus.SENDING)
-"""Statuses of a delivery that is not over; the others (sent, gone, failed, expired) are final."""
 
 
 class _ConnectionClosingPool(ThreadPoolExecutor):
@@ -170,7 +168,7 @@ class QueueSink:
             pool=self._pool,
         )
         unfinished = set(
-            Delivery.objects.filter(notification_id__in=tracked, status__in=_UNFINISHED)
+            Delivery.objects.filter(notification_id__in=tracked, status__in=UNFINISHED_STATUSES)
             .values_list("notification_id", flat=True)
             .distinct()
         )
@@ -195,9 +193,11 @@ class QueueSink:
         take longer: a send under way ends at the HTTP limits of the sender, a write under way at its retry window.
         What is still not sent after the delay stays in the queue: the service sends it when it is back. The sends of
         the last resort are waited for too, while the fallback thread goes on retrying them; nothing keeps them after
-        the delay, they are lost with the process. After the delay, the fallback thread finishes its current step,
-        which may send several due retries one after the other, each up to the HTTP limits of the sender: the join of
-        the threads can last that long, to keep in mind for the stop timeout of systemd (lot 11).
+        the delay, they are lost with the process. After the delay, the join also waits for the fallback thread to end
+        its current turn (``fallback_step``, then ``refresh_if_due`` and ``step`` of the last resort), which may send
+        several due retries one after the other, and for the writer thread to end the alerts still queued, each of them
+        sent by the last resort if the database refuses it. Each of those sends can last up to the HTTP limits of the
+        sender: the join can last that long, to keep in mind for the stop timeout of systemd (lot 11).
         """
         if self._closed:
             return
@@ -268,24 +268,13 @@ class QueueSink:
         """
         try:
             while not self._stop.is_set():
-                self._guarded("Fallback step", self.fallback_step)
+                guarded(logger, "Fallback step", self.fallback_step)
                 if self._last_resort is not None:
-                    self._guarded("Last resort refresh", self._last_resort.refresh_if_due)
-                    self._guarded("Last resort step", self._last_resort.step)
+                    guarded(logger, "Last resort refresh", self._last_resort.refresh_if_due)
+                    guarded(logger, "Last resort step", self._last_resort.step)
                 self._stop.wait(FALLBACK_POLL_S)
         finally:
             connection.close()
-
-    @staticmethod
-    def _guarded(name: str, step: Callable[[], None]) -> None:
-        """Run ``step``; a failure is logged as ``name`` failed, never raised."""
-        try:
-            step()
-        except DatabaseError as error:
-            # "database is locked", a full disk…: expected now and then, the traceback would add nothing.
-            logger.warning("%s failed on the database, tried again: %s", name, error)
-        except Exception:
-            logger.exception("%s failed, tried again", name)
 
     def _write_and_follow(self, event: AlertEvent) -> None:
         """Write ``event`` to the send queue and follow it; any failure is logged as critical, never raised."""

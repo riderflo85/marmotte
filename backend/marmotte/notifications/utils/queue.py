@@ -7,6 +7,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from marmotte.common.enums import NotificationKind
@@ -31,6 +32,15 @@ def recipients() -> list[Phone]:
         push_subscription__invalid_at__isnull=True,
     ).order_by("id")
     return list(phones)
+
+
+def valid_subscriptions(phones: Sequence[Phone]) -> QuerySet[PushSubscription]:
+    """Return the valid subscriptions of ``phones``, ordered by phone: the ones a notification is queued for.
+
+    The queue writes a delivery for each of them, and the last resort of the detection keeps a copy of them: both must
+    give the same subscriptions, in the same order.
+    """
+    return PushSubscription.objects.filter(phone__in=phones, invalid_at__isnull=True).order_by("phone_id")
 
 
 def enqueue(
@@ -71,13 +81,12 @@ def enqueue(
             notification.id = notification_id
         notification.save(force_insert=True)
         phones = recipients() if to is None else to
-        subscriptions = PushSubscription.objects.filter(phone__in=phones, invalid_at__isnull=True).order_by("phone_id")
         deliveries = Delivery.objects.bulk_create(
             Delivery(notification=notification, subscription=subscription, next_attempt_at=now)
-            for subscription in subscriptions
+            for subscription in valid_subscriptions(phones)
         )
     if not deliveries:
-        logger.warning("Notification %s (%s) queued without any recipient", notification.pk, kind)
+        logger.warning("Notification queued without any recipient: notification=%s kind=%s", notification.pk.hex, kind)
     return notification
 
 

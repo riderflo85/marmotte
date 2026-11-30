@@ -17,7 +17,9 @@ from typing import ClassVar
 
 import pytest
 from django.db import OperationalError
+from django.db import connection
 from django.db import connections
+from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from pytest_django import Settings
 
@@ -36,6 +38,7 @@ from marmotte.notifications.service import purge_old
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.notifications.tests.fakes import FakePushSender
 from marmotte.notifications.tests.fakes import sent_result
+from marmotte.notifications.tests.fakes import status_result
 from marmotte.notifications.utils.processing import Clock
 from marmotte.notifications.utils.processing import expire_overdue
 from marmotte.notifications.utils.push import PushMessage
@@ -171,6 +174,10 @@ class TestPurgeOld:
         make_phone("Pixel")
         old = enqueue(NotificationKind.CRY, START - timedelta(days=8), now=START - timedelta(days=8))
         just_kept = enqueue(NotificationKind.CRY, START - RETENTION, now=START - RETENTION)
+        # The old alert is over (sent to one phone, expired for the other): only a finished alert is purged.
+        old_sent, old_expired = Delivery.objects.filter(notification=old).order_by("pk")
+        Delivery.objects.filter(pk=old_sent.pk).update(status=DeliveryStatus.SENT)
+        Delivery.objects.filter(pk=old_expired.pk).update(status=DeliveryStatus.EXPIRED)
         # WHEN
         purged = purge_old(START)
         # THEN
@@ -178,6 +185,48 @@ class TestPurgeOld:
         assert list(Notification.objects.values_list("pk", flat=True)) == [just_kept.pk]
         assert not Delivery.objects.filter(notification_id=old.pk).exists()
         assert Delivery.objects.filter(notification_id=just_kept.pk).count() == 2
+
+    @pytest.mark.parametrize("status", [DeliveryStatus.PENDING, DeliveryStatus.SENDING])
+    def test_keeps_a_notification_that_still_has_a_waiting_delivery(self, status: DeliveryStatus) -> None:
+        """After a clock jump of more than 7 days, an alert still waiting for one phone is not purged."""
+        # GIVEN
+        make_phone("iPhone")
+        make_phone("Pixel")
+        waiting = enqueue(NotificationKind.CRY, START, now=START)
+        first, second = Delivery.objects.filter(notification=waiting).order_by("pk")
+        Delivery.objects.filter(pk=first.pk).update(status=DeliveryStatus.SENT)
+        Delivery.objects.filter(pk=second.pk).update(status=status)
+        # WHEN
+        purged = purge_old(START + timedelta(days=9))
+        # THEN
+        assert purged == 0
+        assert Notification.objects.filter(pk=waiting.pk).exists()
+        assert Delivery.objects.filter(notification=waiting).count() == 2
+
+    @pytest.mark.parametrize(
+        "status", [DeliveryStatus.SENT, DeliveryStatus.GONE, DeliveryStatus.FAILED, DeliveryStatus.EXPIRED]
+    )
+    def test_purges_a_notification_whose_deliveries_are_all_over(self, status: DeliveryStatus) -> None:
+        """A delivery in a final status does not hold its notification back."""
+        # GIVEN
+        make_phone("iPhone")
+        over = enqueue(NotificationKind.CRY, START, now=START)
+        Delivery.objects.filter(notification=over).update(status=status)
+        # WHEN
+        purged = purge_old(START + RETENTION + timedelta(seconds=1))
+        # THEN
+        assert purged == 1
+        assert not Notification.objects.filter(pk=over.pk).exists()
+
+    def test_purges_a_notification_without_any_delivery(self) -> None:
+        """A notification queued for nobody (a trace) goes at the end of the retention."""
+        # GIVEN
+        trace = enqueue(NotificationKind.CRY, START, now=START)
+        # WHEN
+        purged = purge_old(START + RETENTION + timedelta(seconds=1))
+        # THEN
+        assert purged == 1
+        assert not Notification.objects.filter(pk=trace.pk).exists()
 
 
 @pytest.mark.django_db
@@ -200,6 +249,32 @@ class TestNotificationService:
             (DeliveryStatus.SENT, Claimant.SERVICE),
         ]
 
+    def test_a_clock_jump_after_refused_tokens_delays_the_alert_instead_of_losing_it(self) -> None:
+        """Refused 3 times by a late clock, then the clock jumps 13 h: the alert is tried again, not expired."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        alert = enqueue(NotificationKind.CRY, START, now=START)
+        sender = FakePushSender()
+        sender.respond(IPHONE_ENDPOINT, status_result(403), status_result(403), status_result(403))
+        now = [START]
+        service = NotificationService(sender, _clock(now))
+        # Three attempts, 1 s then 2 s apart: the Pi has just started, its clock is late, the push service refuses.
+        for seconds in (0, 1, 3):
+            now[0] = START + timedelta(seconds=seconds)
+            service.run_once()
+        refused = Delivery.objects.get()
+        # WHEN
+        now[0] = START + timedelta(hours=13)
+        service.run_once()
+        # THEN
+        delivery = Delivery.objects.get()
+        assert refused.status == DeliveryStatus.PENDING
+        assert refused.attempts == 3
+        assert refused.next_attempt_at < alert.deadline_at
+        assert delivery.status == DeliveryStatus.SENT
+        assert delivery.attempts == 4
+        assert len(sender.sent) == 4
+
     def test_purges_after_seven_days_once_a_day(self) -> None:
         """The first round purges the notifications older than 7 days; the next purge waits a day, not an hour."""
         # GIVEN
@@ -208,6 +283,8 @@ class TestNotificationService:
         six_days_ago = START - timedelta(days=6)
         old = enqueue(NotificationKind.TEST, eight_days_ago, now=eight_days_ago)
         recent = enqueue(NotificationKind.TEST, six_days_ago, now=six_days_ago)
+        # Over for a long time: a delivery still waiting would keep its notification.
+        Delivery.objects.filter(notification=old).update(status=DeliveryStatus.SENT)
         now = [START]
         service = NotificationService(FakePushSender(), _clock(now))
         # WHEN
@@ -216,6 +293,7 @@ class TestNotificationService:
         # Older than 7 days an hour later: only a new purge would delete it.
         aged_at = START - RETENTION - timedelta(minutes=30)
         aged = enqueue(NotificationKind.TEST, aged_at, now=aged_at)
+        Delivery.objects.filter(notification=aged).update(status=DeliveryStatus.SENT)
         now[0] = START + timedelta(hours=1)
         service.run_once()
         kept_an_hour_later = Notification.objects.filter(pk=aged.pk).exists()
@@ -417,6 +495,7 @@ class TestCommandLine:
         monkeypatch.setattr(_FakeService, "asked_to_stop", True)
         return _FakeService
 
+    @pytest.mark.django_db
     def test_main_wires_the_real_sender(
         self, fake_service: type[_FakeService], settings: Settings, tmp_path: Path
     ) -> None:
@@ -434,6 +513,7 @@ class TestCommandLine:
         assert isinstance(fake_service.built[0].pool, ThreadPoolExecutor)
         assert [signal.getsignal(number) for number in notifications_main.STOP_SIGNALS] == handlers_before
 
+    @pytest.mark.django_db
     def test_main_fails_when_the_loop_ends_without_a_stop_asked(
         self,
         fake_service: type[_FakeService],
@@ -457,6 +537,41 @@ class TestCommandLine:
             logging.ERROR,
         ]
 
+    @pytest.mark.django_db
+    def test_main_refuses_to_start_on_a_database_to_migrate(
+        self,
+        fake_service: type[_FakeService],
+        caplog: pytest.LogCaptureFixture,
+        settings: Settings,
+        tmp_path: Path,
+    ) -> None:
+        """A database that lacks a migration stops the start-up with status 1 and an error naming the command."""
+        # GIVEN
+        settings.DATA_DIR = tmp_path
+        MigrationRecorder(connection).record_unapplied("notifications", "0001_initial")
+        # WHEN
+        with caplog.at_level(logging.INFO, logger="marmotte.notifications"):
+            status = notifications_main.main([])
+        # THEN
+        [error] = [record for record in caplog.records if record.name == "marmotte.notifications"]
+        assert status == 1
+        assert fake_service.built == []
+        assert error.levelno == logging.ERROR
+        assert "notifications.0001_initial" in error.getMessage()
+        assert "manage.py migrate" in error.getMessage()
+
+    def test_refuses_to_start_for_real_on_a_database_never_migrated(self, tmp_path: Path) -> None:
+        """Started for real on an empty data folder, the service exits with status 1 and says to run ``migrate``."""
+        # GIVEN
+        env = {**os.environ, "MARMOTTE_ENV_FILE": "", "MARMOTTE_DATA_DIR": str(tmp_path)}
+        command = [sys.executable, "-m", "marmotte.notifications"]
+        # WHEN
+        result = subprocess.run(command, env=env, capture_output=True, text=True, check=False, timeout=120)
+        # THEN
+        assert result.returncode == 1, result.stderr
+        assert "Notifications service not started" in result.stderr
+        assert "manage.py migrate" in result.stderr
+
     def test_stops_cleanly_on_sigterm(self, tmp_path: Path) -> None:
         """Started for real on a migrated database, the service stops at SIGTERM (systemd) and returns 0."""
         # GIVEN
@@ -469,9 +584,9 @@ class TestCommandLine:
                 started = _read_until(service, "started")
                 # WHEN
                 service.send_signal(signal.SIGTERM)
-                status = service.wait(timeout=WAIT_TIMEOUT_S)
-                assert service.stderr is not None
-                rest = service.stderr.read()
+                # Reads the rest of the log while it waits: a child that fills an unread pipe would block.
+                _, rest = service.communicate(timeout=WAIT_TIMEOUT_S)
+                status = service.returncode
             finally:
                 if service.poll() is None:
                     service.kill()

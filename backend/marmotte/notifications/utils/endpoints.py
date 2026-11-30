@@ -17,10 +17,11 @@ PUSH_SERVICE_HOSTS = frozenset({"fcm.googleapis.com", "updates.push.services.moz
 PUSH_SERVICE_DOMAIN_SUFFIX = ".push.apple.com"
 """End of the hosts of the push service of Apple (Safari, iPhone): its servers are numbered, ``web.push.apple.com``."""
 ENDPOINT_PATTERN = re.compile(
-    # Lowercase https scheme, a host of lowercase letters, digits, dots and hyphens (no login, no bracket, no escape),
-    # the port of https if any, then a path (and query) of visible ASCII characters: no space, no control character,
-    # no backslash (the one character that urllib3 reads as the end of the host).
-    r"https://(?P<host>[a-z0-9.-]+)(?::443)?/[!-\[\]-~]*"
+    # Lowercase https scheme, a host of labels (lowercase letters, digits and hyphens, never empty) separated by single
+    # dots (no login, no bracket, no escape), the port of https if any, then a path (and query) of visible ASCII
+    # characters: no space, no control character, no backslash (the one character that urllib3 reads as the end of the
+    # host).
+    r"https://(?P<host>[a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::443)?/[!-\[\]-~]*"
 )
 """Shape of a push service address; ``host`` is the host, to compare with the known push services."""
 

@@ -5,6 +5,12 @@ processes. Each claim is a conditional update, so of two senders only one gets a
 right before its send. A claim older than ``RESERVATION`` is taken over by any sender, so a sender that died in the
 middle of a send is caught up. The network call happens outside any transaction. The log never holds an endpoint: a
 delivery is named by its notification and its phone.
+
+A delivery that never gets through expires (``expire_overdue``) only once its retry schedule has reached the deadline of
+its notification: a wait is cut at the deadline but never made shorter than one backoff (``retry_delay_s``), so a next
+try at the deadline or after it means the schedule has run out, and a next try still before it means retries remain,
+whatever the clock says. That is what makes a jump of the clock harmless (the Pi starts with a late clock, the push
+service refuses the tokens, then the time is set right: the alert is delayed, not lost).
 """
 
 import logging
@@ -19,6 +25,7 @@ from typing import assert_never
 from uuid import UUID
 
 from django.conf import settings
+from django.db import DatabaseError
 from django.db import transaction
 from django.db.models import Case
 from django.db.models import F
@@ -35,11 +42,11 @@ from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.models import Urgency
 from marmotte.notifications.utils.payload import build_message
 from marmotte.notifications.utils.payload import content_of
-from marmotte.notifications.utils.push import PushMessage
 from marmotte.notifications.utils.push import PushSender
 from marmotte.notifications.utils.push import PushTarget
 from marmotte.notifications.utils.push import SendOutcome
 from marmotte.notifications.utils.push import SendResult
+from marmotte.notifications.utils.push import send_or_retry
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.notifications.utils.queue import recipients
 
@@ -51,6 +58,14 @@ BACKOFF_S = (1, 2, 4, 8, 16, 32, 60)
 """Wait after the 1st, 2nd… failed attempt before the next one, in seconds; 60 s from the 7th on."""
 MIN_ATTEMPTS_BEFORE_EXPIRY = 3
 """Attempts before an overdue delivery expires: a clock jump at start-up cannot expire an alert tried only once."""
+SENT_WRITE_WINDOW_S = 2.0
+"""How long the write of a ``SENT`` result is tried again when the database refuses it, in seconds.
+
+The push service took the message: not recording it would leave the delivery claimed, taken over after
+``RESERVATION`` and sent a second time (two notifications on the phone). A single try can itself wait for a lock, up to
+the busy timeout of SQLite (5 s), so the whole write can last longer than this window."""
+SENT_WRITE_PAUSE_S = 0.1
+"""Pause between two tries of the write of a ``SENT`` result, in seconds."""
 LAST_ERROR_MAX_CHARS = 300
 """Characters kept in ``Delivery.last_error`` (its ``max_length``)."""
 
@@ -59,18 +74,46 @@ type Clock = Callable[[], datetime]
 
 
 def expire_overdue(now: datetime) -> int:
-    """Expire the deliveries past the deadline of their notification and tried ``MIN_ATTEMPTS_BEFORE_EXPIRY`` times.
+    """Expire the deliveries whose retries have reached the deadline of their notification; return how many.
 
-    A delivery being sent stays with its sender until its claim is stale. Returns how many expired.
+    A delivery expires when it is waiting (pending, or claimed by a sender silent for ``RESERVATION``), the deadline of
+    its notification (``created_at + ttl_s``) is before ``now``, it was tried ``MIN_ATTEMPTS_BEFORE_EXPIRY`` times at
+    least, and its next try is at the deadline or after it. The last condition is the retry schedule: ``retry_delay_s``
+    cuts a wait at the deadline but never below one backoff, so a next try before the deadline means the retries are not
+    over. A jump of the clock past the deadline therefore delays such a delivery (it is tried again at once) instead of
+    losing it, while a push service down for longer than the TTL still ends in an expiry. A delivery being sent stays
+    with its sender until its claim is stale. Each expiry is logged, naming the delivery.
     """
-    expired = Delivery.objects.filter(
+    overdue = Delivery.objects.filter(
         Q(status=DeliveryStatus.PENDING) | _stale_claim(now),
         notification__deadline_at__lt=now,
+        next_attempt_at__gte=F("notification__deadline_at"),
         attempts__gte=MIN_ATTEMPTS_BEFORE_EXPIRY,
-    ).update(status=DeliveryStatus.EXPIRED)
-    if expired:
-        logger.warning("Deliveries expired before the push service took them: %d", expired)
-    return expired
+    )
+    expired: list[Delivery] = []
+    for delivery in overdue.select_related("notification", "subscription"):
+        # The same condition again: another sender may have sent or claimed the delivery since the lookup.
+        if overdue.filter(pk=delivery.pk).update(status=DeliveryStatus.EXPIRED):
+            expired.append(delivery)
+    for delivery in expired:
+        logger.warning(
+            "Delivery expired, tried without success until its deadline: %s attempts=%d",
+            _describe(delivery),
+            delivery.attempts,
+        )
+    return len(expired)
+
+
+def retry_delay_s(attempts: int, retry_after_s: float | None, time_to_deadline_s: float) -> float:
+    """Return how long to wait before the next try, in seconds, after ``attempts`` failed attempts.
+
+    The backoff of ``BACKOFF_S``, or the ``Retry-After`` of the push service when it is longer. A long ``Retry-After``
+    stops at the deadline (``time_to_deadline_s``, negative once it is past): an alert is not sent late. The wait is
+    never shorter than the backoff: a clock jump may have put the deadline in the past, and the retries then come one
+    backoff apart, not all at once. The queue and the last resort of the detection share this rule.
+    """
+    backoff_s = float(BACKOFF_S[min(attempts, len(BACKOFF_S)) - 1])
+    return min(max(backoff_s, retry_after_s or 0.0), max(time_to_deadline_s, backoff_s))
 
 
 def claim_due(
@@ -178,7 +221,7 @@ def _send_and_record(
         return None
     notification = delivery.notification
     message = build_message(notification.pk, content_of(notification), settings.APP_URL)
-    result = _send(sender, PushTarget.of(delivery.subscription), message, delivery)
+    result = send_or_retry(sender, PushTarget.of(delivery.subscription), message, logger, _describe(delivery))
     # Logged before the result is written: an attempt that reached the phone is in the log even if the writing fails.
     logger.info(
         "Push attempt %s http_status=%s duration_ms=%d claimant=%s outcome=%s attempt=%d",
@@ -196,7 +239,15 @@ def _send_and_record(
             result.error,
         )
     if result.outcome == SendOutcome.FAILED:
-        logger.error("Push service refused the message, never sent again: %s %s", _describe(delivery), result.error)
+        if result.http_status is None:
+            # Refused here (endpoint, keys), before any request: the push service did not see the message.
+            logger.error(
+                "Message not sent, refused before any request, never sent again: %s %s",
+                _describe(delivery),
+                result.error,
+            )
+        else:
+            logger.error("Push service refused the message, never sent again: %s %s", _describe(delivery), result.error)
     recorded = _record(delivery, result, claimant, renewed_at, clock())
     if not recorded:
         logger.warning(
@@ -206,17 +257,6 @@ def _send_and_record(
             result.outcome,
         )
     return result, recorded
-
-
-def _send(sender: PushSender, target: PushTarget, message: PushMessage, delivery: Delivery) -> SendResult:
-    """Send ``message`` with ``sender``; an error it raises becomes a ``RETRY`` result instead of stopping the queue."""
-    started = time.monotonic()
-    try:
-        return sender.send(target, message)
-    except Exception as error:
-        logger.exception("Push attempt %s raised an unexpected error, tried again", _describe(delivery))
-        error_text = f"{type(error).__name__}: {error}"[:LAST_ERROR_MAX_CHARS]
-        return SendResult(SendOutcome.RETRY, None, None, time.monotonic() - started, error_text)
 
 
 def _record(delivery: Delivery, result: SendResult, claimant: Claimant, claimed_at: datetime, now: datetime) -> bool:
@@ -233,15 +273,10 @@ def _record(delivery: Delivery, result: SendResult, claimant: Claimant, claimed_
     )
     match result.outcome:
         case SendOutcome.SENT:
-            # Without any condition: a late success is never undone.
-            sent = Delivery.objects.filter(pk=delivery.pk)
-            return bool(sent.update(status=DeliveryStatus.SENT, sent_at=now, sent_by=claimant, **written))
+            return _record_sent(delivery, claimant, now, written)
         case SendOutcome.RETRY:
-            backoff = timedelta(seconds=BACKOFF_S[min(attempt, len(BACKOFF_S)) - 1])
-            delay = max(backoff, timedelta(seconds=result.retry_after_s or 0))
-            # A long Retry-After stops at the deadline, but never brings the next try closer than the backoff: a clock
-            # jump may have put the deadline in the past.
-            next_attempt_at = min(now + delay, max(delivery.notification.deadline_at, now + backoff))
+            to_deadline_s = (delivery.notification.deadline_at - now).total_seconds()
+            next_attempt_at = now + timedelta(seconds=retry_delay_s(attempt, result.retry_after_s, to_deadline_s))
             return bool(
                 held.update(
                     status=DeliveryStatus.PENDING,
@@ -257,6 +292,34 @@ def _record(delivery: Delivery, result: SendResult, claimant: Claimant, claimed_
             return bool(held.update(status=DeliveryStatus.FAILED, **written))
         case _:
             assert_never(result.outcome)
+
+
+def _record_sent(delivery: Delivery, claimant: Claimant, now: datetime, written: dict[str, object]) -> bool:
+    """Record that the push service took the message; return whether the delivery was found.
+
+    Without any condition: a late success is never undone. A write that the database refuses (locked) is tried again
+    for ``SENT_WRITE_WINDOW_S``; if it never goes through, an error names the delivery and is raised: the delivery
+    stays claimed, and will be sent again once the claim is stale.
+    """
+    started = time.monotonic()
+    tries = 0
+    while True:
+        tries += 1
+        try:
+            sent = Delivery.objects.filter(pk=delivery.pk)
+            return bool(sent.update(status=DeliveryStatus.SENT, sent_at=now, sent_by=claimant, **written))
+        except DatabaseError:
+            elapsed_s = time.monotonic() - started
+            if elapsed_s >= SENT_WRITE_WINDOW_S:
+                logger.error(
+                    "Push attempt %s was taken by the push service but its result could not be written, %d tries in "
+                    "%.1f s: the delivery stays claimed and will be sent again when the claim is stale",
+                    _describe(delivery),
+                    tries,
+                    elapsed_s,
+                )
+                raise
+            time.sleep(SENT_WRITE_PAUSE_S)
 
 
 def _record_gone(

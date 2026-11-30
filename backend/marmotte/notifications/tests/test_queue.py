@@ -14,6 +14,7 @@ from marmotte.notifications.tests.factories import make_phone
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.notifications.utils.queue import recipients
 from marmotte.notifications.utils.queue import remove_recipient
+from marmotte.notifications.utils.queue import valid_subscriptions
 from marmotte.phones.models import Phone
 
 
@@ -46,6 +47,31 @@ class TestRecipients:
         result = recipients()
         # THEN
         assert result == [recipient]
+
+
+@pytest.mark.django_db
+class TestValidSubscriptions:
+    def test_returns_the_valid_subscriptions_of_the_phones_ordered_by_phone(self) -> None:
+        """The subscriptions of the given phones that were not invalidated, by phone, the others left out."""
+        # GIVEN
+        first = make_phone("iPhone")
+        invalidated = make_phone("iPad")
+        PushSubscription.objects.filter(phone=invalidated).update(invalid_at=timezone.now(), invalid_reason="HTTP 410")
+        third = make_phone("Pixel")
+        make_phone("Not asked")
+        # WHEN
+        subscriptions = list(valid_subscriptions([third, invalidated, first]))
+        # THEN
+        assert [subscription.phone_id for subscription in subscriptions] == [first.pk, third.pk]
+
+    def test_nothing_for_no_phone(self) -> None:
+        """Without any phone, there is no subscription."""
+        # GIVEN
+        make_phone("iPhone")
+        # WHEN
+        subscriptions = list(valid_subscriptions([]))
+        # THEN
+        assert subscriptions == []
 
 
 @pytest.mark.django_db
@@ -125,8 +151,9 @@ class TestEnqueue:
         assert Notification.objects.filter(pk=notification.pk).exists()
         assert Delivery.objects.count() == 0
         assert len(warnings) == 1
-        assert str(notification.pk) in warnings[0].getMessage()
-        assert NotificationKind.CRY in warnings[0].getMessage()
+        assert f"notification={notification.pk.hex}" in warnings[0].getMessage()
+        assert "kind=cry" in warnings[0].getMessage()
+        assert str(notification.pk) not in warnings[0].getMessage()
         assert endpoint not in caplog.text
 
 

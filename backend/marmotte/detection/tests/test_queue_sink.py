@@ -24,6 +24,7 @@ from marmotte.common.enums import SoundClass
 from marmotte.detection import queue_sink
 from marmotte.detection.queue_sink import DRAIN_TIMEOUT_S
 from marmotte.detection.queue_sink import ENQUEUE_RETRY_S
+from marmotte.detection.queue_sink import FALLBACK_DELAY
 from marmotte.detection.queue_sink import THREAD_PREFIX
 from marmotte.detection.queue_sink import QueueSink
 from marmotte.detection.types import AlertEvent
@@ -94,6 +95,18 @@ def _django_free(statement: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=False, timeout=120
     )
+
+
+class _ReleaseOnWarning(logging.Handler):
+    """A log handler that sets ``release`` when its logger writes a warning: the test frees a blocked write then."""
+
+    def __init__(self, release: threading.Event) -> None:
+        super().__init__(level=logging.WARNING)
+        self._release = release
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Set the event."""
+        self._release.set()
 
 
 class _Sinks:
@@ -286,30 +299,37 @@ class TestQueueSink:
         assert sink.tracked == frozenset()
 
     def test_expires_what_is_overdue_when_the_service_is_down(self, sinks: _Sinks) -> None:
-        """With the service absent and the push service failing, an alert past its deadline expires: no stale send."""
+        """With the service absent and the push service down past the TTL, the retries end at the deadline: expired."""
         # GIVEN
         make_phone(endpoint=ENDPOINT)
         sender = FakePushSender()
-        sender.respond(ENDPOINT, *[status_result(503)] * 3)
+        sender.respond(ENDPOINT, *[status_result(503)] * 100)
         now = [START]
         sink = sinks.make(sender, _clock(now))
         sink.emit(_event())
         sink.write_pending()
-        due_at = _due_at()
-        # Three failed attempts, far enough apart for the backoff and the 2 s the net waits.
-        for seconds in (2, 10, 30):
-            now[0] = due_at + timedelta(seconds=seconds)
-            sink.fallback_step()
-        attempts_made = Delivery.objects.get().attempts
-        tracked_before = sink.tracked
+        deadline_at = Notification.objects.get().deadline_at
+        last_attempt_at = START
+        tracked_before_the_end = frozenset[UUID]()
         # WHEN
-        now[0] = Notification.objects.get().deadline_at + timedelta(seconds=1)
-        sink.fallback_step()
+        for _ in range(100):
+            # The net takes each retry 2 s after it is due, like the service would take it when due.
+            now[0] = _due_at() + FALLBACK_DELAY
+            sent_before = len(sender.sent)
+            sink.fallback_step()
+            if len(sender.sent) > sent_before:
+                last_attempt_at = now[0]
+            if Delivery.objects.get().status == DeliveryStatus.EXPIRED:
+                break
+            tracked_before_the_end = sink.tracked
         # THEN
-        assert attempts_made == 3
-        assert tracked_before == frozenset({_event().id})
-        assert Delivery.objects.get().status == DeliveryStatus.EXPIRED
-        assert len(sender.sent) == 3
+        delivery = Delivery.objects.get()
+        assert delivery.status == DeliveryStatus.EXPIRED
+        assert delivery.attempts == len(sender.sent) >= 3
+        # No send after the deadline, but for the 2 s of delay of the net on the last retry.
+        assert last_attempt_at < deadline_at + FALLBACK_DELAY
+        assert now[0] > deadline_at
+        assert tracked_before_the_end == frozenset({_event().id})
         assert sink.tracked == frozenset()
 
     def test_stops_tracking_an_alert_without_any_recipient(self, sinks: _Sinks) -> None:
@@ -542,18 +562,23 @@ class TestQueueSink:
         sink.emit(_event(1))
         assert entered.wait(WAIT_TIMEOUT_S)
         sink.emit(_event(2))
-        # The write is freed after the drain gave up, so that close can join the writer.
-        releaser = threading.Timer(0.6, release.set)
-        releaser.start()
+        # The write is freed by the warning of the drain, which gave up: close can then join the writer.
+        sink_logger = logging.getLogger(QUEUE_SINK_LOGGER)
+        releasing = _ReleaseOnWarning(release)
+        sink_logger.addHandler(releasing)
         # WHEN
         try:
             with caplog.at_level(logging.WARNING, logger=QUEUE_SINK_LOGGER):
                 sink.close(timeout_s=0.3)
         finally:
+            sink_logger.removeHandler(releasing)
             release.set()
-            releaser.join(WAIT_TIMEOUT_S)
         # THEN
-        warning = next(record.getMessage() for record in caplog.records if record.levelno == logging.WARNING)
+        warning = next(
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.WARNING and record.name == QUEUE_SINK_LOGGER
+        )
         assert _event(1).id.hex in warning
         assert _event(2).id.hex in warning
         assert _live_threads() == []

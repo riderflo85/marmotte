@@ -63,7 +63,8 @@ def _queue_sink() -> QueueSink:
     """Build the sink that queues the alerts: set Django up, load the VAPID key and make the real sender.
 
     The Django imports are here, so that `--print` and the bench never load Django. A wrong configuration (key,
-    subject, settings) raises: the detection must refuse to start, not run without being able to alert.
+    subject, settings) raises, and a database with migrations to apply stops the program (status 1) after an error in
+    the log: the detection must refuse to start, not run without being able to alert.
     """
     import django
     from django.conf import settings
@@ -73,12 +74,18 @@ def _queue_sink() -> QueueSink:
     prepare_environment()
     django.setup()
     # Imported once Django is ready: they load the models.
+    from marmotte.base.utils.migrations import PendingMigrationsError
+    from marmotte.base.utils.migrations import ensure_migrations_applied
     from marmotte.detection.last_resort import LastResort
     from marmotte.detection.queue_sink import QueueSink
     from marmotte.notifications.utils.push import PywebpushSender
-    from marmotte.notifications.utils.vapid import load_or_create_vapid_key
 
-    sender = PywebpushSender(load_or_create_vapid_key(settings.DATA_DIR), settings.VAPID_SUBJECT)
+    sender = PywebpushSender.from_settings()
+    try:
+        ensure_migrations_applied()
+    except PendingMigrationsError as error:
+        logger.error("Detection not started: %s", error)
+        raise SystemExit(1) from error
     return QueueSink(sender, last_resort=LastResort(sender, settings.APP_URL))
 
 

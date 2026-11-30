@@ -38,6 +38,12 @@ class TestIsPushServiceEndpoint:
             "https://notpush.apple.com/x",
             "https://push.apple.com/x",
             "https://web.push.apple.com.:443/x",
+            # An empty label: not a host name (the suffix alone is not an Apple server either).
+            "https://.push.apple.com/x",
+            "https://a..push.apple.com/x",
+            "https://web..push.apple.com/x",
+            "https://..push.apple.com/x",
+            "https://.fcm.googleapis.com/x",
             "ftp://web.push.apple.com/x",
             "not a url",
             "",
