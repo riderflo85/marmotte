@@ -13,7 +13,7 @@ import contextlib
 import logging
 import signal
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
@@ -90,7 +90,7 @@ def _queue_sink() -> QueueSink:
 
 
 @contextlib.contextmanager
-def _sigterm_as_ctrl_c() -> Iterator[None]:
+def _sigterm_as_ctrl_c() -> Generator[None]:
     """Turn SIGTERM into the ``KeyboardInterrupt`` of Ctrl+C while the block runs, then put the old handler back.
 
     Python runs the handler in the main thread, which reads the micro: the interruption stops that loop, where the
