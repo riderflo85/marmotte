@@ -4,7 +4,7 @@ Dernière vérification : 2026-11-30 · aa6708c
 
 ## Résumé
 
-Le module `marmotte.notifications` envoie les notifications Web Push du babyphone : les alertes de la détection (pleur, gémissement, babillage, rire, cri) et quelques messages d'information. Chaque notification est d'abord écrite dans une file d'envoi (SQLite) ; le service `marmotte-notifications` relit cette file toutes les 250 ms et l'envoie à chaque téléphone abonné. Si le service est arrêté ou figé, `marmotte-detection` envoie lui-même l'alerte au bout d'environ 2 s ; si la base refuse même l'écriture, il l'envoie depuis une copie en mémoire des abonnements. Un pleur n'est donc jamais perdu à cause d'un composant en panne (F-26).
+Le module `marmotte.notifications` envoie les notifications Web Push du babyphone : les alertes de la détection (pleur, gémissement, babillage, rire, cri) et quelques messages d'information. Chaque notification est d'abord écrite dans une file d'envoi (SQLite) ; le service `marmotte-notifications` relit cette file en continu (250 ms de pause entre deux tours) et l'envoie à chaque téléphone abonné. Si le service est arrêté ou figé, `marmotte-detection` envoie lui-même l'alerte au bout d'environ 2 s ; si la base refuse même l'écriture, il l'envoie depuis une copie en mémoire des abonnements. Un pleur n'est donc jamais perdu à cause d'un composant en panne (F-26).
 
 ## Contexte
 
@@ -25,7 +25,7 @@ flowchart TD
         LAST["LastResort<br/>copie en mémoire"]
     end
     subgraph Notifications["marmotte-notifications"]
-        LOOP["NotificationService<br/>un tour toutes les 250 ms"]
+        LOOP["NotificationService<br/>un tour, puis 250 ms de pause"]
     end
     subgraph Web["marmotte-web"]
         API["API et page de test"]
@@ -72,8 +72,8 @@ stateDiagram-v2
     sending --> pending : réseau, 403, 429, 5xx, nouvelle tentative
     sending --> gone : 404 ou 410
     sending --> failed : 400, 413 ou refus par l'envoyeur
-    pending --> expired : échéance passée et 3 tentatives faites
-    sending --> expired : réservation de plus de 10 s, échéance passée et 3 tentatives faites
+    pending --> expired : échéance passée, 3 tentatives faites, prochaine tentative à l'échéance ou après
+    sending --> expired : réservation de plus de 10 s, et les mêmes conditions
     sent --> [*]
     gone --> [*]
     failed --> [*]
@@ -88,7 +88,8 @@ Les règles, telles qu'implémentées (`utils/processing.py`) :
 - **Qui prend quoi.** Le service prend les livraisons `pending` dues, toutes les 250 ms. Le filet de la détection ne prend que celles **dues depuis au moins 2 s** (le service ne les a pas prises : il est arrêté ou figé) et les réservations de plus de 10 s (le détenteur est mort ou figé en plein envoi). Il ne suit que les alertes écrites par son propre processus. Les deux font expirer les livraisons échues.
 - **Ordre.** Les alertes sont réservées avant les messages d'information, puis les livraisons dues depuis le plus longtemps.
 - **Nouvelles tentatives.** Attente de 1, 2, 4, 8, 16, 32 s, puis 60 s (`BACKOFF_S`). Un `Retry-After` en secondes l'emporte, borné par l'échéance mais jamais plus court que l'attente simple. 403 est retenté (journal en ERROR) : un jeton VAPID signé par une horloge en retard (Pi allumé depuis quelques secondes) est refusé jusqu'à la synchronisation de l'heure.
-- **Fin de vie.** Une livraison expire quand l'échéance est passée **et** qu'elle a été tentée au moins 3 fois : un saut d'horloge au démarrage ne peut pas faire expirer une alerte tentée une seule fois (limite connue : voir Points d'attention). Un `sent` écrit par un envoyeur en retard n'est jamais annulé.
+- **Fin de vie.** Une livraison expire (`expire_overdue`) quand **toutes** ces conditions sont vraies : elle attend (`pending`, ou `sending` avec une réservation de plus de 10 s), l'échéance de sa notification est passée, elle a été tentée au moins 3 fois, **et sa prochaine tentative est à l'échéance ou après**. La dernière condition est le calendrier des nouvelles tentatives : une attente est coupée à l'échéance, sans jamais être plus courte que l'attente simple (jusqu'à 60 s, `retry_delay_s`) ; une prochaine tentative à l'échéance ou après veut donc dire que le calendrier est épuisé, et une prochaine tentative encore avant l'échéance, que les tentatives ne sont pas finies. Un saut d'horloge au-delà de l'échéance (le Pi démarre avec une heure en retard, le push service refuse les jetons, puis l'heure se règle) **retarde** donc l'alerte, qui est retentée aussitôt, au lieu de la perdre ; un push service en panne plus longtemps que la garde finit toujours par l'expiration. Chaque expiration est journalisée en WARNING, avec `notification=<id> kind=… phone=<id> … attempts=N`. Un `sent` écrit par un envoyeur en retard n'est jamais annulé.
+- **Écriture d'un `sent`.** Si la base refuse l'écriture d'un résultat `sent` (verrou), elle est retentée pendant 2 s (`SENT_WRITE_WINDOW_S`) ; au-delà, une ligne ERROR nomme la livraison, qui reste réservée et sera reprise après 10 s : un doublon est alors possible (voir plus haut).
 - **P73, amendé le 2026-11-26.** Le filet prend à environ 2 s une livraison que personne n'a réservée, et à environ 10 s une livraison réservée par un service figé.
 
 Le tableau suivant donne le code HTTP reçu et ce qui en découle :
@@ -99,6 +100,7 @@ Le tableau suivant donne le code HTTP reçu et ce qui en découle :
 | 404, 410 | `gone` | Abonnement invalidé, autres destinataires prévenus (voir plus bas) |
 | 400, 413 | `failed` | Message mal formé, journal en ERROR, jamais renvoyé |
 | Aucune réponse, refus de l'envoyeur lui-même | `failed` | Adresse qui n'est pas celle d'un push service connu, ou clés d'abonnement inutilisables : aucun code HTTP, journal en ERROR, jamais renvoyé |
+| 3xx (redirection) | `failed` | Jamais suivie : l'adresse a été contrôlée, pas celle vers laquelle elle renvoie. Journal en ERROR (`push service answered a redirect`, code et nom du push service seulement), jamais renvoyé |
 | Autre (403, 429, 5xx, réseau, délai de 8 s) | `retry` | La livraison repasse `pending` à l'heure de la prochaine tentative |
 
 ### Une alerte quand le service est arrêté
@@ -124,15 +126,15 @@ sequenceDiagram
 
 ### Le service `marmotte-notifications`
 
-`python -m marmotte.notifications` charge la configuration, crée ou lit la clé VAPID, puis enchaîne des tours (`NotificationService`) : faire expirer les livraisons échues, purger si c'est l'heure, réserver, envoyer dans un groupe de 4 fils (un téléphone lent ne retarde pas l'autre), écrire le résultat. Le tour suivant commence 250 ms après la fin du précédent : un envoi lent retarde le tour d'autant, et c'est le filet qui prend le relais pour les alertes. Un tour qui échoue (base verrouillée un instant) est journalisé et recommencé.
+`python -m marmotte.notifications` charge la configuration, crée ou lit la clé VAPID, vérifie que la base n'a aucune migration à appliquer (sinon il refuse de démarrer : ligne ERROR qui nomme `manage.py migrate`, code de sortie 1), puis enchaîne des tours (`NotificationService`) : faire expirer les livraisons échues, purger si c'est l'heure, réserver, envoyer dans un groupe de 4 fils (un téléphone lent ne retarde pas l'autre), écrire le résultat. Le tour suivant commence 250 ms après la fin du précédent : un envoi lent retarde le tour d'autant, et c'est le filet qui prend le relais pour les alertes. Un tour qui échoue (base verrouillée un instant) est journalisé et recommencé.
 
-- **Purge** : au premier tour puis toutes les 24 h, les notifications de plus de 7 jours partent avec leurs livraisons.
+- **Purge** : au premier tour puis toutes les 24 h, les notifications de plus de 7 jours partent avec leurs livraisons, **sauf** celles qui ont encore une livraison en attente (`pending` ou `sending`) : après un saut d'horloge de plus de 7 jours, une alerte pas encore envoyée n'est pas supprimée ; elle part à une purge ultérieure, quand toutes ses livraisons sont finies.
 - **Arrêt** sur SIGTERM ou Ctrl+C : plus de nouvelle réservation, les envois en cours se terminent.
 - **Journal** (sortie d'erreur, F-24) : une ligne `Push attempt` par tentative, avec la notification, le type, le téléphone (jamais l'adresse d'abonnement), l'urgence, la garde, le code reçu, la durée et l'envoyeur (`claimant=service` ou `claimant=detection`).
 
 ### Le filet de la détection
 
-Par défaut, `python -m marmotte.detection` utilise `QueueSink` : le fil d'écriture écrit chaque alerte dans la file (`enqueue(…, notification_id=event.id)`, nouvel essai pendant 2 s si la base est occupée), puis le fil de secours applique les règles ci-dessus toutes les 0,5 s, avec 2 fils d'envoi. Une alerte n'est plus suivie quand toutes ses livraisons sont finies. `--print` garde la sortie en lignes JSON, sans base ni Django ; le banc d'essai ne change pas.
+Par défaut, `python -m marmotte.detection` utilise `QueueSink` : le fil d'écriture écrit chaque alerte dans la file (`enqueue(…, notification_id=event.id)`, nouvel essai pendant 2 s si la base est occupée), puis le fil de secours applique les règles ci-dessus toutes les 0,5 s, avec 2 fils d'envoi. Une alerte n'est plus suivie quand toutes ses livraisons sont finies. Comme le service, la détection (sans `--print`) refuse de démarrer sur une base qui a des migrations à appliquer : sans table, une alerte n'irait nulle part. `--print` garde la sortie en lignes JSON, sans base ni Django ; le banc d'essai ne change pas.
 
 À la fin de la source (un fichier est lu bien plus vite que le temps réel), sur Ctrl+C **et sur SIGTERM**, la détection attend que ses alertes soient écrites et envoyées, **15 s au plus** : assez pour une reprise à 10 s. Un second signal abandonne l'attente. Ce qui n'est pas parti reste dans la file, et le service l'envoie à son retour.
 
@@ -144,7 +146,7 @@ Limites : destinataires de la dernière copie (une minute de retard au plus) ; u
 
 ### L'envoi
 
-`PushSender` (`utils/push.py`) est l'interface (D96) : `send(target, message)` rend un `SendResult` (issue, code HTTP, `Retry-After`, durée, erreur), jamais une exception. `PywebpushSender` envoie avec pywebpush, signé avec la clé VAPID du babyphone, avec une session HTTP par fil et un délai de 8 s pour la connexion, puis pour la réponse. `FakePushSender` (`tests/fakes.py`) sert aux tests (P63).
+`PushSender` (`utils/push.py`) est l'interface (D96) : `send(target, message)` rend un `SendResult` (issue, code HTTP, `Retry-After`, durée, erreur), jamais une exception. `PywebpushSender` envoie avec pywebpush, signé avec la clé VAPID du babyphone, avec une session HTTP par fil et un délai **total** de 8 s, connexion et réponse ensemble (`urllib3.util.Timeout(total=8)` : un simple nombre vaudrait pour la connexion puis pour chaque lecture, et un envoi pourrait dépasser la réservation de 10 s, donc être renvoyé en double). La résolution DNS n'est pas bornée. La session ne suit aucune redirection (voir le tableau ci-dessus). Une erreur levée par l'envoyeur lui-même est journalisée et devient un `retry` (`send_or_retry`). `FakePushSender` (`tests/fakes.py`) sert aux tests (P63).
 
 Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko de Web Push, chiffrement compris (le plus long texte possible est vérifié par un test) :
 
@@ -207,7 +209,8 @@ Constantes (dans le code, sans variable) :
 | `RESERVATION` (`processing.py`) | 10 s | Durée d'une réservation |
 | `BACKOFF_S` (`processing.py`) | 1, 2, 4, 8, 16, 32, 60 s | Attente entre deux tentatives |
 | `MIN_ATTEMPTS_BEFORE_EXPIRY` (`processing.py`) | 3 | Tentatives avant qu'une livraison échue expire |
-| `SEND_TIMEOUT_S` (`push.py`) | 8 s | Délai de la connexion, puis de la réponse |
+| `SEND_TIMEOUT_S` (`push.py`) | 8 s | Délai total d'un envoi, connexion et réponse (hors DNS) |
+| `SENT_WRITE_WINDOW_S` (`processing.py`) | 2 s | Durée pendant laquelle l'écriture d'un résultat `sent` refusé par la base est retentée |
 | `ALERT_TTL_S`, `INFO_TTL_S` (`texts.py`) | 600 s, 86 400 s | Garde chez Apple ou Google |
 | `FALLBACK_DELAY`, `FALLBACK_POLL_S`, `FALLBACK_WORKERS` (`queue_sink.py`) | 2 s, 0,5 s, 2 | Délai avant que le filet prenne une livraison, pas du fil de secours, fils d'envoi |
 | `ENQUEUE_RETRY_S`, `DRAIN_TIMEOUT_S` (`queue_sink.py`) | 2 s, 15 s | Essais d'écriture avant le dernier recours, attente à l'arrêt |
@@ -248,7 +251,7 @@ La page de test (`MARMOTTE_PUSH_TEST_PAGE=true`) est servie hors de l'API : `/pu
 - **Refus d'Apple possible du jeton VAPID** (403 `BadJwtToken`, signalé dans l'issue #175 de pywebpush) : le test sur l'iPhone dira si cela touche Marmotte ; la piste est de garder l'en-tête VAPID une heure par push service.
 - **Pas d'Android réel** : le chemin de Google se teste avec Google Chrome sur le PC. Brave demande une option pour le push : utiliser Chrome.
 - **Une alerte touchée ouvre `/live`, qui n'existe pas avant le lot 6** (404 de Django). Le comportement de `navigate` hors de la portée de l'app installée n'est pas vérifié.
-- **L'heure du Pi peut être fausse au démarrage** (aucune horloge sauvegardée : après une longue extinction, l'heure est en retard jusqu'à la synchronisation NTP). Ce qui est garanti : un 403 est retenté, et une alerte tentée une seule fois n'expire pas. **Limite connue, en cours de suivi** : si le retard dépasse 12 h, le jeton VAPID est refusé (403) et les trois tentatives se font en 3 s environ ; quand l'heure se synchronise et saute au-delà de l'échéance de l'alerte, la livraison expire sans avoir été tentée à la bonne heure, et l'alerte est alors perdue. Un saut d'horloge en arrière n'est pas traité non plus : les livraisons dues attendent le rattrapage.
+- **L'heure du Pi peut être fausse au démarrage** (aucune horloge sauvegardée : après une longue extinction, l'heure est en retard jusqu'à la synchronisation NTP). Un jeton VAPID signé par une horloge en retard de plus de 12 h est refusé (403) ; en dessous, il est accepté. Le 403 est retenté et les tentatives s'étalent selon `BACKOFF_S`. Quand l'heure se synchronise et saute au-delà de l'échéance, la livraison dont les tentatives n'ont pas atteint l'échéance est **retardée, pas perdue** : elle est retentée aussitôt (règle « Fin de vie »), et l'alerte arrive alors en retard, peut-être de plusieurs heures. Ce retard est assumé : mieux vaut une alerte tardive que pas d'alerte. Un saut d'horloge en arrière n'est pas traité : les livraisons dues attendent le rattrapage.
 - **Données du lot 3 jetables** : sans appairage, chaque nouvel abonnement crée un `Phone`, et une app réinstallée (nouvelle adresse d'abonnement) laisse l'ancien téléphone, dont l'abonnement reste valide tant qu'Apple ne répond pas 410. Le runbook explique comment repartir d'une base vide.
 - **Le filet suit les alertes de son processus** : après un redémarrage de la détection, celles déjà écrites ne dépendent plus que du service. Une alerte envoyée par le dernier recours n'a aucune ligne en base.
 - **Délai d'arrêt** : `close()` borne l'attente à 15 s, mais attend ensuite ses fils ; le délai d'arrêt de systemd (lot 11) devra en tenir compte.
@@ -262,7 +265,7 @@ uv run pytest marmotte/notifications marmotte/phones marmotte/detection/tests/te
     marmotte/detection/tests/test_last_resort.py marmotte/base/tests -m "not hardware and not model and not bench"
 ```
 
-Tout passe dans la CI de base avec `FakePushSender`, des horloges injectées et sans attente réelle : modèles et `enqueue()`, textes et contenu, réservation concurrente, service (nouvelles tentatives, `Retry-After`, 403, expiration, reprise, purge, arrêt), filet (pas avant 2 s ni 10 s, rien si le service a envoyé), dernier recours (base qui refuse, copie, nouvelles tentatives), abonnement invalide, clé VAPID (création unique, droits 600), API, page de test, et **trois processus** qui écrivent en même temps dans le même fichier SQLite sans erreur « database is locked » (`marmotte/base/tests/test_database.py`).
+Tout passe dans la CI de base avec `FakePushSender`, des horloges injectées et sans attente réelle : modèles et `enqueue()`, textes et contenu, réservation concurrente, service (nouvelles tentatives, `Retry-After`, 403, expiration et saut d'horloge, reprise, purge qui épargne une alerte en attente, arrêt, refus de démarrer sans migration), filet (pas avant 2 s ni 10 s, rien si le service a envoyé), dernier recours (base qui refuse, copie, nouvelles tentatives), abonnement invalide, clé VAPID (création unique, droits 600), API, page de test, et **trois processus** qui écrivent en même temps dans le même fichier SQLite sans erreur « database is locked » (`marmotte/base/tests/test_database.py`).
 
 Le test marqué `hardware` (`test_real_send` dans `marmotte/notifications/tests/test_push.py`) envoie une vraie notification : il lit un abonnement JSON dans `MARMOTTE_TEST_PUSH_SUBSCRIPTION`, fait avec la clé de `DATA_DIR`, et se saute sans elle.
 
@@ -273,9 +276,11 @@ Recette à la main sans téléphone : lancer le service et le serveur de dev (r�
 | Chemin | Rôle |
 |---|---|
 | `backend/marmotte/notifications/models/` | `PushSubscription`, `Notification`, `Delivery` (statuts, envoyeurs) |
-| `backend/marmotte/notifications/utils/queue.py` | `enqueue()`, `recipients()`, `remove_recipient()` |
-| `backend/marmotte/notifications/utils/processing.py` | Réservation, envoi, nouvelles tentatives, expiration, abonnement mort |
-| `backend/marmotte/notifications/utils/push.py` | `PushSender`, `PywebpushSender`, contrôle des clés, issues d'un envoi |
+| `backend/marmotte/notifications/utils/queue.py` | `enqueue()`, `recipients()`, `valid_subscriptions()`, `remove_recipient()` |
+| `backend/marmotte/notifications/utils/processing.py` | Réservation, envoi, nouvelles tentatives (`retry_delay_s`), expiration, abonnement mort |
+| `backend/marmotte/notifications/utils/push.py` | `PushSender`, `PywebpushSender`, contrôle des clés, issues d'un envoi, `send_or_retry` |
+| `backend/marmotte/notifications/utils/guard.py` | `guarded()` : une étape d'une boucle qui échoue est journalisée, la boucle continue |
+| `backend/marmotte/base/utils/migrations.py` | Refus de démarrer sur une base qui a des migrations à appliquer |
 | `backend/marmotte/notifications/utils/payload.py`, `texts.py` | Message déclaratif et textes de chaque type |
 | `backend/marmotte/notifications/utils/vapid.py` | Clé VAPID : création atomique, clé publique |
 | `backend/marmotte/notifications/utils/endpoints.py`, `subscriptions.py` | Contrôle de l'adresse d'abonnement, enregistrement |
