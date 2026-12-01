@@ -7,10 +7,19 @@ class Mode(StrEnum):
     """Monitoring mode of the babyphone."""
 
     STARTING = "starting"
+    SETUP = "setup"
     COUNTDOWN = "countdown"
     SIESTE = "sieste"
     SILENT = "silent"
     MAINTENANCE = "maintenance"
+
+
+class Service(StrEnum):
+    """What the parents launched, kept across a reboot (the mode is computed from it and from the boot)."""
+
+    NONE = "none"
+    SIESTE = "sieste"
+    SILENT = "silent"
 
 
 class SoundClass(StrEnum):
