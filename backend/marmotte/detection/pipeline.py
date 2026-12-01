@@ -4,6 +4,7 @@ import uuid
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import replace
 from datetime import datetime
 
 import numpy as np
@@ -90,6 +91,16 @@ class DetectionPipeline:
         self._decider = SlidingWindowDecider(thresholds_for(config.sensitivity), n=config.n, k=config.k)
         self._scream_net = ScreamNet()
         self._anti_burst = AntiBurst(pause_s=config.pause_s)
+
+    def reconfigure(self, sensitivity: Sensitivity, pause_s: float) -> None:
+        """Use a new sensitivity and a new anti-burst pause from the next hop, keeping the window and the last alert.
+
+        Called by the loop of the micro between two hops (`before_chunk`) and by nothing else, so it never runs while
+        a hop is being processed: no lock is needed.
+        """
+        self._config = replace(self._config, sensitivity=sensitivity, pause_s=pause_s)
+        self._decider.set_thresholds(thresholds_for(sensitivity))
+        self._anti_burst.set_pause(pause_s)
 
     @property
     def stats(self) -> PipelineStats:

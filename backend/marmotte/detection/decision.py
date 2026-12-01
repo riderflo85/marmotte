@@ -38,6 +38,10 @@ class SlidingWindowDecider:
         self._k = k
         self._recent: deque[frozenset[SoundClass]] = deque(maxlen=n)
 
+    def set_thresholds(self, thresholds: Mapping[SoundClass, float]) -> None:
+        """Judge the next slices with new thresholds; the slices already in the window keep the verdict they got."""
+        self._thresholds = thresholds
+
     def push(self, scores: Mapping[SoundClass, float]) -> SoundClass | None:
         """Add the scores of a new slice (empty when the model did not run) and return the decision."""
         self._recent.append(frozenset(c for c in BABY_CLASSES if scores.get(c, 0.0) >= self._thresholds[c]))
@@ -81,6 +85,10 @@ class AntiBurst:
         self._pause_s = pause_s
         self._last_s: float | None = None
         self._last_net_s: float | None = None
+
+    def set_pause(self, pause_s: float) -> None:
+        """Use a new pause from now on; the last alerts stay where they were, so a pause in progress goes on."""
+        self._pause_s = pause_s
 
     def allow(self, now_s: float, via_scream_net: bool) -> bool:
         """True when an alert decided at `now_s` (seconds) may be sent."""
