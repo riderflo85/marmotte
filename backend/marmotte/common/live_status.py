@@ -17,6 +17,9 @@ LIVE_STATUS_FILE_NAME = "detection.json"
 """Name of the live status file, in the run folder."""
 LIVE_STATUS_MAX_AGE_S = 3.0
 """Seconds after which a live status no longer proves that the detection is running."""
+MIC_SIGNAL_DB = -100.0
+"""Level, in dBFS, below which a hop is digital silence: the detection counts it as silence (``MicHealth``), the web
+service does not take it for a signal (``mic_status``). One value for both, so that they cannot drift apart."""
 
 
 @dataclass(frozen=True)

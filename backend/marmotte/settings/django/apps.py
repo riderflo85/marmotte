@@ -10,6 +10,7 @@ LOCAL_APPS = [
     "marmotte.notifications",
     "marmotte.modes",
     "marmotte.preferences",
+    "marmotte.status",
 ]
 
 # https://docs.djangoproject.com/en/6.0/ref/settings/#installed-apps
