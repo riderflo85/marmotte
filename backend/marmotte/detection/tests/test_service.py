@@ -16,10 +16,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 from django.core.exceptions import ImproperlyConfigured
-from django.db import connection
-from django.db.migrations.recorder import MigrationRecorder
 from pytest_django import Settings
 
+from marmotte.base.tests.migration_leaf import unapply_leaf_migration
 from marmotte.common.enums import Mode
 from marmotte.common.enums import Sensitivity
 from marmotte.common.enums import Service
@@ -585,14 +584,14 @@ class TestMain:
         """A database that lacks a migration stops the start-up (status 1) after an error that names the command."""
         # GIVEN
         settings.DATA_DIR = tmp_path
-        MigrationRecorder(connection).record_unapplied("notifications", "0001_initial")
+        unapplied = unapply_leaf_migration("notifications")
         # WHEN
         with caplog.at_level(logging.ERROR, logger="marmotte.detection"), pytest.raises(SystemExit) as stop:
             detection_main._queue_sink()
         # THEN
         [error] = [record.getMessage() for record in caplog.records if record.name == "marmotte.detection"]
         assert stop.value.code == 1
-        assert "notifications.0001_initial" in error
+        assert unapplied in error
         assert "manage.py migrate" in error
 
     def test_refuses_to_start_for_real_on_a_database_never_migrated(self, tmp_path: Path) -> None:

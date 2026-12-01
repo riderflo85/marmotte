@@ -1,7 +1,8 @@
-import pytest
-from django.db import connection
-from django.db.migrations.recorder import MigrationRecorder
+import re
 
+import pytest
+
+from marmotte.base.tests.migration_leaf import unapply_leaf_migration
 from marmotte.base.utils.migrations import PendingMigrationsError
 from marmotte.base.utils.migrations import ensure_migrations_applied
 from marmotte.base.utils.migrations import pending_migrations
@@ -19,11 +20,11 @@ class TestPendingMigrations:
     def test_names_a_migration_that_is_not_applied(self) -> None:
         """A migration recorded as not applied is listed as ``app.name``."""
         # GIVEN
-        MigrationRecorder(connection).record_unapplied("phones", "0001_initial")
+        unapplied = unapply_leaf_migration("phones")
         # WHEN
         pending = pending_migrations()
         # THEN
-        assert pending == ["phones.0001_initial"]
+        assert pending == [unapplied]
 
 
 @pytest.mark.django_db
@@ -36,7 +37,7 @@ class TestEnsureMigrationsApplied:
     def test_refuses_a_database_with_pending_migrations(self) -> None:
         """A database behind its code is refused, with an error that names the command that fixes it."""
         # GIVEN
-        MigrationRecorder(connection).record_unapplied("notifications", "0001_initial")
+        unapplied = unapply_leaf_migration("notifications")
         # WHEN / THEN
-        with pytest.raises(PendingMigrationsError, match=r"notifications\.0001_initial.*manage\.py migrate"):
+        with pytest.raises(PendingMigrationsError, match=rf"{re.escape(unapplied)}.*manage\.py migrate"):
             ensure_migrations_applied()

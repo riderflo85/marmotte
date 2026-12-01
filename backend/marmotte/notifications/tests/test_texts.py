@@ -6,6 +6,7 @@ import pytest
 from marmotte.common.enums import NotificationKind
 from marmotte.common.enums import SoundClass
 from marmotte.notifications.models import Urgency
+from marmotte.notifications.utils.texts import INFO_TTL_S
 from marmotte.notifications.utils.texts import NotificationContent
 from marmotte.notifications.utils.texts import notification_content
 
@@ -70,11 +71,70 @@ class TestNotificationContent:
     def test_texts_of_every_kind(
         self, kind: NotificationKind, phone_name: str | None, expected: NotificationContent
     ) -> None:
-        """Each kind has its French texts, its path, its urgency and its time to live."""
+        """Each alert and each lot 3 message has its French texts, its path, its urgency and its time to live."""
         # GIVEN / WHEN
         content = notification_content(kind, EVENT_AT, phone_name=phone_name)
         # THEN
         assert content == expected
+
+    @pytest.mark.parametrize(
+        ("kind", "title", "body", "urgency"),
+        [
+            (NotificationKind.SIESTE_STARTED, "Sieste lancée", "Alertes actives à 14:32", Urgency.NORMAL),
+            (
+                NotificationKind.SILENT_STARTED,
+                "Surveillance silencieuse",
+                "Alertes coupées depuis 14:32",
+                Urgency.NORMAL,
+            ),
+            (NotificationKind.SIESTE_ENDED, "Sieste terminée", "Plus d'alertes depuis 14:32", Urgency.NORMAL),
+            (NotificationKind.SILENT_ENDED, "Surveillance terminée", "Terminée à 14:32", Urgency.NORMAL),
+            (
+                NotificationKind.SIESTE_RESUMED,
+                "Babyphone redémarré",
+                "Sieste reprise, alertes actives à 14:32",
+                Urgency.NORMAL,
+            ),
+            (
+                NotificationKind.SILENT_RESUMED,
+                "Babyphone démarré en Surveillance",
+                "Les alertes restent coupées",
+                Urgency.NORMAL,
+            ),
+            (
+                NotificationKind.MIC_FAILED,
+                "Micro en panne",
+                "Les alertes ne fonctionnent plus depuis 14:32",
+                Urgency.HIGH,
+            ),
+            (NotificationKind.MIC_RESTORED, "Micro rétabli", "Les alertes fonctionnent à nouveau", Urgency.NORMAL),
+            (NotificationKind.MIC_RESTORED_SILENT, "Micro rétabli", "Tu peux relancer la sieste", Urgency.NORMAL),
+            (
+                NotificationKind.RECIPIENT_ADDED,
+                "Alertes activées",
+                "Tu reçois les alertes du babyphone",
+                Urgency.NORMAL,
+            ),
+        ],
+    )
+    def test_lot_4_texts(self, kind: NotificationKind, title: str, body: str, urgency: Urgency) -> None:
+        """The messages of the modes and of the micro have their French texts, opening the home page, kept one day."""
+        # GIVEN / WHEN
+        content = notification_content(kind, EVENT_AT)
+        # THEN
+        assert content.title == title
+        assert content.body == body
+        assert content.navigate_path == "/"
+        assert content.ttl_s == INFO_TTL_S
+        assert content.urgency == urgency
+
+    def test_mic_failed_is_urgent(self) -> None:
+        """A failed micro wakes the phone up at once: it is the only new message with a high urgency."""
+        # GIVEN / WHEN
+        content = notification_content(NotificationKind.MIC_FAILED, EVENT_AT)
+        # THEN
+        assert content.urgency == Urgency.HIGH
+        assert content.ttl_s == INFO_TTL_S
 
     def test_summer_time(self) -> None:
         """The time is written in Paris time, summer time included."""

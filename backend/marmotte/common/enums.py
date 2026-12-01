@@ -53,6 +53,16 @@ class NotificationKind(StrEnum):
     RECIPIENT_REMOVED = "recipient_removed"
     SUBSCRIPTION_INVALID = "subscription_invalid"
     TEST = "test"
+    SIESTE_STARTED = "sieste_started"
+    SILENT_STARTED = "silent_started"
+    SIESTE_ENDED = "sieste_ended"
+    SILENT_ENDED = "silent_ended"
+    SIESTE_RESUMED = "sieste_resumed"
+    SILENT_RESUMED = "silent_resumed"
+    MIC_FAILED = "mic_failed"
+    MIC_RESTORED = "mic_restored"
+    MIC_RESTORED_SILENT = "mic_restored_silent"
+    RECIPIENT_ADDED = "recipient_added"
 
 
 class ComponentStatus(StrEnum):
