@@ -5,7 +5,8 @@ does not, P73, and from memory if the database refuses them, D99); the command t
 database and the VAPID key. With `--print`, they are printed as JSON lines instead, with no database and no Django.
 The stats are logged on the error output every 10 seconds. Ctrl+C or SIGTERM (systemd stop) stops the listening; the
 alerts still in the queue are then waited for, 15 seconds at most. The mode is fixed to `sieste` (lot 4 plugs in the
-real mode).
+real mode). With `--wav`, `--realtime` reads the file at the pace of real time, as a micro does (otherwise it goes as
+fast as the processor allows).
 """
 
 import argparse
@@ -24,6 +25,7 @@ from marmotte.common.enums import Mode
 from marmotte.common.enums import Sensitivity
 from marmotte.detection.audio import AlsaSource
 from marmotte.detection.audio import AudioSource
+from marmotte.detection.audio import PacedSource
 from marmotte.detection.audio import WavFileSource
 from marmotte.detection.classifier import YamnetClassifier
 from marmotte.detection.model_files import DEFAULT_MODELS_DIR
@@ -52,11 +54,17 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     source.add_argument("--alsa", metavar="DEVICE", help="ALSA device to listen to (e.g. micro)")
     parser.add_argument("--loop", action="store_true", help="read the sound file again and again")
     parser.add_argument(
+        "--realtime", action="store_true", help="read the sound file at the pace of real time, as a micro does"
+    )
+    parser.add_argument(
         "--print", action="store_true", help="print the alerts as JSON lines instead of queuing them (no database)"
     )
     parser.add_argument("--sensitivity", choices=[s.value for s in Sensitivity], default=Sensitivity.MEDIUM.value)
     parser.add_argument("--models-dir", type=Path, default=DEFAULT_MODELS_DIR, metavar="PATH")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.realtime and not args.wav:
+        parser.error("--realtime needs --wav")
+    return args
 
 
 def _queue_sink() -> QueueSink:
@@ -120,7 +128,13 @@ def main(argv: list[str] | None = None) -> int:
         lambda: datetime.now(UTC),
     )
     # The micro opens once the model is ready: no sound piles up while it loads.
-    source: AudioSource = WavFileSource(args.wav, loop=args.loop) if args.wav else AlsaSource(args.alsa)
+    source: AudioSource
+    if args.wav:
+        source = WavFileSource(args.wav, loop=args.loop)
+        if args.realtime:
+            source = PacedSource(source)
+    else:
+        source = AlsaSource(args.alsa)
     sink: AlertSink = JsonLinesSink(sys.stdout) if queue_sink is None else queue_sink
     with _sigterm_as_ctrl_c():
         try:

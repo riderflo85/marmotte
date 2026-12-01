@@ -1,6 +1,8 @@
 """Audio sources: arrays, sound files and the shared ALSA micro, all as mono 16 kHz float32."""
 
 import logging
+import time
+from collections.abc import Callable
 from math import gcd
 from pathlib import Path
 from typing import Protocol
@@ -80,6 +82,44 @@ class WavFileSource(ArraySource):
     def __init__(self, path: Path, loop: bool = False) -> None:
         data, rate = sf.read(path, dtype="float32", always_2d=True)
         super().__init__(to_mono_16k(np.asarray(data, dtype=np.float32), rate), loop=loop)
+
+
+class PacedSource:
+    """Give the sound of another source at the pace of real time, as a micro does.
+
+    A chunk is handed over once real time has caught up with the sound already handed over; the first one comes at
+    once. A sound file, read as fast as the processor allows, then stands for the micro (``--realtime``). A caller
+    that is late is not waited for: it gets its next chunks at once until it has caught up.
+    ``monotonic`` and ``sleep`` are injected so that a test never waits.
+    """
+
+    def __init__(
+        self,
+        source: AudioSource,
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._source = source
+        self._monotonic = monotonic
+        self._sleep = sleep
+        self._started_s: float | None = None
+        self._given_samples = 0
+
+    def read(self, n: int) -> Audio | None:
+        chunk = self._source.read(n)
+        if chunk is None:
+            return None
+        if self._started_s is None:
+            self._started_s = self._monotonic()
+        wait_s = self._started_s + self._given_samples / SAMPLE_RATE - self._monotonic()
+        if wait_s > 0:
+            self._sleep(wait_s)
+        self._given_samples += len(chunk)
+        return chunk
+
+    def close(self) -> None:
+        """Close the source behind."""
+        self._source.close()
 
 
 class AlsaSource:

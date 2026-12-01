@@ -23,9 +23,12 @@ from marmotte.common.enums import Mode
 from marmotte.common.enums import SoundClass
 from marmotte.detection import __main__ as detection_main
 from marmotte.detection.audio import ArraySource
+from marmotte.detection.audio import AudioSource
+from marmotte.detection.audio import WavFileSource
 from marmotte.detection.last_resort import LastResort
 from marmotte.detection.pipeline import DetectionConfig
 from marmotte.detection.pipeline import DetectionPipeline
+from marmotte.detection.pipeline import PipelineStats
 from marmotte.detection.queue_sink import QueueSink
 from marmotte.detection.service import run
 from marmotte.detection.sinks import JsonLinesSink
@@ -33,6 +36,7 @@ from marmotte.detection.tests.fakes import FakeClassifier
 from marmotte.detection.tests.fakes import loud_is_cry
 from marmotte.detection.tests.fakes import silent
 from marmotte.detection.tests.test_pipeline import noise
+from marmotte.detection.types import HOP
 from marmotte.detection.types import AlertEvent
 from marmotte.detection.types import Audio
 from marmotte.notifications.utils.vapid import VAPID_KEY_FILE
@@ -129,6 +133,25 @@ class TestRun:
         assert len(lines) == 1
         assert json.loads(lines[0])["kind"] == "cry"
 
+    def test_calls_before_chunk_and_on_hop_for_each_chunk(self) -> None:
+        """before_chunk runs before each read (the last one, which finds the end, included), on_hop after each feed."""
+        # GIVEN
+        p = DetectionPipeline(silent(), DetectionConfig(), lambda: Mode.SIESTE, lambda: START)
+        before_chunk_calls: list[None] = []
+        hops: list[PipelineStats] = []
+        # WHEN
+        run(
+            ArraySource(np.zeros(3 * HOP, dtype=np.float32)),
+            p,
+            JsonLinesSink(io.StringIO()),
+            before_chunk=lambda: before_chunk_calls.append(None),
+            on_hop=hops.append,
+        )
+        # THEN
+        assert len(before_chunk_calls) == 3 + 1
+        assert len(hops) == 3
+        assert hops[-1] == p.stats
+
 
 class TestCommandLine:
     def test_needs_a_source(self) -> None:
@@ -138,6 +161,14 @@ class TestCommandLine:
         # THEN
         assert result.returncode == 2
         assert "--wav" in result.stderr
+
+    def test_realtime_needs_a_sound_file(self) -> None:
+        """--realtime paces a sound file: with a micro, which already goes at its own pace, it is a usage error."""
+        # WHEN
+        result = _cli("--alsa", "micro", "--realtime")
+        # THEN
+        assert result.returncode == 2
+        assert "--realtime needs --wav" in result.stderr
 
     @pytest.mark.parametrize(
         ("sink_args", "queued"),
@@ -247,6 +278,33 @@ class TestMain:
         # THEN
         assert code == 0
         assert events == ["model", "open micro", "close"]
+
+    @pytest.mark.parametrize(("flags", "paced"), [(["--realtime"], True), ([], False)])
+    def test_realtime_paces_the_sound_file(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, flags: list[str], paced: bool
+    ) -> None:
+        """With --realtime the sound file goes through PacedSource; without it, it is read as fast as possible."""
+        # GIVEN
+        sf.write(tmp_path / "nap.wav", noise(1, -50), 16_000)
+        wrapped: list[AudioSource] = []
+
+        class SpyPacedSource:
+            def __init__(self, source: AudioSource) -> None:
+                wrapped.append(source)
+                self._source = source
+
+            def read(self, n: int) -> Audio | None:
+                return self._source.read(n)
+
+            def close(self) -> None:
+                self._source.close()
+
+        monkeypatch.setattr(detection_main, "PacedSource", SpyPacedSource)
+        # WHEN
+        code = detection_main.main(["--wav", str(tmp_path / "nap.wav"), "--print", *flags])
+        # THEN
+        assert code == 0
+        assert [type(source) for source in wrapped] == ([WavFileSource] if paced else [])
 
     def test_sigterm_stops_the_listening_and_the_handler_is_restored(
         self, events: list[str], monkeypatch: pytest.MonkeyPatch
