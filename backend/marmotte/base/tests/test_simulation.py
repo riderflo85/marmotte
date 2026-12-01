@@ -1,0 +1,71 @@
+from dataclasses import replace
+from pathlib import Path
+
+from marmotte.common.enums import ComponentStatus
+from marmotte.common.simulation import SIMULATION_FILE_NAME
+from marmotte.common.simulation import SimulationState
+from marmotte.common.simulation import new_boot
+from marmotte.common.simulation import read_simulation
+from marmotte.common.simulation import write_simulation
+
+
+class TestSimulation:
+    def test_creates_a_default_state(self, tmp_path: Path) -> None:
+        """Without a file, a state is created and kept: new boot now, camera and network ok."""
+        # WHEN
+        state = read_simulation(tmp_path)
+        # THEN
+        assert state.camera is ComponentStatus.OK
+        assert state.network is ComponentStatus.OK
+        assert len(state.boot_id) == 32
+        assert (tmp_path / SIMULATION_FILE_NAME).is_file()
+        assert read_simulation(tmp_path) == state
+
+    def test_round_trip(self, tmp_path: Path) -> None:
+        """A written state is read back as it was."""
+        # GIVEN
+        state = SimulationState(
+            boot_id="a" * 32, boot_monotonic_s=12.5, camera=ComponentStatus.FAILED, network=ComponentStatus.UNKNOWN
+        )
+        # WHEN
+        write_simulation(tmp_path, state)
+        # THEN
+        assert read_simulation(tmp_path) == state
+
+    def test_new_boot_changes_id_and_instant(self) -> None:
+        """A new boot has another identifier and a later instant, and keeps the camera and the network."""
+        # GIVEN
+        state = SimulationState(
+            boot_id="a" * 32, boot_monotonic_s=0.0, camera=ComponentStatus.FAILED, network=ComponentStatus.OK
+        )
+        # WHEN
+        rebooted = new_boot(state)
+        # THEN
+        assert rebooted.boot_id != state.boot_id
+        assert len(rebooted.boot_id) == 32
+        assert rebooted.boot_monotonic_s > state.boot_monotonic_s
+        assert replace(rebooted, boot_id=state.boot_id, boot_monotonic_s=0.0) == state
+
+    def test_unreadable_file_is_replaced(self, tmp_path: Path) -> None:
+        """A file that is not valid JSON is replaced by a default state."""
+        # GIVEN
+        (tmp_path / SIMULATION_FILE_NAME).write_text("{not json", encoding="utf-8")
+        # WHEN
+        state = read_simulation(tmp_path)
+        # THEN
+        assert state.camera is ComponentStatus.OK
+        assert read_simulation(tmp_path) == state
+
+    def test_file_with_a_wrong_content_is_replaced(self, tmp_path: Path) -> None:
+        """A file with a missing key or an unknown status is replaced by a default state."""
+        # GIVEN
+        path = tmp_path / SIMULATION_FILE_NAME
+        path.write_text('{"boot_id": "x", "boot_monotonic_s": 1.0, "camera": "broken", "network": "ok"}', "utf-8")
+        # WHEN
+        first = read_simulation(tmp_path)
+        path.write_text('{"boot_id": "x"}', encoding="utf-8")
+        second = read_simulation(tmp_path)
+        # THEN
+        assert first.camera is ComponentStatus.OK
+        assert second.camera is ComponentStatus.OK
+        assert len(second.boot_id) == 32

@@ -44,3 +44,11 @@ class NotificationKind(StrEnum):
     RECIPIENT_REMOVED = "recipient_removed"
     SUBSCRIPTION_INVALID = "subscription_invalid"
     TEST = "test"
+
+
+class ComponentStatus(StrEnum):
+    """State of a part of the babyphone that the web service cannot see for itself (camera, network)."""
+
+    OK = "ok"
+    FAILED = "failed"
+    UNKNOWN = "unknown"

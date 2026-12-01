@@ -63,6 +63,8 @@ env = [
     "MARMOTTE_APP_URL=https://marmotte.example",
     "MARMOTTE_PUSH_TEST_PAGE=false",
     "MARMOTTE_VAPID_SUBJECT=",
+    "MARMOTTE_RUN_DIR=",
+    "MARMOTTE_SIMULATION=false",
 ]
 markers = [
     "hardware: needs the real hardware (Raspberry Pi only)",
