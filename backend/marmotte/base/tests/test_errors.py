@@ -1,6 +1,7 @@
 import pytest
 
 from marmotte.base.utils.errors import ActionRefused
+from marmotte.base.utils.errors import refusal_status
 from marmotte.common.enums import RefusalCode
 
 
@@ -18,3 +19,16 @@ class TestActionRefused:
         # WHEN / THEN
         with pytest.raises(ActionRefused, match=r"^test_running: a test is already running$"):
             raise ActionRefused(RefusalCode.TEST_RUNNING, "a test is already running")
+
+
+class TestRefusalStatus:
+    def test_missing_detection_is_503(self) -> None:
+        """A detection that is not running is a service that does not answer: 503."""
+        # WHEN / THEN
+        assert refusal_status(ActionRefused(RefusalCode.DETECTION_UNAVAILABLE, "the detection is not running")) == 503
+
+    @pytest.mark.parametrize("code", [code for code in RefusalCode if code is not RefusalCode.DETECTION_UNAVAILABLE])
+    def test_other_refusals_are_409(self, code: RefusalCode) -> None:
+        """Every other refusal is an action that cannot be done in the state of the babyphone: 409."""
+        # WHEN / THEN
+        assert refusal_status(ActionRefused(code, "refused")) == 409
