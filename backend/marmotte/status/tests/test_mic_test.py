@@ -25,13 +25,14 @@ def _live(
     level_db: float = -60.0,
     floor_db: float = FLOOR_DB,
     pid: int = PID,
+    listening_s: float = 600.0,
 ) -> LiveStatus:
-    """A live status written at ``uptime_s``, with the given hops."""
+    """A live status written at ``uptime_s`` by a detection that has been listening for ``listening_s``."""
     return LiveStatus(
         pid=pid,
         boot_id=BOOT_ID,
         uptime_s=uptime_s,
-        listening_s=600.0,
+        listening_s=listening_s,
         level_db=level_db,
         floor_db=floor_db,
         mic_silent=False,
@@ -237,6 +238,49 @@ class TestMicTester:
             tester.start(None, _boot(100.0))
         assert refused.value.code is RefusalCode.DETECTION_UNAVAILABLE
         assert tester.state is MicTestState.IDLE
+
+    def test_start_while_the_detection_is_starting_is_refused(self) -> None:
+        """A detection that listens for less than 30 s has a noise floor that follows the room: the test waits."""
+        # GIVEN
+        tester = MicTester()
+        # WHEN / THEN
+        with pytest.raises(ActionRefused) as refused:
+            tester.start(_live(100.0, listening_s=29.9), _boot(100.0))
+        assert refused.value.code is RefusalCode.DETECTION_STARTING
+        assert tester.state is MicTestState.IDLE
+        assert tester.remaining_s(_boot(100.0)) is None
+        # WHEN
+        tester.start(_live(100.1, listening_s=30.0), _boot(100.1))
+        # THEN
+        assert tester.state is MicTestState.RUNNING
+
+    def test_refused_start_keeps_the_last_result(self) -> None:
+        """A start refused because the detection is starting does not erase the result of the last test."""
+        # GIVEN
+        tester = _started()
+        tester.tick(_live(105.0, recent=((101.0, -55.0),)), _boot(105.0))
+        assert tester.state is MicTestState.FAILED
+        # WHEN
+        with pytest.raises(ActionRefused):
+            tester.start(_live(200.0, listening_s=5.0), _boot(200.0))
+        # THEN
+        assert tester.state is MicTestState.FAILED
+
+    def test_refusals_come_in_order(self) -> None:
+        """A running test is refused first, then a missing detection, then a detection that is starting."""
+        # GIVEN
+        running = _started()
+        idle = MicTester()
+        # WHEN / THEN
+        with pytest.raises(ActionRefused) as while_running:
+            running.start(_live(102.0, listening_s=5.0), _boot(102.0))
+        assert while_running.value.code is RefusalCode.TEST_RUNNING
+        with pytest.raises(ActionRefused) as without_detection:
+            idle.start(None, _boot(102.0))
+        assert without_detection.value.code is RefusalCode.DETECTION_UNAVAILABLE
+        with pytest.raises(ActionRefused) as while_starting:
+            idle.start(_live(102.0, listening_s=5.0), _boot(102.0))
+        assert while_starting.value.code is RefusalCode.DETECTION_STARTING
 
     def test_start_after_a_result_begins_a_new_test(self) -> None:
         """Once a result is out, a new test can start; the old result gives way to the running state."""

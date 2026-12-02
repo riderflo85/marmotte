@@ -12,6 +12,11 @@ MIC_TEST_DURATION_S = 5.0
 """Length of the test, in seconds of the boot clock."""
 MIC_TEST_MARGIN_DB = 12.0
 """How far above the noise floor of the start a hop must rise for the test to pass, in dB (to tune on the Pi)."""
+MIC_TEST_MIN_LISTENING_S = 30.0
+"""Seconds the detection must have listened before a test can start. During its first 10 s its noise floor takes the
+level of the room, then comes down to a quieter one with a time constant of 2 s: a test started sooner would compare
+the hops with the floor of a loud room and fail wrongly. 30 s leaves it time to come back down (in simulation, a test
+failed at 10 s of listening and passed at 26 s)."""
 
 
 class MicTester:
@@ -39,14 +44,18 @@ class MicTester:
     def start(self, live: LiveStatus | None, boot: BootReading) -> None:
         """Start the test: remember the boot, the detection process, the instant and the noise floor of the start.
 
-        Raise ``ActionRefused`` with ``TEST_RUNNING`` if a test is running, or with ``DETECTION_UNAVAILABLE`` if
-        ``live`` (the fresh live status) is ``None``: without the detection there is no floor to compare with.
+        Raise ``ActionRefused``, in this order, with ``TEST_RUNNING`` if a test is running, with
+        ``DETECTION_UNAVAILABLE`` if ``live`` (the fresh live status) is ``None`` (without the detection there is no
+        floor to compare with), or with ``DETECTION_STARTING`` if the detection has listened for less than
+        ``MIC_TEST_MIN_LISTENING_S``. A refusal changes nothing.
         """
         with self._lock:
             if self._state is MicTestState.RUNNING:
                 raise ActionRefused(RefusalCode.TEST_RUNNING, "a noise test is already running")
             if live is None:
                 raise ActionRefused(RefusalCode.DETECTION_UNAVAILABLE, "the detection is not running")
+            if live.listening_s < MIC_TEST_MIN_LISTENING_S:
+                raise ActionRefused(RefusalCode.DETECTION_STARTING, "the detection has just started listening")
             self._boot_id = boot.boot_id
             self._pid = live.pid
             self._started_s = boot.uptime_s

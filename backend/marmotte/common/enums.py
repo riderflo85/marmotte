@@ -105,4 +105,5 @@ class RefusalCode(StrEnum):
     LAST_RECIPIENT = "last_recipient"
     TEST_RUNNING = "test_running"
     DETECTION_UNAVAILABLE = "detection_unavailable"
+    DETECTION_STARTING = "detection_starting"
     CAMERA_NOT_FAILED = "camera_not_failed"

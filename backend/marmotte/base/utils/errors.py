@@ -19,9 +19,9 @@ class ActionRefused(Exception):  # noqa: N818
 
 
 def refusal_status(refusal: ActionRefused) -> int:
-    """Return the HTTP status that answers ``refusal``: 503 when the detection is not running, 409 otherwise.
+    """Return the HTTP status that answers ``refusal``: 503 when the detection is not running or not ready, else 409.
 
-    A refused action is a conflict with the state of the babyphone (409). Only the lack of the detection is a service
-    that does not answer, which the app tells apart to try again.
+    A refused action is a conflict with the state of the babyphone (409). Only the lack of the detection, or a
+    detection that has just started, is a service that does not answer (yet), which the app tells apart to try again.
     """
-    return 503 if refusal.code is RefusalCode.DETECTION_UNAVAILABLE else 409
+    return 503 if refusal.code in (RefusalCode.DETECTION_UNAVAILABLE, RefusalCode.DETECTION_STARTING) else 409
