@@ -4,6 +4,7 @@ fichiers de travail/
 # Journal des décisions et backlog : privés, gardés en local
 docs/brainstorming/
 docs/backlog.md
+docs/prive/
 
 # Données locales et secrets (tout fichier .env, sauf les modèles .env.example)
 .data/

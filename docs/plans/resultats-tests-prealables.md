@@ -348,3 +348,23 @@ Fait le 30 novembre 2026, d'après la tâche 12 du plan `docs/plans/2026-11-26-l
 - **F-24 vérifié** : toutes les alertes partent en `Urgency: high`, les tests en `normal`.
 - **F-37 n'est pas garanti avec Apple** (scénario 5) : pour une app retirée de l'écran d'accueil, Apple continue de répondre 201 et ne donne jamais le 410 qui marque l'abonnement invalide. C'est un comportement connu de WebKit (bug 249766). Le remède est prévu au lot 8 (P45) : prévenir quand un téléphone destinataire ne s'est pas manifesté depuis longtemps ; l'app renvoie son abonnement à chaque ouverture, ce qui donne la date de la dernière manifestation. Avec Google (Chrome), le 410 reste attendu : non essayé ici.
 - **Non vérifié** : le chemin de Google sur un vrai Android (Chrome sur le PC à la place), la reprise à 10 s d'un envoi figé en cours (tests automatiques seulement), le chemin non déclaratif d'iOS 16.4 à 18.3 (l'iPhone de l'essai est en iOS 27).
+
+## Lot 4 : service web socle (parcours du livrable en simulation)
+
+Fait le 2 décembre 2026 par l'auteur, sur le PC, d'après la tâche 14 du plan `docs/plans/2026-11-30-lot-4-web-socle.md` et le « Parcours du livrable » de `docs/features/modes-et-etat.md`. Mise en place : `MARMOTTE_SIMULATION=true` dans `backend/.env`, `migrate`, trois sons d'essai, deux téléphones factices (leurs envois sont refusés avant toute requête, clés fausses : une ligne ERROR par envoi dans le service des notifications, ce qui suffit à vérifier ce qui part, à qui et quand). Quatre terminaux : `just web`, le service des notifications, la détection (`--wav … --loop --realtime`) et `curl -N` sur `/api/state/events`.
+
+| Pas | Résultat |
+|---|---|
+| 1. Démarrage et caméra en panne | `simulate reboot` : `starting` (micro `unknown` environ 2,5 s, Sieste grisée `mic_not_ok` pendant ce temps), un état toutes les 15 s avec `startup_remaining_s` qui descend, `setup` à la limite des 2 min, caméra toujours `failed` ; panne acceptée (`failure_accepted` vrai), puis remise à faux quand la caméra revient |
+| 2. Test du micro | Réussi sur `bruit.wav` ; juste après le redémarrage de la détection, **503 `detection_starting`** ; 30 s plus tard sur `calme.wav` : `failed`, micro `test_failed`, Sieste refusée (409 `mic_not_ok`) ; de nouveau réussi sur `bruit.wav` |
+| 3. Sieste | Compte à rebours de 10 s : « Sieste lancée » à 15:23:48,2, première alerte de pleur à 15:23:58,4 (0,25 s après la fin), aucune avant ; la suivante 71 s plus tard (pause anti-rafale de 60 s) |
+| 4. Surveillance et « Terminer » | « Surveillance silencieuse », plus aucune alerte malgré le pleur, « Surveillance terminée », second « Terminer » : 409 `not_in_service` |
+| 5. Redémarrage simulé | En Sieste : `starting`, puis `countdown` de 30 s (le réglage, la Sieste avait été lancée avec 10 s) et **un seul** « Babyphone redémarré » ; en Surveillance : `silent` tout de suite et **un seul** « Babyphone démarré en Surveillance », parti dès le micro `ok`, aucune alerte |
+| 6. Panne du micro | Silence parfait : « Micro en panne » en `urgency=high`, une seule fois ; retour du son : « Micro rétabli » 5 s après le micro `ok` |
+| 7. Web arrêté en Sieste | Arrêt du web en quelques secondes avec le flux ouvert ; **une alerte de pleur est partie pendant l'arrêt** (la détection calcule le mode seule) ; au retour du web, `sieste` sans nouveau compte à rebours ni notification |
+| 8. Destinataires | Retrait du téléphone 2 : « Alertes coupées » à lui seul, le second retrait n'envoie rien (entrée 14 du backlog) ; retrait du dernier destinataire : 409 `last_recipient` ; « Je prends les alertes » : « Alertes activées » au téléphone 2, « Alertes coupées » au téléphone 1 |
+
+- **Une panne du web ne coupe pas les alertes** (pas 7), et son retour ne rejoue ni compte à rebours ni notification : les deux anti-objectifs principaux du lot sont vérifiés en vrai, au-delà des tests automatiques.
+- **Aucun doublon** dans tout le parcours : une notification par événement et par téléphone.
+- **Piège rencontré** : au premier lancement, `camera.status` valait `unknown` (sonde hors simulation) : la ligne `MARMOTTE_SIMULATION=true` n'était pas lue par les services lancés avant de la mettre. Ils lisent `.env` à leur démarrage seulement (`--reload` surveille le code, pas `.env`).
+- **Non vérifié** : la réception sur un vrai téléphone (téléphones factices ici ; chemin d'envoi vérifié au lot 3), l'essai sur le Pi avec le vrai micro (débrancher et rebrancher le micro en Sieste, test avec un bruit et seuil de 12 dB), reporté.

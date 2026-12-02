@@ -4,8 +4,13 @@ By default the alerts go to the send queue of the notifications (`QueueSink`, wh
 does not, P73, and from memory if the database refuses them, D99); the command then needs the Django settings, the
 database and the VAPID key. With `--print`, they are printed as JSON lines instead, with no database and no Django.
 The stats are logged on the error output every 10 seconds. Ctrl+C or SIGTERM (systemd stop) stops the listening; the
-alerts still in the queue are then waited for, 15 seconds at most. The mode is fixed to `sieste` (lot 4 plugs in the
-real mode).
+alerts still in the queue are then waited for, 15 seconds at most.
+
+With the database, the detection follows the real mode and the settings of the app (`mode_reader`: a thread reads
+them every second, the micro loop only reads what is in memory), and writes its live status to the run folder at every
+hop. `--sensitivity` then only serves until the first read of the database works. With `--print`, the mode is fixed to
+`sieste`, the sensitivity is the one of `--sensitivity` and no file is written. With `--wav`, `--realtime` reads the
+file at the pace of real time, as a micro does (otherwise it goes as fast as the processor allows).
 """
 
 import argparse
@@ -14,18 +19,28 @@ import logging
 import signal
 import sys
 from collections.abc import Generator
+from dataclasses import dataclass
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
 from types import FrameType
 from typing import TYPE_CHECKING
 
+from marmotte.common.boot import BootClock
+from marmotte.common.boot import make_boot_clock
 from marmotte.common.enums import Mode
 from marmotte.common.enums import Sensitivity
+from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.detection.audio import AlsaSource
 from marmotte.detection.audio import AudioSource
+from marmotte.detection.audio import PacedSource
 from marmotte.detection.audio import WavFileSource
 from marmotte.detection.classifier import YamnetClassifier
+from marmotte.detection.live_writer import LiveStatusWriter
+from marmotte.detection.mode_reader import ModeReader
+from marmotte.detection.mode_reader import current_mode
+from marmotte.detection.mode_reader import follow_preferences
+from marmotte.detection.mode_reader import load_inputs_from_db
 from marmotte.detection.model_files import DEFAULT_MODELS_DIR
 from marmotte.detection.model_files import ensure_yamnet
 from marmotte.detection.pipeline import DetectionConfig
@@ -52,11 +67,22 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     source.add_argument("--alsa", metavar="DEVICE", help="ALSA device to listen to (e.g. micro)")
     parser.add_argument("--loop", action="store_true", help="read the sound file again and again")
     parser.add_argument(
+        "--realtime", action="store_true", help="read the sound file at the pace of real time, as a micro does"
+    )
+    parser.add_argument(
         "--print", action="store_true", help="print the alerts as JSON lines instead of queuing them (no database)"
     )
-    parser.add_argument("--sensitivity", choices=[s.value for s in Sensitivity], default=Sensitivity.MEDIUM.value)
+    parser.add_argument(
+        "--sensitivity",
+        choices=[s.value for s in Sensitivity],
+        default=Sensitivity.MEDIUM.value,
+        help="used only with --print, or when the settings of the app cannot be read",
+    )
     parser.add_argument("--models-dir", type=Path, default=DEFAULT_MODELS_DIR, metavar="PATH")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.realtime and not args.wav:
+        parser.error("--realtime needs --wav")
+    return args
 
 
 def _queue_sink() -> QueueSink:
@@ -108,19 +134,67 @@ def _sigterm_as_ctrl_c() -> Generator[None]:
         signal.signal(signal.SIGTERM, previous_handler)
 
 
+@dataclass(frozen=True)
+class _DatabaseLink:
+    """What the detection plugs in when it runs with the database (without `--print`)."""
+
+    reader: ModeReader
+    """Keeps the mode state and the settings of the app in memory (read once, not started yet)."""
+    boot_clock: BootClock
+    """Clock of the boot: the mode is computed with it, and the live status is dated with it."""
+    live_status: LiveStatusWriter
+    """Writes the live status of the micro to the run folder, at every hop."""
+
+    def mode(self) -> Mode:
+        """The mode now, from what the reader holds in memory and from the boot clock."""
+        return current_mode(self.reader, self.boot_clock)
+
+
+def _link_to_database() -> _DatabaseLink:
+    """Make what follows the database: the boot clock, the reader (with its first read) and the live status writer.
+
+    Django must be ready: `_queue_sink` sets it up, and runs first. The reader is not started here: the first read lets
+    the pipeline start with the settings of the app, and the thread begins when the loop of the micro does.
+    """
+    from django.conf import settings
+
+    boot_clock = make_boot_clock(settings.SIMULATION, settings.RUN_DIR)
+    reader = ModeReader(load_inputs_from_db)
+    reader.refresh()
+    live_status = LiveStatusWriter(settings.RUN_DIR / LIVE_STATUS_FILE_NAME, boot_clock)
+    return _DatabaseLink(reader, boot_clock, live_status)
+
+
+def _starting_config(sensitivity: Sensitivity, link: _DatabaseLink | None) -> DetectionConfig:
+    """The settings the pipeline starts with: the app's if read, else `--sensitivity` and the default pause."""
+    inputs = None if link is None else link.reader.inputs
+    if inputs is None:
+        return DetectionConfig(sensitivity=sensitivity)
+    return DetectionConfig(sensitivity=inputs.sensitivity, pause_s=inputs.pause_s)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(message)s")
     # Built before the model loads: a wrong configuration stops the start-up at once, with its error in view.
     queue_sink = None if args.print else _queue_sink()
+    # Django is set up by now (the sink did it): the database can be read, and only the first read waits for it.
+    link = None if args.print else _link_to_database()
+    config = _starting_config(Sensitivity(args.sensitivity), link)
     pipeline = DetectionPipeline(
         YamnetClassifier(ensure_yamnet(args.models_dir)),
-        DetectionConfig(sensitivity=Sensitivity(args.sensitivity)),
-        lambda: Mode.SIESTE,
+        config,
+        (lambda: Mode.SIESTE) if link is None else link.mode,
         lambda: datetime.now(UTC),
     )
     # The micro opens once the model is ready: no sound piles up while it loads.
-    source: AudioSource = WavFileSource(args.wav, loop=args.loop) if args.wav else AlsaSource(args.alsa)
+    source: AudioSource
+    if args.wav:
+        source = WavFileSource(args.wav, loop=args.loop)
+        if args.realtime:
+            source = PacedSource(source)
+    else:
+        source = AlsaSource(args.alsa)
     sink: AlertSink = JsonLinesSink(sys.stdout) if queue_sink is None else queue_sink
     with _sigterm_as_ctrl_c():
         try:
@@ -128,7 +202,21 @@ def main(argv: list[str] | None = None) -> int:
             with contextlib.suppress(KeyboardInterrupt):
                 if queue_sink is not None:
                     queue_sink.start()
-                run(source, pipeline, sink, stats_every_s=STATS_EVERY_S)
+                try:
+                    if link is not None:
+                        link.reader.start()
+                    run(
+                        source,
+                        pipeline,
+                        sink,
+                        stats_every_s=STATS_EVERY_S,
+                        # New settings are applied between two hops, by the loop of the micro itself.
+                        before_chunk=None if link is None else follow_preferences(pipeline, link.reader, config),
+                        on_hop=None if link is None else link.live_status.on_hop,
+                    )
+                finally:
+                    if link is not None:
+                        link.reader.stop()
         finally:
             try:
                 source.close()

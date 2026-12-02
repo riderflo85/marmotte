@@ -1,6 +1,6 @@
 # Marmotte : le back
 
-Les services Python de Marmotte, qui tournent sur le Raspberry Pi : le **service web** (Django et django-ninja, servis par Uvicorn : `GET /api/health`, l'API des abonnements aux notifications et leur page de test), le service de **détection des pleurs** et le service des **notifications** Web Push. Ils partagent une base SQLite. Le reste de l'API arrive avec les lots suivants (`docs/plans/`).
+Les services Python de Marmotte, qui tournent sur le Raspberry Pi : le **service web** (Django et django-ninja, servis par Uvicorn : `GET /api/health`, le mode du babyphone et son état complet par SSE, les réglages, les destinataires des alertes, l'API des abonnements aux notifications et leur page de test), le service de **détection des pleurs** et le service des **notifications** Web Push. Ils partagent une base SQLite. Le reste de l'API arrive avec les lots suivants (`docs/plans/`).
 
 ## Prérequis
 
@@ -38,6 +38,8 @@ uv run python -c "from django.core.management.utils import get_random_secret_key
 | `MARMOTTE_APP_URL` | Adresse de l'app, sans « / » final, port compris (obligatoire) : base des liens ouverts par les notifications | `https://marmotte.example` (`.env.example`), ou `http://localhost:8000` pour essayer la page de test |
 | `MARMOTTE_VAPID_SUBJECT` | Contact des jetons VAPID (facultatif) ; py_vapid refuse une adresse en `http` : sur le PC avec `http://localhost:8000`, y mettre une adresse https | `MARMOTTE_APP_URL` par défaut |
 | `MARMOTTE_PUSH_TEST_PAGE` | Sert la page de test des notifications sous `/push-test/` (facultatif) | `false` par défaut |
+| `MARMOTTE_RUN_DIR` | Dossier d'exécution, en mémoire vive : état en direct de la détection, verrou du web, fichier de simulation (facultatif) | `$XDG_RUNTIME_DIR/marmotte`, sinon `.data/run` |
+| `MARMOTTE_SIMULATION` | Simule l'horloge du démarrage, la caméra et le réseau (facultatif ; PC seulement) | `false` par défaut ; `true` pour essayer les modes |
 
 Une variable déjà définie dans le terminal l'emporte sur le `.env`. `MARMOTTE_ENV_FILE` permet de lire un autre fichier que `backend/.env` ; vide, aucun fichier n'est lu. Sans `.env` ni variables, le back démarre en mode production et s'arrête aussitôt, faute de clé secrète. Sur le Pi, c'est systemd qui fournit les variables.
 
@@ -45,13 +47,16 @@ Une variable déjà définie dans le terminal l'emporte sur le `.env`. `MARMOTTE
 
 ```bash
 uv run python manage.py migrate                      # crée la base (une fois, et après chaque mise à jour)
-uv run uvicorn marmotte.asgi:application --reload
+just web                                             # à la racine du dépôt
 ```
 
-- <http://127.0.0.1:8000/api/health> : répond `{"status": "ok", "version": "0.1.0"}` ;
-- <http://127.0.0.1:8000/api/docs> : documentation interactive de l'API.
+`just web` lance `uv run uvicorn marmotte.asgi:application --reload --timeout-graceful-shutdown 3` (dans `backend/`) : l'API, le flux SSE et la boucle du web, rechargés à chaque changement du code.
 
-Si le port 8000 est déjà pris par un autre programme, ajouter `--port 8001` (et changer l'adresse en conséquence).
+- <http://127.0.0.1:8000/api/health> : répond `{"status": "ok", "version": "0.1.0"}` ;
+- <http://127.0.0.1:8000/api/docs> : documentation interactive de l'API ;
+- <http://127.0.0.1:8000/api/state> : l'état complet du babyphone ; `/api/state/events` le pousse en SSE (`curl -N --max-time 30 http://127.0.0.1:8000/api/state/events`).
+
+Si le port 8000 est déjà pris par un autre programme, lancer Uvicorn à la main avec `--port 8001` (et changer l'adresse en conséquence). Un seul processus Uvicorn (`--workers 1`) : la boucle du web et l'état du flux vivent dans le processus. L'option `--timeout-graceful-shutdown 3` est nécessaire parce qu'une connexion SSE ne se termine jamais seule : sans elle, l'arrêt attend le téléphone.
 
 Les commandes de Django passent par `manage.py`, par exemple `uv run python manage.py check`.
 
@@ -68,12 +73,13 @@ Les tests ne lisent jamais votre `.env` : pytest-env vide `MARMOTTE_ENV_FILE`, c
 
 ## Détection des pleurs
 
-Le service de détection lit un fichier son ou le micro, et met chaque alerte dans la file d'envoi des notifications (le mode est fixé à Sieste jusqu'au lot 4). Il lui faut le `.env` et la base (`manage.py migrate`) ; avec `--print`, il écrit les alertes sur une ligne JSON chacune, sans base :
+Le service de détection lit un fichier son ou le micro, et met chaque alerte dans la file d'envoi des notifications. Il suit le mode du babyphone et les réglages de l'app (relus dans la base chaque seconde ; sans lecture possible, il écoute en Sieste) et écrit son état dans `RUN_DIR`. Il lui faut le `.env` et la base (`manage.py migrate`) ; avec `--print`, il écrit les alertes sur une ligne JSON chacune, sans base, le mode fixé à Sieste :
 
 ```bash
 uv run python -m marmotte.detection --wav sieste.flac            # un fichier WAV ou FLAC
 uv run python -m marmotte.detection --alsa micro                 # le micro partagé du Pi
 uv run python -m marmotte.detection --wav sieste.flac --print    # alertes en JSON, sans base
+uv run python -m marmotte.detection --wav sieste.flac --loop --realtime   # au rythme réel, comme un micro (simulation)
 ```
 
 Au premier lancement, le modèle YAMNet (environ 4 Mo) est téléchargé dans `models/`, d'après `models/models.toml`, et vérifié par son empreinte SHA-256 ; il est ignoré par Git et `just deploy` ne l'écrase pas sur le Pi. Sur le Pi, la lecture du micro demande PortAudio : `sudo apt install libportaudio2`.
@@ -87,6 +93,19 @@ uv run pytest -m "model or bench"                   # tests avec le vrai modèle
 ```
 
 Fonctionnement, réglages et limites : `docs/features/detection-des-pleurs.md`.
+
+## Modes, état et simulation
+
+Le web garde le mode du babyphone (démarrage, mise en place, compte à rebours, Sieste, Surveillance silencieuse, Maintenance), teste le micro, signale les pannes du micro et de la caméra, et pousse l'état complet à l'app par SSE. Sur le PC, `MARMOTTE_SIMULATION=true` simule l'horloge du démarrage, la caméra et le réseau ; la détection lancée avec `--loop --realtime` sur un fichier donne un micro `ok`.
+
+```bash
+uv run python manage.py simulate show            # le démarrage simulé, la caméra et le réseau
+uv run python manage.py simulate reboot          # simule un redémarrage (la détection n'est pas à relancer)
+uv run python manage.py simulate camera failed   # ou ok ; de même pour network
+curl --max-time 5 -X POST -H 'Content-Type: application/json' -d '{"countdown_s": 10}' http://localhost:8000/api/modes/sieste
+```
+
+L'API n'est pas protégée avant le lot 8. Fonctionnement, routes, réglages, parcours complet en simulation et limites : `docs/features/modes-et-etat.md`.
 
 ## Notifications
 
@@ -111,17 +130,24 @@ backend/
     urls.py           sert l'API sous /api/
     api.py            l'API django-ninja, qui monte le routeur de chaque module
     settings/         réglages : base.py, dev.py, prod.py, thèmes django/ et project/
-    base/             premier module
+    base/             premier module (santé de l'API, cycle de vie ASGI, commande simulate)
       schemas/        schémas des données de l'API (un fichier par objet)
       views/          points d'API (un fichier par objet, chacun avec son routeur)
       api_urls.py     assemble les routeurs du module
       tests/          tests du module (tests_views/, test_<sujet>.py…)
-    common/           types partagés par les services (modes, catégories de sons, types de notifications)
+    common/           types et outils partagés par les services, sans Django (modes, catégories de sons, types de
+                      notifications ; horloge du démarrage, simulation, fichier en direct)
     detection/        détection des pleurs : un fichier par sujet (audio, niveau, modèle, décision…) ; sans Django,
-                      sauf queue_sink.py (file d'envoi et filet) et last_resort.py (dernier recours)
+                      sauf queue_sink.py (file d'envoi et filet), last_resort.py (dernier recours) et
+                      mode_reader.py (mode et réglages lus dans la base, imports faits à la lecture)
       bench/          banc d'essai : manifeste, préparation des sons, rejeu
       data/           noms des catégories de YAMNet
-    phones/           les téléphones des parents (modèle Phone)
+    modes/            le mode du babyphone : ModeState, calcul du mode (utils/machine.py), actions et démarrage,
+                      API /api/modes
+    preferences/      les réglages de l'app (modèle Preferences, API /api/preferences)
+    status/           l'état complet (StateOut), le micro et ses tests, la boucle du web, le flux SSE ;
+                      API /api/state, /api/mic-test, /api/camera
+    phones/           les téléphones des parents (modèle Phone), règles et API des destinataires (/api/phones)
     notifications/    file d'envoi (modèles, migrations), service (python -m marmotte.notifications), API des
                       abonnements, page de test (push_test/) ; utils/ : file, envoi, textes, clé VAPID
   bench/              sons du banc (FLAC), manifest.toml, CREDITS.md

@@ -65,7 +65,6 @@ Consignées dans le journal privé des décisions :
 - **P73 amendé** : reprise par la détection à ~2 s d'une livraison non réservée, à ~10 s d'une livraison réservée par le service et pas terminée.
 - **D99, dernier recours** (réponse à la relecture) : si la base refuse l'écriture d'une alerte, la détection l'envoie depuis une copie en mémoire des abonnements, dans un module à part, documenté (section « Dernier recours »).
 - **D88 complété** : textes du tableau « Textes » ci-dessous.
-- Le lot est codé par Claude (exécution comme les lots 1 et 2).
 
 ## Vue d'ensemble
 

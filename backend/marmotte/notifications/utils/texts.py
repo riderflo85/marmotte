@@ -37,6 +37,7 @@ def notification_content(
     """Return the French texts of a notification and how to send it.
 
     The time of ``event_at`` is written ``HH:MM`` in the time zone of the babyphone (``TIME_ZONE``).
+    For ``SIESTE_STARTED`` and ``SIESTE_RESUMED``, ``event_at`` is the end of the countdown.
     ``phone_name`` names the phone that no longer receives the alerts: required for ``SUBSCRIPTION_INVALID``.
     """
     time = timezone.localtime(event_at).strftime("%H:%M")
@@ -61,6 +62,30 @@ def notification_content(
             )
         case NotificationKind.TEST:
             return _information("Notification de test", f"Envoyée à {time}", "/push-test/")
+        case NotificationKind.SIESTE_STARTED:
+            # event_at is the end of the countdown: the time when the alerts become active.
+            return _information("Sieste lancée", f"Alertes actives à {time}", "/")
+        case NotificationKind.SILENT_STARTED:
+            return _information("Surveillance silencieuse", f"Alertes coupées depuis {time}", "/")
+        case NotificationKind.SIESTE_ENDED:
+            return _information("Sieste terminée", f"Plus d'alertes depuis {time}", "/")
+        case NotificationKind.SILENT_ENDED:
+            return _information("Surveillance terminée", f"Terminée à {time}", "/")
+        case NotificationKind.SIESTE_RESUMED:
+            # event_at is the end of the countdown: the time when the alerts become active.
+            return _information("Babyphone redémarré", f"Sieste reprise, alertes actives à {time}", "/")
+        case NotificationKind.SILENT_RESUMED:
+            return _information("Babyphone démarré en Surveillance", "Les alertes restent coupées", "/")
+        case NotificationKind.MIC_FAILED:
+            return _information(
+                "Micro en panne", f"Les alertes ne fonctionnent plus depuis {time}", "/", urgency=Urgency.HIGH
+            )
+        case NotificationKind.MIC_RESTORED:
+            return _information("Micro rétabli", "Les alertes fonctionnent à nouveau", "/")
+        case NotificationKind.MIC_RESTORED_SILENT:
+            return _information("Micro rétabli", "Tu peux relancer la sieste", "/")
+        case NotificationKind.RECIPIENT_ADDED:
+            return _information("Alertes activées", "Tu reçois les alertes du babyphone", "/")
         case _:
             assert_never(kind)
 
@@ -72,8 +97,6 @@ def _alert(title: str, time: str) -> NotificationContent:
     )
 
 
-def _information(title: str, body: str, navigate_path: str) -> NotificationContent:
-    """Return the content of an information message: normal urgency, kept one day."""
-    return NotificationContent(
-        title=title, body=body, navigate_path=navigate_path, urgency=Urgency.NORMAL, ttl_s=INFO_TTL_S
-    )
+def _information(title: str, body: str, navigate_path: str, urgency: Urgency = Urgency.NORMAL) -> NotificationContent:
+    """Return the content of an information message: normal urgency unless told otherwise, kept one day."""
+    return NotificationContent(title=title, body=body, navigate_path=navigate_path, urgency=urgency, ttl_s=INFO_TTL_S)

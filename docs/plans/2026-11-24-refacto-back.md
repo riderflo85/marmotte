@@ -1,7 +1,5 @@
 # Refonte du back — plan d'exécution
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** passer le back à une disposition à plat, des réglages découpés par thème chargés depuis un `.env`, et un premier module `base` organisé en dossiers ; puis documenter le back et le front.
 
 **Architecture:** paquet `backend/marmotte/` (plus de `src/`), réglages `marmotte/settings/` (`base`, `dev`, `prod`, thèmes `django/` et `project/`), `.env` chargé par python-dotenv sans écraser l'environnement ; module `marmotte/base/` en `schemas/`, `views/`, `api_urls.py`, `tests/`, monté par `marmotte/api.py`.

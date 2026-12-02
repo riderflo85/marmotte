@@ -1,0 +1,281 @@
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from pytest_django import Settings
+
+from marmotte.__version__ import __version__
+from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import MicStatus
+from marmotte.common.enums import MicTestState
+from marmotte.common.enums import Mode
+from marmotte.common.enums import RefusalCode
+from marmotte.common.enums import Service
+from marmotte.modes.models import ModeState
+from marmotte.modes.tests.factories import set_mode_state
+from marmotte.notifications.tests.factories import make_phone
+from marmotte.status.tests.fakes import UPTIME_S
+from marmotte.status.tests.fakes import FakeBootClock
+from marmotte.status.tests.fakes import FakeProbe
+from marmotte.status.tests.fakes import make_live
+from marmotte.status.tests.fakes import make_runtime
+from marmotte.status.tests.fakes import write_live
+from marmotte.status.utils.mic_test import MicTester
+from marmotte.status.utils.state import LATEST_STATE_MAX_AGE_S
+from marmotte.status.utils.state import build_state
+from marmotte.status.utils.state import current_state
+from marmotte.status.utils.state import sieste_blocked_by
+from marmotte.status.utils.state import silent_blocked_by
+
+
+@pytest.fixture
+def clock() -> FakeBootClock:
+    """The boot ``b``, ``UPTIME_S`` seconds after the Pi was switched on."""
+    return FakeBootClock(uptime_s=UPTIME_S)
+
+
+@pytest.mark.django_db
+class TestBuildState:
+    def test_setup_with_healthy_components(self, settings: Settings, clock: FakeBootClock) -> None:
+        """With a micro that works, a recipient and nothing launched, the babyphone is in setup and nothing blocks."""
+        # GIVEN
+        set_mode_state()
+        phone = make_phone("iPhone")
+        write_live(settings.RUN_DIR, make_live(UPTIME_S))
+        # WHEN
+        state = build_state(make_runtime(clock))
+        # THEN
+        assert state.mode == "setup"
+        assert state.service == "none"
+        assert state.countdown_remaining_s is None
+        assert state.startup_remaining_s is None
+        assert state.mic.status == "ok"
+        assert state.mic.level_db is None
+        assert state.mic_test.state == "idle"
+        assert state.mic_test.remaining_s is None
+        assert state.camera.status == "ok"
+        assert state.camera.failure_accepted is False
+        assert state.network.status == "ok"
+        assert [(phone_out.id, phone_out.receives_alerts) for phone_out in state.recipients] == [(phone.pk, True)]
+        assert state.sieste_blocked_by == []
+        assert state.silent_blocked_by == []
+        assert state.version == __version__
+
+    def test_countdown_remaining_is_relative(self, clock: FakeBootClock) -> None:
+        """The countdown is given as the seconds left on the boot clock, and goes down as it moves."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=UPTIME_S + 30.0)
+        runtime = make_runtime(clock)
+        # WHEN
+        before = build_state(runtime)
+        clock.uptime_s = UPTIME_S + 10.0
+        after = build_state(runtime)
+        # THEN
+        assert before.mode == "countdown"
+        assert before.service == "sieste"
+        assert before.countdown_remaining_s == 30.0
+        assert before.startup_remaining_s is None
+        assert after.countdown_remaining_s == 20.0
+
+    def test_countdown_gives_way_to_sieste(self, clock: FakeBootClock) -> None:
+        """Once the countdown is over, the mode is the Sieste and there is no countdown to show."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=UPTIME_S - 1.0)
+        # WHEN
+        state = build_state(make_runtime(clock))
+        # THEN
+        assert state.mode == "sieste"
+        assert state.countdown_remaining_s is None
+
+    def test_starting_gives_the_wait_left(self, clock: FakeBootClock) -> None:
+        """Before the start-up is done, the mode is ``starting`` and the wait left is given, 120 s after the boot."""
+        # GIVEN
+        set_mode_state(boot_id="")
+        # WHEN
+        state = build_state(make_runtime(clock))
+        # THEN
+        assert state.mode == "starting"
+        assert state.startup_remaining_s == 20.0
+
+    def test_sieste_blocked_by_failed_micro_and_no_recipient(self, clock: FakeBootClock) -> None:
+        """A micro that failed its test and nobody to tell block the Sieste, and the lack of recipient the watch too."""
+        # GIVEN
+        set_mode_state()
+        ModeState.objects.update(mic_test_failed=True)
+        # WHEN
+        state = build_state(make_runtime(clock))
+        # THEN
+        assert state.mic.status == "test_failed"
+        assert state.sieste_blocked_by == [RefusalCode.MIC_NOT_OK, RefusalCode.NO_RECIPIENT]
+        assert state.silent_blocked_by == [RefusalCode.NO_RECIPIENT]
+
+    def test_lists_every_phone_in_order(self, clock: FakeBootClock) -> None:
+        """The recipients are all the phones, by identifier, each with whether it receives the alerts."""
+        # GIVEN
+        set_mode_state()
+        first = make_phone("iPhone")
+        second = make_phone("Pixel", receives_alerts=False)
+        # WHEN
+        state = build_state(make_runtime(clock))
+        # THEN
+        assert [(phone.id, phone.name, phone.receives_alerts) for phone in state.recipients] == [
+            (first.pk, "iPhone", True),
+            (second.pk, "Pixel", False),
+        ]
+
+    def test_gives_camera_network_and_accepted_failure(self, clock: FakeBootClock) -> None:
+        """The camera and the network are what the probes say, and the accepted failure comes from the row."""
+        # GIVEN
+        set_mode_state()
+        ModeState.objects.update(camera_failure_accepted=True)
+        camera = FakeProbe(ComponentStatus.FAILED)
+        network = FakeProbe(ComponentStatus.UNKNOWN)
+        # WHEN
+        state = build_state(make_runtime(clock, camera, network))
+        # THEN
+        assert (state.camera.status, state.camera.failure_accepted) == ("failed", True)
+        assert state.network.status == "unknown"
+
+    def test_level_only_during_mic_test(self, settings: Settings, clock: FakeBootClock) -> None:
+        """The level of the micro is given for the gauge during a noise test, and not outside it."""
+        # GIVEN
+        set_mode_state()
+        live = make_live(UPTIME_S, level_db=-33.0)
+        write_live(settings.RUN_DIR, live)
+        tester = MicTester()
+        runtime = make_runtime(clock, tester=tester)
+        # WHEN
+        before = build_state(runtime)
+        tester.start(live, clock.read())
+        during = build_state(runtime)
+        # THEN
+        assert before.mic.level_db is None
+        assert before.mic_test.state == MicTestState.IDLE
+        assert during.mic.level_db == -33.0
+        assert during.mic_test.state == "running"
+        assert during.mic_test.remaining_s == 5.0
+
+    def test_writes_nothing(self, settings: Settings, clock: FakeBootClock) -> None:
+        """Building the state only reads: no write to the database, and nothing new in the run folder."""
+        # GIVEN
+        set_mode_state()
+        make_phone("iPhone")
+        write_live(settings.RUN_DIR, make_live(UPTIME_S))
+        runtime = make_runtime(clock)
+        files_before = sorted(settings.RUN_DIR.iterdir())
+        # WHEN
+        with CaptureQueriesContext(connection) as queries:
+            build_state(runtime)
+        # THEN
+        assert queries.captured_queries
+        assert all(query["sql"].lstrip().upper().startswith("SELECT") for query in queries.captured_queries)
+        assert sorted(settings.RUN_DIR.iterdir()) == files_before
+
+
+@pytest.mark.django_db
+class TestCurrentState:
+    def test_uses_latest_state_when_recent(self, clock: FakeBootClock) -> None:
+        """A state built by the loop less than 2 s ago is given as it is, without reading everything again."""
+        # GIVEN
+        set_mode_state()
+        runtime = make_runtime(clock)
+        latest = build_state(runtime)
+        runtime.latest_state = latest
+        runtime.latest_at_s = 10.0
+        set_mode_state(Service.SILENT)
+        # WHEN
+        state = current_state(runtime, monotonic=lambda: 10.0 + LATEST_STATE_MAX_AGE_S - 0.1)
+        # THEN
+        assert state is latest
+        assert state.mode == "setup"
+
+    @pytest.mark.parametrize("age_s", [LATEST_STATE_MAX_AGE_S, 3.0])
+    def test_rebuilds_when_old(self, clock: FakeBootClock, age_s: float) -> None:
+        """A state kept for 2 s or more (the loop is late or stopped) is not trusted: everything is read again."""
+        # GIVEN
+        set_mode_state()
+        runtime = make_runtime(clock)
+        latest = build_state(runtime)
+        runtime.latest_state = latest
+        runtime.latest_at_s = 10.0
+        set_mode_state(Service.SILENT)
+        # WHEN
+        state = current_state(runtime, monotonic=lambda: 10.0 + age_s)
+        # THEN
+        assert state is not latest
+        assert state.mode == "silent"
+
+    def test_builds_without_latest_state(self, clock: FakeBootClock) -> None:
+        """Before the loop has built a state, the state is read at once."""
+        # GIVEN
+        set_mode_state()
+        runtime = make_runtime(clock)
+        # WHEN
+        state = current_state(runtime)
+        # THEN
+        assert state.mode == "setup"
+
+
+class TestSiesteBlockedBy:
+    @pytest.mark.parametrize(
+        ("mode", "mic", "recipient_refusal", "expected"),
+        [
+            (Mode.SETUP, MicStatus.OK, None, []),
+            (Mode.SILENT, MicStatus.OK, None, []),
+            (Mode.MAINTENANCE, MicStatus.OK, None, [RefusalCode.MAINTENANCE]),
+            (Mode.COUNTDOWN, MicStatus.OK, None, [RefusalCode.ALREADY_RUNNING]),
+            (Mode.SIESTE, MicStatus.OK, None, [RefusalCode.ALREADY_RUNNING]),
+            (Mode.STARTING, MicStatus.UNKNOWN, None, [RefusalCode.MIC_NOT_OK]),
+            (
+                Mode.SETUP,
+                MicStatus.SILENT,
+                RefusalCode.NO_RECIPIENT,
+                [RefusalCode.MIC_NOT_OK, RefusalCode.NO_RECIPIENT],
+            ),
+            (Mode.SETUP, MicStatus.OK, RefusalCode.NO_VALID_RECIPIENT, [RefusalCode.NO_VALID_RECIPIENT]),
+            (
+                Mode.MAINTENANCE,
+                MicStatus.TEST_FAILED,
+                RefusalCode.NO_RECIPIENT,
+                [RefusalCode.MAINTENANCE, RefusalCode.MIC_NOT_OK, RefusalCode.NO_RECIPIENT],
+            ),
+            (
+                Mode.COUNTDOWN,
+                MicStatus.OK,
+                RefusalCode.NO_RECIPIENT,
+                [RefusalCode.ALREADY_RUNNING, RefusalCode.NO_RECIPIENT],
+            ),
+        ],
+    )
+    def test_lists_every_reason_in_the_order_of_the_launch(
+        self, mode: Mode, mic: MicStatus, recipient_refusal: RefusalCode | None, expected: list[RefusalCode]
+    ) -> None:
+        """Every reason the launch of the Sieste would be refused is listed, in the order the launch checks them."""
+        # WHEN / THEN
+        assert sieste_blocked_by(mode, mic, recipient_refusal) == expected
+
+
+class TestSilentBlockedBy:
+    @pytest.mark.parametrize(
+        ("mode", "recipient_refusal", "expected"),
+        [
+            (Mode.SETUP, None, []),
+            (Mode.STARTING, None, []),
+            (Mode.COUNTDOWN, None, []),
+            (Mode.SIESTE, None, []),
+            (Mode.SILENT, None, [RefusalCode.ALREADY_RUNNING]),
+            (Mode.MAINTENANCE, None, [RefusalCode.MAINTENANCE]),
+            (Mode.SETUP, RefusalCode.NO_RECIPIENT, [RefusalCode.NO_RECIPIENT]),
+            (Mode.SETUP, RefusalCode.NO_VALID_RECIPIENT, [RefusalCode.NO_VALID_RECIPIENT]),
+            (Mode.MAINTENANCE, RefusalCode.NO_RECIPIENT, [RefusalCode.MAINTENANCE, RefusalCode.NO_RECIPIENT]),
+            (Mode.SILENT, RefusalCode.NO_RECIPIENT, [RefusalCode.ALREADY_RUNNING, RefusalCode.NO_RECIPIENT]),
+        ],
+    )
+    def test_lists_every_reason_in_the_order_of_the_launch(
+        self, mode: Mode, recipient_refusal: RefusalCode | None, expected: list[RefusalCode]
+    ) -> None:
+        """Every reason the launch of the silent watch would be refused is listed, in the order the launch checks them.
+
+        The micro does not matter: the silent watch does not depend on it.
+        """
+        # WHEN / THEN
+        assert silent_blocked_by(mode, recipient_refusal) == expected

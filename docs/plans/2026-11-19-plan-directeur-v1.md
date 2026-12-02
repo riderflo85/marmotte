@@ -1,6 +1,6 @@
 # Marmotte V1 : plan directeur de construction
 
-> **For agentic workers:** ce document découpe la V1 en lots. Chaque lot a son propre plan détaillé dans `docs/plans/`, à exécuter avec superpowers:subagent-driven-development (recommandé) ou superpowers:executing-plans. Les étapes utilisent des cases à cocher (`- [ ]`).
+> Ce document découpe la V1 en lots. Chaque lot a son propre plan détaillé dans `docs/plans/`. Les étapes utilisent des cases à cocher (`- [ ]`).
 
 **Goal:** livrer la V1 complète de Marmotte, dans un délai court (D80).
 
@@ -45,17 +45,19 @@ Les cinq situations que la spec implique sans qu'aucun lot ne les teste naturell
 | **1. Fondations du dépôt** | Dépôt Git et GitHub ; licences ; `CLAUDE.md` Marmotte ; projet Python (uv, Django, ninja) ; projet front (Vite, React, TS) ; ruff, pyright, pytest, ESLint, Prettier, Vitest ; pre-commit ; GitHub Actions (x86 et ARM) ; commande de déploiement sur le Pi de dev | `GET /api/health` testé ; CI verte | P65, P66, P69 à P72 | — |
 | **2. Détection des pleurs** | Sources audio (fichier, ALSA) ; volume et bruit de fond ; YAMNet ; fenêtre glissante ; filet « hurlement » ; anti-rafale ; sensibilité ; pipeline ; service ; banc d'essai et ses seuils en CI | Le banc tient les objectifs de D81 ; `python -m marmotte.detection` émet des alertes depuis un fichier | F-17 à F-23 ; NF-04 ; D62, D81 | 1 |
 | **3. Notifications** | Bibliothèque d'envoi (pywebpush, VAPID) ; file d'envoi ; service `marmotte-notifications` ; filet de la détection ; abonnements invalides ; destinataires | Une alerte du banc arrive sur un téléphone de test, service coupé compris | F-24, F-26, F-32 à F-37 ; P73 | 1, 2 |
-| **4. Service web socle** | Modèles Django partagés ; API (état, modes, réglages, destinataires) ; SSE ; machine à états des modes ; Uvicorn | Les modes et le compte à rebours fonctionnent en simulation ; SSE testé | F-11 à F-16 ; P36 | 1 |
-| **5. Live** | Configuration go2rtc (`rpicam-vid`, son du micro partagé, `preload`) ; relais de la négociation WebRTC ; caméra simulée sur PC ; caméra à la demande ; début du script de préparation du système | Live < 1 s sur les deux téléphones, depuis le Pi | F-27, F-28, F-31 ; D59 à D61 | 0, 4 |
-| **6. App socle** | PWA (manifeste, service worker) ; client typé OpenAPI ; écrans état, live (zoom), modes, destinataires ; notifications et ouverture du live ; écran hors réseau | L'app installée reçoit une alerte et ouvre le live | F-04, F-07, F-25, F-29, F-30 ; P56, P57 | 3, 4, 5 |
+| **4. Service web socle** | Modèles Django partagés ; API (état, modes, réglages, destinataires) ; SSE ; machine à états des modes : démarrage (attente de 2 min au plus), mise en place, Sieste avec compte à rebours lancé par le parent, Surveillance silencieuse sans durée, reprise du mode en service après un redémarrage, « Terminer » ; tests du micro (automatique et avec un bruit) et micro en panne ; au moins un destinataire en service ; Uvicorn | Les modes, la mise en place, les tests du micro et le compte à rebours fonctionnent en simulation ; SSE testé | F-11 à F-16, F-32 à F-35 (API), F-56 à F-59 ; P36 ; D100 à D108 | 1 |
+| **5. Live** | Configuration go2rtc (`rpicam-vid`, son du micro partagé, `preload`) ; relais de la négociation WebRTC ; caméra simulée sur PC ; caméra à la demande ; caméra prête ou en panne (pour le démarrage et F-60) ; début du script de préparation du système | Live < 1 s sur les deux téléphones, depuis le Pi | F-27, F-28, F-31, F-60 ; D59 à D61 | 0, 4 |
+| **6. App socle** | PWA (manifeste, service worker) ; client typé OpenAPI ; écrans état, live (zoom), modes, destinataires ; mise en place (cadrage, test du micro avec un bruit sur 5 s, choix du mode, durée du compte à rebours), « Terminer la sieste » ou « Terminer la surveillance », micro en panne, avertissement de caméra en panne et son acceptation ; notifications et ouverture du live ; écran hors réseau | L'app installée reçoit une alerte et ouvre le live | F-04, F-07, F-25, F-29, F-30, F-56 à F-60 (écrans) ; P56, P57 | 3, 4, 5 |
 | **7. Nom et HTTPS** | Mise à jour du nom par l'API Infomaniak (déclencheur NetworkManager) ; certbot + `certbot-dns-infomaniak` ; service HTTPS ; heure (NTP) | L'app s'ouvre en `https://bebe.<domaine>.fr` sur deux réseaux | D65, D66, D93 | 0, 6 |
 | **8. Appairage et sécurité** | Clé d'appareil (cookie) ; protection de l'API, du SSE et du relais ; code initial ; invitations ; retrait ; limites ; bouton de réinitialisation | Un téléphone non appairé n'obtient rien ; parcours complet d'appairage | F-05, F-06, F-08 à F-10, F-27, F-47 ; D67, D68 | 4, 6, 7 |
 | **9. Réseau autonome** | Pilotage de NetworkManager ; réseaux ajoutés depuis l'app ; réseau de configuration au démarrage ; portail captif ; DNS local (P50) | Installation dans un lieu inconnu sans écran | F-02, F-03, F-46, F-48 à F-51 ; D69, D70 | 4, 7, 8 |
-| **10. Capteur et surveillance** | SHT31-D (et simulé) ; mesures, couleurs, correction ; surveillance de go2rtc, de la détection, des notifications ; relance et notifications d'information ; état complet | Chaque panne provoquée est relancée et notifiée | F-38 à F-45 ; D26 | 3, 4, 5, 6 |
+| **10. Capteur et surveillance** | SHT31-D (et simulé) ; mesures, couleurs, correction ; surveillance de go2rtc, de la détection, des notifications ; relance et notifications d'information ; état complet | Chaque panne provoquée est relancée et notifiée | F-38 à F-45, F-60 ; D26 | 3, 4, 5, 6 |
 | **11. Système, image et mises à jour** | Script de préparation complet (P64) ; services systemd et droits ; image A/B (mender-convert) en CI ; signature ; mise à jour à la demande, vérification, retour arrière, sauvegarde de la base ; reconstruction mensuelle ; outil de préparation du boîtier et étiquette | Mise à jour réussie, puis mise à jour défectueuse annulée toute seule | F-01, F-16, F-52 à F-55 ; D71, D72, P52 à P55 | 0 à 10 |
 | **12. Design de l'app** | Trois prototypes (3D animée R3F, glassmorphisme, neumorphisme) ; choix de l'auteur ; design final ; pause 3D pendant le live | Design retenu appliqué à tous les écrans | D73 à D75 ; NF-09 ; P58, P59 | 6 |
 | **13. Recette et guides** | Liste de recette P68 ; capture du trafic sortant ; guides d'installation et d'utilisation (passage par Safari, exceptions Ne pas déranger, câbles loin du lit, limites connues) | Recette signée sur le vrai matériel | NF-01 à NF-11 ; F-04, F-45 | 1 à 12 |
 | **14. Boîtier** | Mesures ; boîtier rectangulaire (Fusion 360 ou FreeCAD, ABS) ; coque marmotte (Blender) ; tests thermique, micro, capteur ; export glTF | Babyphone dans son boîtier, testé une heure en charge | Specs 3D ; P58, P61, P62 | 5, 10 |
+
+*Amendé le 2026-11-30 (conception du lot 4, D100 à D108)* : le démarrage passe par une **mise en place** guidée dans l'app (cadrage, test du micro, choix du mode) et le parent lance la Sieste ; la Sieste et la Surveillance silencieuse sont deux modes séparés, la Surveillance n'a plus de durée ; deux tests du micro, micro en panne, caméra en panne, bouton « Terminer », reprise du mode en service après un redémarrage, au moins un destinataire en service (F-08, F-11 à F-14 et F-32 amendées, F-56 à F-60). Les lots 4, 5, 6 et 10 ci-dessus en tiennent compte.
 
 ```mermaid
 flowchart LR
@@ -110,7 +112,8 @@ Le délai de la V1 est serré (§ 18.1 des specs techniques). Le calendrier suit
 | 1 | `docs/plans/2026-11-19-lot-1-fondations.md` | Écrit |
 | 2 | `docs/plans/2026-11-19-lot-2-detection.md` | Écrit |
 | 3 | `docs/plans/2026-11-26-lot-3-notifications.md` (design : `docs/plans/2026-11-26-lot-3-notifications-design.md`) | Écrit |
-| 4 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
+| 4 | `docs/plans/2026-11-30-lot-4-web-socle.md` (design : `docs/plans/2026-11-30-lot-4-web-socle-design.md`) | Écrit |
+| 5 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
 
 ---
 
@@ -124,6 +127,8 @@ Le délai de la V1 est serré (§ 18.1 des specs techniques). Le calendrier suit
 | F-05, F-06, F-08 à F-10, F-47 | 8 |
 | F-07, F-25, F-29, F-30 | 6 |
 | F-11 à F-15 | 4 |
+| F-56 à F-59 | 4 (et 6 pour les écrans) |
+| F-60 | 5, 10 (et 6 pour l'affichage) |
 | F-16, F-52 à F-55 | 11 |
 | F-17 à F-23 | 2 |
 | F-24, F-26, F-32 à F-37 | 3 (envoi), 4 (API), 6 (écrans) |

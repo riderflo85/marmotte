@@ -17,12 +17,11 @@ from typing import ClassVar
 
 import pytest
 from django.db import OperationalError
-from django.db import connection
 from django.db import connections
-from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from pytest_django import Settings
 
+from marmotte.base.tests.migration_leaf import unapply_leaf_migration
 from marmotte.common.enums import NotificationKind
 from marmotte.notifications import __main__ as notifications_main
 from marmotte.notifications import service as service_module
@@ -548,7 +547,7 @@ class TestCommandLine:
         """A database that lacks a migration stops the start-up with status 1 and an error naming the command."""
         # GIVEN
         settings.DATA_DIR = tmp_path
-        MigrationRecorder(connection).record_unapplied("notifications", "0001_initial")
+        unapplied = unapply_leaf_migration("notifications")
         # WHEN
         with caplog.at_level(logging.INFO, logger="marmotte.notifications"):
             status = notifications_main.main([])
@@ -557,7 +556,7 @@ class TestCommandLine:
         assert status == 1
         assert fake_service.built == []
         assert error.levelno == logging.ERROR
-        assert "notifications.0001_initial" in error.getMessage()
+        assert unapplied in error.getMessage()
         assert "manage.py migrate" in error.getMessage()
 
     def test_refuses_to_start_for_real_on_a_database_never_migrated(self, tmp_path: Path) -> None:

@@ -10,7 +10,7 @@ Une marmotte imprimée en 3D veille sur la sieste du bébé : caméra infrarouge
 
 - **Alerte quand le bébé pleure**, gémit, babille ou crie, grâce à une petite IA qui tourne sur le Pi. Les bruits de la maison ne déclenchent rien.
 - **Live** image et son, avec moins d'une seconde de délai, en noir et blanc dans le noir, avec un zoom au doigt.
-- **Modes Sieste et Surveillance silencieuse**, avec retour automatique en Sieste.
+- **Modes Sieste et Surveillance silencieuse**, avec une mise en place guidée (cadrage de la caméra, test du micro) avant la Sieste.
 - **Choix des téléphones** qui reçoivent les alertes.
 - **Température et humidité** de la chambre.
 - **Surveillance de lui-même** : si un composant plante, il le relance et prévient.

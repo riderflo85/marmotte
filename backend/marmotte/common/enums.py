@@ -7,10 +7,19 @@ class Mode(StrEnum):
     """Monitoring mode of the babyphone."""
 
     STARTING = "starting"
+    SETUP = "setup"
     COUNTDOWN = "countdown"
     SIESTE = "sieste"
     SILENT = "silent"
     MAINTENANCE = "maintenance"
+
+
+class Service(StrEnum):
+    """What the parents launched, kept across a reboot (the mode is computed from it and from the boot)."""
+
+    NONE = "none"
+    SIESTE = "sieste"
+    SILENT = "silent"
 
 
 class SoundClass(StrEnum):
@@ -44,3 +53,57 @@ class NotificationKind(StrEnum):
     RECIPIENT_REMOVED = "recipient_removed"
     SUBSCRIPTION_INVALID = "subscription_invalid"
     TEST = "test"
+    SIESTE_STARTED = "sieste_started"
+    SILENT_STARTED = "silent_started"
+    SIESTE_ENDED = "sieste_ended"
+    SILENT_ENDED = "silent_ended"
+    SIESTE_RESUMED = "sieste_resumed"
+    SILENT_RESUMED = "silent_resumed"
+    MIC_FAILED = "mic_failed"
+    MIC_RESTORED = "mic_restored"
+    MIC_RESTORED_SILENT = "mic_restored_silent"
+    RECIPIENT_ADDED = "recipient_added"
+
+
+class ComponentStatus(StrEnum):
+    """State of a part of the babyphone that the web service cannot see for itself (camera, network)."""
+
+    OK = "ok"
+    FAILED = "failed"
+    UNKNOWN = "unknown"
+
+
+class MicStatus(StrEnum):
+    """State of the micro as the web service sees it, from the live status of the detection and the noise test."""
+
+    OK = "ok"
+    SILENT = "silent"
+    TEST_FAILED = "test_failed"
+    UNKNOWN = "unknown"
+
+
+class MicTestState(StrEnum):
+    """Progress, then result, of the 5 second test with a noise made by the parent."""
+
+    IDLE = "idle"
+    RUNNING = "running"
+    PASSED = "passed"
+    FAILED = "failed"
+    UNAVAILABLE = "unavailable"
+
+
+class RefusalCode(StrEnum):
+    """Why an action asked by the parents is refused (the API answers with it, the app shows a text for it)."""
+
+    MAINTENANCE = "maintenance"
+    MIC_NOT_OK = "mic_not_ok"
+    NO_RECIPIENT = "no_recipient"
+    NO_VALID_RECIPIENT = "no_valid_recipient"
+    ALREADY_RUNNING = "already_running"
+    SIESTE_RUNNING = "sieste_running"
+    NOT_IN_SERVICE = "not_in_service"
+    LAST_RECIPIENT = "last_recipient"
+    TEST_RUNNING = "test_running"
+    DETECTION_UNAVAILABLE = "detection_unavailable"
+    DETECTION_STARTING = "detection_starting"
+    CAMERA_NOT_FAILED = "camera_not_failed"

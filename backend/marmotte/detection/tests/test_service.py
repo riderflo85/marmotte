@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
@@ -15,29 +16,44 @@ import numpy as np
 import pytest
 import soundfile as sf
 from django.core.exceptions import ImproperlyConfigured
-from django.db import connection
-from django.db.migrations.recorder import MigrationRecorder
 from pytest_django import Settings
 
+from marmotte.base.tests.migration_leaf import unapply_leaf_migration
 from marmotte.common.enums import Mode
+from marmotte.common.enums import Sensitivity
+from marmotte.common.enums import Service
 from marmotte.common.enums import SoundClass
+from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
+from marmotte.common.live_status import read_live_status
 from marmotte.detection import __main__ as detection_main
 from marmotte.detection.audio import ArraySource
+from marmotte.detection.audio import AudioSource
+from marmotte.detection.audio import WavFileSource
 from marmotte.detection.last_resort import LastResort
+from marmotte.detection.live_writer import LiveStatusWriter
+from marmotte.detection.mode_reader import THREAD_NAME
+from marmotte.detection.mode_reader import DetectionInputs
+from marmotte.detection.mode_reader import ModeReader
 from marmotte.detection.pipeline import DetectionConfig
 from marmotte.detection.pipeline import DetectionPipeline
+from marmotte.detection.pipeline import PipelineStats
 from marmotte.detection.queue_sink import QueueSink
 from marmotte.detection.service import run
 from marmotte.detection.sinks import JsonLinesSink
+from marmotte.detection.tests.fakes import CURRENT_BOOT
 from marmotte.detection.tests.fakes import FakeClassifier
+from marmotte.detection.tests.fakes import FixedBootClock
+from marmotte.detection.tests.fakes import detection_inputs
 from marmotte.detection.tests.fakes import loud_is_cry
 from marmotte.detection.tests.fakes import silent
 from marmotte.detection.tests.test_pipeline import noise
+from marmotte.detection.types import HOP
 from marmotte.detection.types import AlertEvent
 from marmotte.detection.types import Audio
 from marmotte.notifications.utils.vapid import VAPID_KEY_FILE
 
 FIXTURES = Path(__file__).parent / "fixtures"
+"""Sound files shared by the tests of the package."""
 START = datetime(2026, 1, 1, tzinfo=UTC)
 WAIT_TIMEOUT_S = 15.0
 """Longest wait for a process to speak or to stop, in seconds: a failing test does not hang."""
@@ -55,11 +71,13 @@ sys.exit(detection_main.main(sys.argv[1:]))
 
 
 def _env(data_dir: Path) -> dict[str, str]:
-    """Return the environment of a detection process of a test: its own data folder, no ``.env`` file."""
+    """Return the environment of a detection process of a test: its own data and run folders, no ``.env`` file."""
     return {
         **os.environ,
         "MARMOTTE_ENV_FILE": "",
         "MARMOTTE_DATA_DIR": str(data_dir),
+        # The detection writes its live status there: never the run folder of the developer.
+        "MARMOTTE_RUN_DIR": str(data_dir / "run"),
         "DJANGO_SETTINGS_MODULE": "marmotte.settings.dev",
     }
 
@@ -129,6 +147,25 @@ class TestRun:
         assert len(lines) == 1
         assert json.loads(lines[0])["kind"] == "cry"
 
+    def test_calls_before_chunk_and_on_hop_for_each_chunk(self) -> None:
+        """before_chunk runs before each read (the last one, which finds the end, included), on_hop after each feed."""
+        # GIVEN
+        p = DetectionPipeline(silent(), DetectionConfig(), lambda: Mode.SIESTE, lambda: START)
+        before_chunk_calls: list[None] = []
+        hops: list[PipelineStats] = []
+        # WHEN
+        run(
+            ArraySource(np.zeros(3 * HOP, dtype=np.float32)),
+            p,
+            JsonLinesSink(io.StringIO()),
+            before_chunk=lambda: before_chunk_calls.append(None),
+            on_hop=hops.append,
+        )
+        # THEN
+        assert len(before_chunk_calls) == 3 + 1
+        assert len(hops) == 3
+        assert hops[-1] == p.stats
+
 
 class TestCommandLine:
     def test_needs_a_source(self) -> None:
@@ -138,6 +175,14 @@ class TestCommandLine:
         # THEN
         assert result.returncode == 2
         assert "--wav" in result.stderr
+
+    def test_realtime_needs_a_sound_file(self) -> None:
+        """--realtime paces a sound file: with a micro, which already goes at its own pace, it is a usage error."""
+        # WHEN
+        result = _cli("--alsa", "micro", "--realtime")
+        # THEN
+        assert result.returncode == 2
+        assert "--realtime needs --wav" in result.stderr
 
     @pytest.mark.parametrize(
         ("sink_args", "queued"),
@@ -175,6 +220,9 @@ class TestCommandLine:
         assert queued == ("Queue sink closed" in rest), rest
         if queued:
             assert rest.index("Queue sink closed") < rest.index("Detection stopped")
+        # With the database the detection writes its live status to the run folder; with --print it writes no file.
+        live_status = read_live_status(tmp_path / "data" / "run" / LIVE_STATUS_FILE_NAME)
+        assert (live_status is not None) == queued
 
     @pytest.mark.model
     def test_alerts_from_a_file(self, tmp_path: Path) -> None:
@@ -212,6 +260,63 @@ class _FakeQueueSink:
         self.events.append("sink close")
 
 
+def _make_link(run_dir: Path, load: Callable[[], DetectionInputs]) -> detection_main._DatabaseLink:
+    """A link to no database: the reader has made its first read with ``load``, the live status goes to ``run_dir``."""
+    clock = FixedBootClock(10.0)
+    reader = ModeReader(load)
+    reader.refresh()
+    return detection_main._DatabaseLink(reader, clock, LiveStatusWriter(run_dir / LIVE_STATUS_FILE_NAME, clock))
+
+
+def _install_link(
+    monkeypatch: pytest.MonkeyPatch, events: list[str], run_dir: Path, service: Service
+) -> detection_main._DatabaseLink:
+    """Make ``main`` build a link to no database, whose mode is ``service`` for the current boot; note it in ``events``.
+
+    The in-process tests of ``main`` never reach the real database: a real link would swallow the refusal of
+    pytest-django as a failed read, and a regression of the wiring would pass unseen.
+    """
+    link = _make_link(run_dir, lambda: detection_inputs(service))
+
+    def build_link() -> detection_main._DatabaseLink:
+        events.append("link built")
+        return link
+
+    monkeypatch.setattr(detection_main, "_link_to_database", build_link)
+    return link
+
+
+class TestStartingConfig:
+    def test_without_the_database_it_is_the_command_line(self) -> None:
+        """With --print there is no link: the pipeline starts with --sensitivity and the default pause."""
+        # WHEN
+        config = detection_main._starting_config(Sensitivity.LOW, None)
+        # THEN
+        assert config == DetectionConfig(sensitivity=Sensitivity.LOW)
+
+    def test_takes_the_settings_of_the_app(self, tmp_path: Path) -> None:
+        """When the first read worked, the settings of the app win over --sensitivity."""
+        # GIVEN
+        link = _make_link(tmp_path, lambda: detection_inputs(sensitivity=Sensitivity.HIGH, pause_s=120.0))
+        # WHEN
+        config = detection_main._starting_config(Sensitivity.LOW, link)
+        # THEN
+        assert config == DetectionConfig(sensitivity=Sensitivity.HIGH, pause_s=120.0)
+
+    def test_falls_back_to_the_command_line_when_the_first_read_failed(self, tmp_path: Path) -> None:
+        """A database that does not answer at the start leaves --sensitivity and the default pause."""
+
+        # GIVEN
+        def unreadable() -> DetectionInputs:
+            raise RuntimeError("database is down")
+
+        link = _make_link(tmp_path, unreadable)
+        # WHEN
+        config = detection_main._starting_config(Sensitivity.LOW, link)
+        # THEN
+        assert config == DetectionConfig(sensitivity=Sensitivity.LOW)
+
+
 class TestMain:
     @pytest.fixture
     def events(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -240,6 +345,13 @@ class TestMain:
         monkeypatch.setattr(detection_main, "AlsaSource", FakeMicro)
         return events
 
+    @pytest.fixture
+    def link(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, settings: Settings
+    ) -> detection_main._DatabaseLink:
+        """Make ``main`` build a link to no database, in the sieste mode, and return it."""
+        return _install_link(monkeypatch, events, settings.RUN_DIR, Service.SIESTE)
+
     def test_opens_the_micro_after_the_model_and_closes_it(self, events: list[str]) -> None:
         """The micro opens once the model is ready (no stale sound piles up), and closes on exit."""
         # WHEN
@@ -247,6 +359,33 @@ class TestMain:
         # THEN
         assert code == 0
         assert events == ["model", "open micro", "close"]
+
+    @pytest.mark.parametrize(("flags", "paced"), [(["--realtime"], True), ([], False)])
+    def test_realtime_paces_the_sound_file(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, flags: list[str], paced: bool
+    ) -> None:
+        """With --realtime the sound file goes through PacedSource; without it, it is read as fast as possible."""
+        # GIVEN
+        sf.write(tmp_path / "nap.wav", noise(1, -50), 16_000)
+        wrapped: list[AudioSource] = []
+
+        class SpyPacedSource:
+            def __init__(self, source: AudioSource) -> None:
+                wrapped.append(source)
+                self._source = source
+
+            def read(self, n: int) -> Audio | None:
+                return self._source.read(n)
+
+            def close(self) -> None:
+                self._source.close()
+
+        monkeypatch.setattr(detection_main, "PacedSource", SpyPacedSource)
+        # WHEN
+        code = detection_main.main(["--wav", str(tmp_path / "nap.wav"), "--print", *flags])
+        # THEN
+        assert code == 0
+        assert [type(source) for source in wrapped] == ([WavFileSource] if paced else [])
 
     def test_sigterm_stops_the_listening_and_the_handler_is_restored(
         self, events: list[str], monkeypatch: pytest.MonkeyPatch
@@ -277,8 +416,10 @@ class TestMain:
         assert events == ["model", "open micro", "close"]
         assert signal.getsignal(signal.SIGTERM) == handler_before
 
-    def test_default_sink_is_the_queue(self, events: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
-        """Without --print, the queue sink is built first, started once the micro is open, closed after the micro."""
+    def test_default_sink_is_the_queue(
+        self, events: list[str], link: detection_main._DatabaseLink, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without --print, the queue sink is built first, then the link to the database; the sink starts last."""
         # GIVEN
         sink = _FakeQueueSink(events)
 
@@ -291,10 +432,14 @@ class TestMain:
         code = detection_main.main(["--alsa", "micro"])
         # THEN
         assert code == 0
-        assert events == ["sink built", "model", "open micro", "sink start", "close", "sink close"]
+        assert events == ["sink built", "link built", "model", "open micro", "sink start", "close", "sink close"]
 
     def test_the_alerts_go_to_the_queue_sink_not_to_the_output(
-        self, events: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self,
+        events: list[str],
+        link: detection_main._DatabaseLink,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """Without --print, an alert reaches the queue sink and nothing is printed."""
         # GIVEN
@@ -309,6 +454,72 @@ class TestMain:
         assert code == 0
         assert [alert.kind for alert in sink.alerts] == [SoundClass.CRY]
         assert capsys.readouterr().out == ""
+
+    def test_the_mode_of_the_link_decides_the_alerts(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, settings: Settings
+    ) -> None:
+        """Without --print, the mode comes from the link: in the silent mode, the same cry raises no alert."""
+        # GIVEN
+        sink = _FakeQueueSink(events)
+        cry_signal = np.concatenate([noise(20, -55), noise(15, -35, seed=1)])
+        _install_link(monkeypatch, events, settings.RUN_DIR, Service.SILENT)
+        monkeypatch.setattr(detection_main, "_queue_sink", lambda: sink)
+        monkeypatch.setattr(detection_main, "AlsaSource", lambda device: ArraySource(cry_signal))
+        monkeypatch.setattr(detection_main, "YamnetClassifier", lambda model_path: loud_is_cry(-45))
+        # WHEN
+        code = detection_main.main(["--alsa", "micro"])
+        # THEN
+        assert code == 0
+        assert sink.alerts == []
+
+    def test_the_reader_runs_while_listening_and_stops_after_it(
+        self, events: list[str], link: detection_main._DatabaseLink, monkeypatch: pytest.MonkeyPatch, settings: Settings
+    ) -> None:
+        """The reader thread lives while the micro is read and stops after; the live status is written."""
+        # GIVEN
+        alive_at_each_read: list[bool] = []
+
+        class WatchedMicro:
+            def __init__(self, device: str) -> None:
+                self._source = ArraySource(noise(2, -50))
+
+            def read(self, n: int) -> Audio | None:
+                alive_at_each_read.append(any(thread.name == THREAD_NAME for thread in threading.enumerate()))
+                return self._source.read(n)
+
+            def close(self) -> None:
+                self._source.close()
+
+        monkeypatch.setattr(detection_main, "_queue_sink", lambda: _FakeQueueSink(events))
+        monkeypatch.setattr(detection_main, "AlsaSource", WatchedMicro)
+        # WHEN
+        code = detection_main.main(["--alsa", "micro"])
+        # THEN
+        status = read_live_status(settings.RUN_DIR / LIVE_STATUS_FILE_NAME)
+        assert code == 0
+        assert alive_at_each_read
+        assert all(alive_at_each_read)
+        assert not [thread for thread in threading.enumerate() if thread.name == THREAD_NAME]
+        assert status is not None
+        assert status.boot_id == CURRENT_BOOT
+
+    def test_print_never_builds_the_database_link(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, settings: Settings
+    ) -> None:
+        """With --print, the link to the database (reader, live status) is never built and no file is written."""
+
+        # GIVEN
+        def refuse_to_build() -> detection_main._DatabaseLink:
+            raise AssertionError("the link to the database must not be built with --print")
+
+        monkeypatch.setattr(detection_main, "_link_to_database", refuse_to_build)
+        monkeypatch.setattr(detection_main, "AlsaSource", lambda device: ArraySource(noise(2, -50)))
+        # WHEN
+        code = detection_main.main(["--alsa", "micro", "--print"])
+        # THEN
+        assert code == 0
+        assert events == ["model"]
+        assert not (settings.RUN_DIR / LIVE_STATUS_FILE_NAME).exists()
 
     def test_print_never_builds_the_queue_sink(
         self, events: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -373,14 +584,14 @@ class TestMain:
         """A database that lacks a migration stops the start-up (status 1) after an error that names the command."""
         # GIVEN
         settings.DATA_DIR = tmp_path
-        MigrationRecorder(connection).record_unapplied("notifications", "0001_initial")
+        unapplied = unapply_leaf_migration("notifications")
         # WHEN
         with caplog.at_level(logging.ERROR, logger="marmotte.detection"), pytest.raises(SystemExit) as stop:
             detection_main._queue_sink()
         # THEN
         [error] = [record.getMessage() for record in caplog.records if record.name == "marmotte.detection"]
         assert stop.value.code == 1
-        assert "notifications.0001_initial" in error
+        assert unapplied in error
         assert "manage.py migrate" in error
 
     def test_refuses_to_start_for_real_on_a_database_never_migrated(self, tmp_path: Path) -> None:

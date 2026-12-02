@@ -6,6 +6,7 @@ import numpy as np
 from scipy.signal import butter
 from scipy.signal import sosfilt
 
+from marmotte.common.live_status import MIC_SIGNAL_DB
 from marmotte.detection.types import SAMPLE_RATE
 from marmotte.detection.types import Audio
 
@@ -80,7 +81,7 @@ class NoiseFloor:
 class MicHealth:
     """Flag a silent micro (unplugged module: perfect zeros) after a long digital silence."""
 
-    def __init__(self, silent_db: float = -100.0, silent_after_s: float = 10.0) -> None:
+    def __init__(self, silent_db: float = MIC_SIGNAL_DB, silent_after_s: float = 10.0) -> None:
         self._silent_db = silent_db
         self._silent_after_s = silent_after_s
         self._silent_for_s = 0.0
