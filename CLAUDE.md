@@ -106,6 +106,7 @@ Tout bug, problème d'architecture ou remarque repéré en passant et **hors du 
 - Un serveur lancé en arrière-plan pour un essai : `curl --max-time`, et un port libre (le 8000 peut être pris par un autre programme, `curl` attend alors sans fin).
 - Un seul processus Uvicorn (`--workers 1`, la valeur par défaut) : la boucle du web et l'état du flux SSE vivent dans le processus (une seconde instance sert l'API sans la boucle, verrou `RUN_DIR/web.lock`). Une connexion SSE ne finit jamais seule : sans `--timeout-graceful-shutdown 3` (posé par `just web`), l'arrêt et le rechargement attendent le téléphone.
 - Un routeur django-ninja dont la vue a le chemin `""` reçoit son préfixe dans l'`api_urls.py` du module et se monte sous `""` dans `api.py` : un préfixe donné dans `api.py` fait générer une barre oblique finale par ninja, et `/api/…` répond 301.
+- Un réglage ajouté à `backend/.env` n'est lu qu'au démarrage de chaque service : relancer le web (le `--reload` de `just web` surveille le code, pas `.env`), la détection et les notifications (en simulation, une caméra `unknown` trahit un `MARMOTTE_SIMULATION` non lu).
 - Un test qui simule une migration en attente utilise `unapply_leaf_migration(app_label)` (`marmotte/base/tests/migration_leaf.py`), jamais un nom de migration écrit à la main : il casserait à la prochaine migration du module.
 
 ## Faire évoluer ce fichier
