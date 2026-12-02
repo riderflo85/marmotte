@@ -1,16 +1,16 @@
 # Fonction : détection des pleurs
 
-Dernière vérification : 2026-11-30 · aa6708c
+Dernière vérification : 2026-12-02 · ff85aa9
 
 ## Résumé
 
-Le module `marmotte.detection` écoute le micro et décide quand prévenir les parents : pleur, gémissement, babillage, rire, ou cri. Il compare le son au bruit de fond de la pièce, ne lance YAMNet que lorsqu'un son dépasse ce bruit de fond, et décide sur plusieurs tranches récentes pour tenir les 8 secondes entre le début d'un pleur et l'alerte. Le service lit un fichier son ou le micro et met ses alertes dans la file d'envoi des notifications (lot 3, `docs/features/notifications.md`), avec `--print` en JSON ; le vrai mode (lot 4) viendra s'y brancher.
+Le module `marmotte.detection` écoute le micro et décide quand prévenir les parents : pleur, gémissement, babillage, rire, ou cri. Il compare le son au bruit de fond de la pièce, ne lance YAMNet que lorsqu'un son dépasse ce bruit de fond, et décide sur plusieurs tranches récentes pour tenir les 8 secondes entre le début d'un pleur et l'alerte. Le service lit un fichier son ou le micro et met ses alertes dans la file d'envoi des notifications (lot 3, `docs/features/notifications.md`), avec `--print` en JSON. Depuis le lot 4, il suit le vrai mode du babyphone et les réglages de l'app (relus chaque seconde dans la base, sans que la boucle du micro l'attende), et écrit à chaque pas un fichier d'état en mémoire vive que le web lit (`docs/features/modes-et-etat.md`).
 
 ## Contexte
 
 Un pleur manqué est l'erreur la plus grave (D23) : une alerte doit partir au plus 8 s après le début d'un pleur qui dure (D24), sans réveiller les parents pour un bruit de la maison (au plus deux fausses alertes par sieste de 2 h, D81 amendé le 2026-11-26). Le tout tourne sur le processeur du Pi 4, à côté du live (6 % d'un cœur pour YAMNet, mesuré au lot 0).
 
-Le module est du Python pur, sans Django, sauf `queue_sink.py` et `last_resort.py` qui écrivent dans la file des notifications (lot 3) : il deviendra le service `marmotte-detection`, séparé de l'app (D82). Le modèle est caché derrière une interface `Classifier`, pour pouvoir passer à un autre modèle (EfficientAT, D62, piste pour la V2 : `docs/pistes/efficientat.md`) sans toucher au reste. La spec de référence est la § 8 de `docs/technique/choix-techniques-et-architecture.md` ; les mesures du banc sont dans `docs/plans/resultats-tests-prealables.md`, section « Banc de détection (lot 2) ».
+Le module est du Python pur, sans Django, sauf `queue_sink.py` et `last_resort.py` qui écrivent dans la file des notifications (lot 3) et `mode_reader.py` qui lit le mode et les réglages dans la base (lot 4, ses imports de Django se font au moment de lire) : il deviendra le service `marmotte-detection`, séparé de l'app (D82). Le modèle est caché derrière une interface `Classifier`, pour pouvoir passer à un autre modèle (EfficientAT, D62, piste pour la V2 : `docs/pistes/efficientat.md`) sans toucher au reste. La spec de référence est la § 8 de `docs/technique/choix-techniques-et-architecture.md` ; les mesures du banc sont dans `docs/plans/resultats-tests-prealables.md`, section « Banc de détection (lot 2) ».
 
 ## Architecture
 
@@ -29,6 +29,8 @@ flowchart TD
         NET["Filet « hurlement »<br/>Screaming ≥ 0,5"]
         PAUSE["Mode Sieste<br/>et pause anti-rafale"]
     end
+    READER["ModeReader<br/>mode et réglages de l'app"]
+    LIVE["detection.json<br/>état en direct"]
     SINK["QueueSink<br/>file d'envoi des notifications"]
     JSON["JsonLinesSink<br/>option print : une ligne JSON par alerte"]
     MIC --> LEVEL
@@ -39,9 +41,11 @@ flowchart TD
     YAM --> NET --> PAUSE
     PAUSE --> SINK
     PAUSE -. "option print" .-> JSON
+    READER -- "mode, sensibilité, pause" --> PAUSE
+    FLOOR -. "niveau, fond, micro muet" .-> LIVE
 ```
 
-*Le son passe par le niveau et le bruit de fond ; YAMNet ne tourne que si la porte s'ouvre ; deux chemins mènent à une alerte, qui va dans la file des notifications, ou en JSON avec `--print`.*
+*Le son passe par le niveau et le bruit de fond ; YAMNet ne tourne que si la porte s'ouvre ; deux chemins mènent à une alerte, qui va dans la file des notifications, ou en JSON avec `--print`. Le mode et les réglages viennent de la base par `ModeReader` ; l'état du micro part dans un fichier à chaque pas.*
 
 Toutes les données circulent en mono 16 kHz, valeurs flottantes entre -1 et 1. Le son est découpé en **pas** de 7 800 échantillons (0,4875 s) ; une **tranche** de YAMNet couvre deux pas (15 600 échantillons, 0,975 s), et une nouvelle tranche est analysée à chaque pas.
 
@@ -79,11 +83,21 @@ sequenceDiagram
 4. **Porte** : YAMNet tourne si l'un des deux pas de la tranche dépasse le bruit de fond de 3 dB ; sinon la tranche compte comme vide.
 5. **Fenêtre glissante** : une tranche est positive pour une catégorie quand son score atteint le seuil de cette catégorie (0,5 pour toutes en sensibilité moyenne). Une décision tombe dès que 3 des 6 dernières tranches sont positives pour la même catégorie ; en cas d'égalité, l'ordre est pleur, gémissement, babillage, rire.
 6. **Filet « hurlement »** : il part dès qu'une tranche a un score « Screaming » d'au moins 0,5, une fois par épisode, quoi que décide la fenêtre. Il ne part plus sur le niveau seul (amendement du 2026-11-25).
-7. **Mode** : seule la Sieste envoie des alertes ; en Surveillance silencieuse, ni la fenêtre ni le filet ne préviennent.
+7. **Mode** : seule la Sieste envoie des alertes ; en compte à rebours, en Surveillance silencieuse, pendant le démarrage, la mise en place ou la Maintenance, ni la fenêtre ni le filet ne préviennent. Le mode est le vrai mode du babyphone (voir plus bas).
 8. **Anti-rafale** : après une alerte de pleur, la suivante attend 60 s. Une alerte du filet passe outre cette pause et la relance, mais a sa propre pause de 60 s : un pleur continu donne une notification par pause (F-21).
 9. **Alerte** : un `AlertEvent` avec un identifiant unique, la catégorie (`scream` pour le filet), l'heure lue sur l'horloge au moment de la décision, la position dans le flux (`offset_s`) et `via_scream_net`.
 
 Le pipeline tient aussi des statistiques (`stats`) : niveau du dernier pas, bruit de fond, micro muet (plus de 10 s sous -100 dBFS, module débranché) et dernière alerte. Le service les écrit dans le journal toutes les 10 s de son.
+
+### Le mode, les réglages et l'état en direct (lot 4)
+
+Sans `--print`, la détection se branche sur la base et sur le dossier d'exécution (`RUN_DIR`) :
+
+- **Le mode.** Un fil (`ModeReader`, `mode_reader.py`) lit la ligne `ModeState` et la ligne `Preferences` toutes les secondes et remplace un instantané en mémoire ; la boucle du micro ne lit que lui et n'attend jamais la base. À chaque pas, `current_mode` calcule le mode avec `effective_mode` (le même calcul que le web, `docs/features/modes-et-etat.md`) à partir de l'instantané et de l'horloge du démarrage : la fin d'un compte à rebours tombe à l'heure sans nouvelle lecture. Si la base ne répond pas, l'instantané précédent reste (avertissement au plus une fois par minute) ; **sans aucun instantané, ou si le calcul du mode échoue, la détection écoute en Sieste**, le cas sûr.
+- **Le repli du web.** Si une Sieste était en service avant l'arrêt et que le web ne fait jamais le démarrage, `effective_mode` la reprend seul à `STARTUP_MAX_S` + durée du compte à rebours après l'allumage, soit **2 min 30** avec le réglage par défaut ; aucune notification ne part alors (le web les écrit). Les autres cas (Surveillance, rien en service) et les messages : `docs/features/modes-et-etat.md`, « Le démarrage ».
+- **Les réglages à chaud.** Entre deux pas, la boucle du micro appelle `DetectionPipeline.reconfigure(sensitivity, pause_s)` quand la sensibilité ou la pause anti-rafale de l'app a changé : les seuils et la pause changent sans vider la fenêtre glissante ni la pause en cours. Un réglage atteint la détection en 1 s au plus. La sensibilité et la pause de la ligne de commande ne servent plus qu'avec `--print`, ou tant qu'une première lecture de la base n'a pas réussi.
+- **Le fichier en direct.** À chaque pas, `LiveStatusWriter` écrit `RUN_DIR/detection.json` ; son format, sa fraîcheur et l'usage qu'en fait le web (état du micro) sont dans `docs/features/modes-et-etat.md`, « Le fichier en direct ». Une erreur d'écriture, quelle qu'elle soit, est journalisée au plus une fois par minute et n'arrête jamais la détection.
+- **`--print`** (banc, essais sans base) : mode fixé à Sieste, sensibilité de `--sensitivity`, aucun fichier, comme avant.
 
 ## Configuration & Utilisation
 
@@ -94,8 +108,8 @@ Réglages de la chaîne (`DetectionConfig` et constantes, valeurs actuelles) :
 | `DetectionConfig.gate_margin_db` | 3,0 dB | Écart au bruit de fond qui fait tourner YAMNet |
 | `DetectionConfig.n` | 6 | Tranches récentes regardées par la fenêtre glissante |
 | `DetectionConfig.k` | 3 | Tranches positives nécessaires pour décider |
-| `DetectionConfig.sensitivity` | `medium` | Choisit le seuil de chaque catégorie (`thresholds_for`) |
-| `DetectionConfig.pause_s` | 60 s | Pause anti-rafale, pour les pleurs comme pour le filet |
+| `DetectionConfig.sensitivity` | `medium` | Choisit le seuil de chaque catégorie (`thresholds_for`) ; la sensibilité de l'app l'emporte dès qu'elle est lue (sans `--print`) |
+| `DetectionConfig.pause_s` | 60 s | Pause anti-rafale, pour les pleurs comme pour le filet ; la pause de l'app (30 à 600 s) l'emporte dès qu'elle est lue |
 | `CRY_THRESHOLDS` | faible 0,5, moyenne 0,5, forte 0,4 | Score à partir duquel une tranche compte comme pleur ; jamais au-dessus de 0,5, réglé au banc pour ne manquer aucun pleur long |
 | `OTHER_THRESHOLDS` | faible 0,7, moyenne 0,5, forte 0,3 | Score à partir duquel une tranche compte comme gémissement, babillage ou rire |
 | `YAMNET_NAMES` | pleur : « Baby cry, infant cry » et « Crying, sobbing » ; « Whimper », « Babbling », « Baby laughter », « Screaming » | Catégories YAMNet retenues ; le score d'une catégorie est le plus haut de son groupe |
@@ -110,11 +124,12 @@ Le service en ligne de commande, dans `backend/` :
 |---|---|---|
 | `--wav PATH` ou `--alsa DEVICE` | obligatoire, l'un ou l'autre | Fichier son à lire, ou périphérique ALSA à écouter (`micro` sur le Pi) |
 | `--loop` | non | Relit le fichier en boucle |
+| `--realtime` | non | Avec `--wav` seulement : lit le fichier au rythme réel, comme un micro, au lieu d'aller aussi vite que le processeur (la simulation du lot 4 en a besoin pour un micro `ok`) |
 | `--print` | non | Écrit les alertes en JSON sur la sortie standard, sans base ni Django, au lieu de les mettre dans la file des notifications |
-| `--sensitivity` | `medium` | `low`, `medium` ou `high` |
+| `--sensitivity` | `medium` | `low`, `medium` ou `high` ; ne vaut que pour `--print`, ou tant que les réglages de l'app ne sont pas lus |
 | `--models-dir PATH` | `backend/models` | Dossier de `models.toml` et du modèle |
 
-Le mode est fixé à Sieste jusqu'au lot 4. Au premier lancement, le modèle YAMNet (environ 4 Mo, Apache 2.0) est téléchargé depuis l'adresse de `backend/models/models.toml`, dans un fichier `.part` vérifié par son empreinte SHA-256 avant d'être renommé ; un modèle déjà présent est vérifié à chaque démarrage, et refusé s'il a changé. Le fichier `backend/models/yamnet.tflite` est ignoré par Git, et `just deploy` ne l'écrase pas sur le Pi.
+Sans `--print`, le mode et les réglages viennent de la base (voir « Le mode, les réglages et l'état en direct ») ; avec `--print`, le mode est fixé à Sieste. Au premier lancement, le modèle YAMNet (environ 4 Mo, Apache 2.0) est téléchargé depuis l'adresse de `backend/models/models.toml`, dans un fichier `.part` vérifié par son empreinte SHA-256 avant d'être renommé ; un modèle déjà présent est vérifié à chaque démarrage, et refusé s'il a changé. Le fichier `backend/models/yamnet.tflite` est ignoré par Git, et `just deploy` ne l'écrase pas sur le Pi.
 
 Exemple réel, sur un fichier de 10 s de silence suivies de 9 s de pleurs :
 
@@ -160,6 +175,7 @@ uv run python -m marmotte.detection.bench prepare telechargement.mp3 --label cry
 - **Mesures faites sur PC (x86)** ; le job ARM de la CI dira si le modèle se comporte pareil sur l'architecture du Pi.
 - **Le micro demande PortAudio** : `sounddevice` n'est importé qu'à l'ouverture d'`AlsaSource`, pour que le reste tourne sans `libportaudio2` (CI, PC). Si le périphérique ALSA se bloque, la lecture attend sans fin et la santé du micro ne bouge plus ; la surveillance des services viendra plus tard.
 - **Les alertes passent par la file des notifications** (lot 3) : sans `--print`, la détection a besoin du `.env` et de la base, et attend jusqu'à 15 s à l'arrêt que ses alertes soient envoyées. Voir `docs/features/notifications.md`.
+- **La détection n'alerte qu'en Sieste, et le mode vient du web** (lot 4) : après un redémarrage, tant que le web n'a pas fait le démarrage, elle écoute en `starting` (aucune alerte) jusqu'au repli de 2 min 30, qui la remet seule en Sieste si une Sieste était en service. Un test du micro avec un bruit lancé dans les premières dizaines de secondes d'écoute peut échouer : le bruit de fond n'est pas encore descendu (voir `docs/features/modes-et-etat.md`).
 
 ## Tests & Vérification
 
@@ -172,21 +188,25 @@ uv run pytest marmotte/detection/tests/test_audio.py -m hardware                
 
 Les tests de la chaîne utilisent de faux classifieurs (`marmotte/detection/tests/fakes.py`) : on vérifie la décision sans le modèle. Les tests marqués `model` font tourner le vrai YAMNet (classification de l'extrait de pleur, porte qui claque, fête dès le démarrage, ligne de commande) ; `bench` rejoue le banc complet.
 
+Les tests du lot 4 : `test_mode_reader.py` (instantané gardé quand la base échoue, mode `sieste` sans instantané, fin du compte à rebours sans relecture ; avec le marqueur `model`, la détection suit un mode `silent` et écrit son fichier), `test_reconfigure.py` (la fenêtre glissante survit à un changement de sensibilité, la nouvelle pause vaut pour l'alerte suivante), `test_live_writer.py` (fichier, historique de 6 s, erreur d'écriture sans exception) et `test_paced_source.py` (`--realtime`).
+
 Recette à la main : créer un fichier de 10 s de silence suivies d'un pleur, le passer à `python -m marmotte.detection --wav … --print` et vérifier qu'une ligne `"kind": "cry"` sort, avec un `offset_s` dans les 8 s qui suivent le début du pleur.
 
 ## Fichiers clés
 
 | Chemin | Rôle |
 |---|---|
-| `backend/marmotte/common/enums.py` | `Mode`, `SoundClass`, `Sensitivity`, partagés par les services |
+| `backend/marmotte/common/enums.py` | `Mode`, `Service`, `SoundClass`, `Sensitivity`, partagés par les services |
 | `backend/marmotte/detection/types.py` | Formats : 16 kHz, pas, tranche, `AlertEvent` |
-| `backend/marmotte/detection/audio.py` | Sources : tableau, fichier son, micro ALSA ; conversion en mono 16 kHz |
+| `backend/marmotte/detection/audio.py` | Sources : tableau, fichier son, micro ALSA, `PacedSource` (rythme réel) ; conversion en mono 16 kHz |
 | `backend/marmotte/detection/level.py` | Filtre passe-haut, niveau, bruit de fond, santé du micro |
 | `backend/marmotte/detection/classifier.py` | Interface `Classifier`, `YamnetClassifier`, catégories retenues |
 | `backend/marmotte/detection/model_files.py` | Téléchargement et vérification du modèle |
 | `backend/marmotte/detection/decision.py` | Seuils, fenêtre glissante, filet, anti-rafale |
 | `backend/marmotte/detection/pipeline.py` | `DetectionConfig`, `DetectionPipeline`, statistiques |
-| `backend/marmotte/detection/service.py`, `sinks.py`, `__main__.py` | Boucle du service, sortie JSON, ligne de commande |
+| `backend/marmotte/detection/service.py`, `sinks.py`, `__main__.py` | Boucle du service (`run`, avec `before_chunk` et `on_hop`), sortie JSON, ligne de commande |
+| `backend/marmotte/detection/mode_reader.py` | `ModeReader` : mode et réglages de la base, en mémoire (lot 4) |
+| `backend/marmotte/detection/live_writer.py`, `backend/marmotte/common/live_status.py` | `LiveStatusWriter` et format du fichier en direct (lot 4) |
 | `backend/marmotte/detection/queue_sink.py`, `last_resort.py` | Alertes dans la file d'envoi, filet de la détection, dernier recours (lot 3) |
 | `backend/marmotte/detection/bench/` | Manifeste, préparation des sons, rejeu et garde-fou du banc |
 | `backend/bench/` | Sons du banc, `manifest.toml`, `CREDITS.md` |
@@ -195,6 +215,6 @@ Recette à la main : créer un fichier de 10 s de silence suivies d'un pleur, le
 
 ## Références
 
-- Issue #4 (lot 2) et son plan : `docs/plans/2026-11-19-lot-2-detection.md`.
-- Décisions et propositions : D23, D24, D25, D62, D81, D82, P10, P11, P12, P13, P16, P17, P67, P73.
-- Voir aussi : `docs/technique/choix-techniques-et-architecture.md` (§ 8), `docs/fonctionnel/specs-fonctionnelles.md` (F-20, F-21), `docs/plans/resultats-tests-prealables.md` (« Banc de détection (lot 2) »), `backend/bench/CREDITS.md`.
+- Issue #4 (lot 2) et son plan : `docs/plans/2026-11-19-lot-2-detection.md` ; issue #6 (lot 4), qui branche le vrai mode : `docs/plans/2026-11-30-lot-4-web-socle.md`.
+- Décisions et propositions : D23, D24, D25, D62, D81, D82, D95, D100 à D108 (le mode), P10, P11, P12, P13, P16, P17, P67, P73.
+- Voir aussi : `docs/technique/choix-techniques-et-architecture.md` (§ 8), `docs/fonctionnel/specs-fonctionnelles.md` (F-20, F-21), `docs/plans/resultats-tests-prealables.md` (« Banc de détection (lot 2) »), `docs/features/modes-et-etat.md`, `backend/bench/CREDITS.md`.

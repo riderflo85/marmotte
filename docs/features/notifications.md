@@ -1,10 +1,10 @@
 # Fonction : notifications Web Push
 
-Dernière vérification : 2026-11-30 · 82527d6
+Dernière vérification : 2026-12-02 · ff85aa9
 
 ## Résumé
 
-Le module `marmotte.notifications` envoie les notifications Web Push du babyphone : les alertes de la détection (pleur, gémissement, babillage, rire, cri) et quelques messages d'information. Chaque notification est d'abord écrite dans une file d'envoi (SQLite) ; le service `marmotte-notifications` relit cette file en continu (250 ms de pause entre deux tours) et l'envoie à chaque téléphone abonné. Si le service est arrêté ou figé, `marmotte-detection` envoie lui-même l'alerte au bout d'environ 2 s ; si la base refuse même l'écriture, il l'envoie depuis une copie en mémoire des abonnements. Un pleur n'est donc jamais perdu à cause d'un composant en panne (F-26).
+Le module `marmotte.notifications` envoie les notifications Web Push du babyphone : les alertes de la détection (pleur, gémissement, babillage, rire, cri) et les messages d'information (retrait d'un destinataire, abonnement invalide, changements de mode et pannes du micro du lot 4, test). Chaque notification est d'abord écrite dans une file d'envoi (SQLite) ; le service `marmotte-notifications` relit cette file en continu (250 ms de pause entre deux tours) et l'envoie à chaque téléphone abonné. Si le service est arrêté ou figé, `marmotte-detection` envoie lui-même l'alerte au bout d'environ 2 s ; si la base refuse même l'écriture, il l'envoie depuis une copie en mémoire des abonnements. Un pleur n'est donc jamais perdu à cause d'un composant en panne (F-26).
 
 ## Contexte
 
@@ -12,7 +12,7 @@ Le service de notifications est un intermédiaire de plus sur le chemin d'un ple
 
 Les textes sont écrits par le Pi : l'iPhone affiche un message Web Push **déclaratif** sans exécuter le code de l'app (D98). C'est pourquoi `.claude/rules/api.md` fait une exception à « les textes montrés aux parents viennent de l'app ». Le détail de la conception est dans `docs/plans/2026-11-26-lot-3-notifications-design.md` ; la spec de référence est la § 8.3 de `docs/technique/choix-techniques-et-architecture.md`.
 
-Ce que le lot 3 ne fait pas : l'appairage des téléphones (lot 8), l'API des destinataires et la règle « au moins un en Sieste » (lot 4), l'affichage dans l'app et la grosse alerte sans destinataire valide (lot 6), les services systemd (lot 11). L'API de ce module n'est pas protégée avant le lot 8.
+Ce que le lot 3 ne fait pas : l'appairage des téléphones (lot 8), l'affichage dans l'app et la grosse alerte sans destinataire valide (lot 6), les services systemd (lot 11). L'API des destinataires et la règle « au moins un en service » sont au lot 4 (`marmotte/phones/`, `docs/features/modes-et-etat.md`), qui met aussi en file les messages de mode et du micro. L'API de ce module n'est pas protégée avant le lot 8.
 
 ## Architecture
 
@@ -47,7 +47,7 @@ flowchart TD
 
 *Trois chemins mènent au push service : le service, le filet de la détection (par la base) et le dernier recours (sans la base).*
 
-Le module est découpé ainsi : `models/` (`PushSubscription`, `Notification`, `Delivery`), `utils/` (file, traitement, envoi, contenu, clé VAPID), `schemas/` et `views/` (l'API et la page de test), `service.py` et `__main__.py` (le service). Les téléphones sont dans le module `marmotte/phones/` (`Phone` : nom, `receives_alerts`) ; le lot 8 y ajoutera l'appairage. `QueueSink` et `LastResort` (`marmotte/detection/`) sont le côté détection : ce sont les seuls fichiers de la détection qui importent Django, et la ligne de commande ne les charge que sans `--print`.
+Le module est découpé ainsi : `models/` (`PushSubscription`, `Notification`, `Delivery`), `utils/` (file, traitement, envoi, contenu, clé VAPID), `schemas/` et `views/` (l'API et la page de test), `service.py` et `__main__.py` (le service). Les téléphones sont dans le module `marmotte/phones/` (`Phone` : nom, `receives_alerts` ; les règles et l'API des destinataires du lot 4) ; le lot 8 y ajoutera l'appairage. `QueueSink` et `LastResort` (`marmotte/detection/`) sont le côté détection : ce sont les seuls fichiers de la détection qui importent Django, et la ligne de commande ne les charge que sans `--print`.
 
 Les trois programmes passent par l'ORM de Django, sur le même fichier `DATA_DIR/marmotte.sqlite3` (WAL, `transaction_mode` `IMMEDIATE`, attente de verrou de 5 s : `marmotte/settings/django/databases.py`). Aucun appel réseau n'a lieu dans une transaction.
 
@@ -55,7 +55,7 @@ Les trois programmes passent par l'ORM de Django, sur le même fichier `DATA_DIR
 
 ### Mise en file
 
-`enqueue(kind, event_at, …)` (`utils/queue.py`) écrit, dans une transaction, la `Notification` puis une `Delivery` `pending` par abonnement valide des destinataires. Les destinataires sont les téléphones avec `receives_alerts` et un abonnement valide (`recipients()`), figés à ce moment : un téléphone ajouté ensuite ne reçoit rien. Les messages d'information suivent les mêmes destinataires que les alertes (F-36).
+`enqueue(kind, event_at, …)` (`utils/queue.py`) écrit, dans une transaction, la `Notification` puis une `Delivery` `pending` par abonnement valide des destinataires. Les destinataires sont les téléphones avec `receives_alerts` et un abonnement valide (`recipients()`), figés à ce moment : un téléphone ajouté ensuite ne reçoit rien. Les messages d'information suivent les mêmes destinataires que les alertes (F-36), sauf « Alertes coupées » et « Alertes activées », qui ne visent que le téléphone concerné, et l'abonnement invalide, qui vise les autres destinataires. Les messages de mode et du micro (lot 4) sont mis en file par le web, dans la transaction qui écrit le mode.
 
 - Pour une alerte, l'identifiant de la notification est celui de l'`AlertEvent` : une alerte rejouée ne crée rien de plus.
 - Sans destinataire, la notification est écrite quand même, comme trace, avec un avertissement dans le journal.
@@ -86,7 +86,7 @@ Les règles, telles qu'implémentées (`utils/processing.py`) :
 
 - **Réservation.** Une seule requête SQL conditionnelle fait passer la livraison à `sending` : un seul envoyeur la gagne. Elle dure 10 s (`RESERVATION`) et est renouvelée juste avant l'envoi, pour qu'une livraison qui attend son tour derrière des envois lents ne soit pas reprise entre-temps. Passé 10 s, n'importe quel envoyeur peut la reprendre : un processus mort en plein envoi est rattrapé. Un doublon n'est possible que si le détenteur se fige pendant l'envoi ; le `Topic` du message ne remplace alors que la copie encore en attente chez Apple ou Google : un iPhone qui a déjà reçu la première copie affiche les deux.
 - **Qui prend quoi.** Le service prend les livraisons `pending` dues à chaque tour, avec une pause de 250 ms après chaque tour. Le filet de la détection ne prend que celles **dues depuis au moins 2 s** (le service ne les a pas prises : il est arrêté ou figé) et les réservations de plus de 10 s (le détenteur est mort ou figé en plein envoi). Il ne suit que les alertes écrites par son propre processus. Les deux font expirer les livraisons échues.
-- **Ordre.** Les alertes sont réservées avant les messages d'information, puis les livraisons dues depuis le plus longtemps.
+- **Ordre.** Les livraisons d'urgence haute (les alertes, et « Micro en panne » du lot 4) sont réservées avant les autres, puis les livraisons dues depuis le plus longtemps. Après un redémarrage en Surveillance avec un micro mort, « Micro en panne » peut donc arriver juste avant « Babyphone démarré en Surveillance ».
 - **Nouvelles tentatives.** Attente de 1, 2, 4, 8, 16, 32 s, puis 60 s (`BACKOFF_S`). Un `Retry-After` en secondes l'emporte, borné par l'échéance mais jamais plus court que l'attente simple. 403 est retenté (journal en ERROR) : un jeton VAPID signé par une horloge en retard (Pi allumé depuis quelques secondes) est refusé jusqu'à la synchronisation de l'heure.
 - **Fin de vie.** Une livraison expire (`expire_overdue`) quand **toutes** ces conditions sont vraies : elle attend (`pending`, ou `sending` avec une réservation de plus de 10 s), l'échéance de sa notification est passée, elle a été tentée au moins 3 fois, **et sa prochaine tentative est à l'échéance ou après**. La dernière condition est le calendrier des nouvelles tentatives : une attente est coupée à l'échéance, sans jamais être plus courte que l'attente simple (jusqu'à 60 s, `retry_delay_s`) ; une prochaine tentative à l'échéance ou après veut donc dire que le calendrier est épuisé, et une prochaine tentative encore avant l'échéance, que les tentatives ne sont pas finies. Un saut d'horloge au-delà de l'échéance (le Pi démarre avec une heure en retard, le push service refuse les jetons, puis l'heure se règle) **retarde** donc l'alerte, qui est retentée aussitôt, au lieu de la perdre ; un push service en panne plus longtemps que la garde finit toujours par l'expiration. Chaque expiration est journalisée en WARNING, avec `notification=<id> kind=… phone=<id> … attempts=N`. Un `sent` écrit par un envoyeur en retard n'est jamais annulé.
 - **Écriture d'un `sent`.** Si la base refuse l'écriture d'un résultat `sent` (verrou), elle est retentée pendant 2 s (`SENT_WRITE_WINDOW_S`) ; au-delà, une ligne ERROR nomme la livraison, qui reste réservée et sera reprise après 10 s : un doublon est alors possible (voir plus haut).
@@ -163,7 +163,7 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 }
 ```
 
-`navigate` vaut `MARMOTTE_APP_URL` suivi du chemin de la notification. Les en-têtes sont `Urgency` (`high` pour une alerte, `normal` pour une information), `TTL` et `Topic`, égal au `tag` : l'identifiant de la notification en 32 caractères hexadécimaux. Le `Topic` fait remplacer une copie encore en attente chez Apple ou Google ; le `tag` ne remplace pas une copie déjà affichée sur WebKit (iPhone), qui montre alors les deux. Les textes (D88) sont écrits au moment de la mise en file, en français, à l'heure `Europe/Paris` :
+`navigate` vaut `MARMOTTE_APP_URL` suivi du chemin de la notification. Les en-têtes sont `Urgency` (`high` pour une alerte et pour « Micro en panne », `normal` pour le reste), `TTL` et `Topic`, égal au `tag` : l'identifiant de la notification en 32 caractères hexadécimaux. Le `Topic` fait remplacer une copie encore en attente chez Apple ou Google ; le `tag` ne remplace pas une copie déjà affichée sur WebKit (iPhone), qui montre alors les deux. Les textes (D88) sont écrits au moment de la mise en file, en français, à l'heure `Europe/Paris` :
 
 | Type | Titre | Texte | Urgence | Garde | Ouvre |
 |---|---|---|---|---|---|
@@ -175,6 +175,16 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 | `recipient_removed` | Alertes coupées | Tu ne reçois plus les alertes du babyphone | `normal` | 86 400 s | `/` |
 | `subscription_invalid` | `<nom du téléphone>` ne reçoit plus les alertes | Ouvre Marmotte sur ce téléphone pour les réactiver | `normal` | 86 400 s | `/` |
 | `test` | Notification de test | Envoyée à 14:32 | `normal` | 86 400 s | `/push-test/` |
+| `sieste_started` | Sieste lancée | Alertes actives à 14:32 (la fin du compte à rebours) | `normal` | 86 400 s | `/` |
+| `silent_started` | Surveillance silencieuse | Alertes coupées depuis 14:32 | `normal` | 86 400 s | `/` |
+| `sieste_ended` | Sieste terminée | Plus d'alertes depuis 14:32 | `normal` | 86 400 s | `/` |
+| `silent_ended` | Surveillance terminée | Terminée à 14:32 | `normal` | 86 400 s | `/` |
+| `sieste_resumed` | Babyphone redémarré | Sieste reprise, alertes actives à 14:32 | `normal` | 86 400 s | `/` |
+| `silent_resumed` | Babyphone démarré en Surveillance | Les alertes restent coupées | `normal` | 86 400 s | `/` |
+| `mic_failed` | Micro en panne | Les alertes ne fonctionnent plus depuis 14:32 | `high` | 86 400 s | `/` |
+| `mic_restored` | Micro rétabli | Les alertes fonctionnent à nouveau | `normal` | 86 400 s | `/` |
+| `mic_restored_silent` | Micro rétabli | Tu peux relancer la sieste | `normal` | 86 400 s | `/` |
+| `recipient_added` | Alertes activées | Tu reçois les alertes du babyphone | `normal` | 86 400 s | `/` |
 
 ### Clé VAPID
 
@@ -182,7 +192,7 @@ La clé privée est dans `DATA_DIR/vapid_private.pem` (droits 600), créée par 
 
 ### Destinataires et abonnements invalides
 
-- **Retirer un destinataire** (F-35) : `remove_recipient(phone)` passe `receives_alerts` à faux et met en file « Alertes coupées » pour ce seul téléphone. Elle ne contrôle pas la règle « au moins un en Sieste » : c'est l'API du lot 4.
+- **Retirer un destinataire** (F-35) : `remove_recipient(phone)` passe `receives_alerts` à faux et met en file « Alertes coupées » pour ce seul téléphone, sans rien contrôler. Les règles sont dans `marmotte/phones/utils/recipients.py` (lot 4) : `set_receives_alerts()` ne fait rien pour un téléphone déjà dans l'état demandé, donc **retirer deux fois le même téléphone n'envoie qu'un « Alertes coupées »** ; elle refuse de retirer le dernier destinataire pendant que le babyphone est en service (409 `last_recipient`) ; remettre un téléphone met en file « Alertes activées » pour lui seul. `take_alerts()` (« Je prends les alertes », F-33) laisse ce téléphone seul destinataire et prévient les autres.
 - **Abonnement mort** (F-37) : à un 404 ou 410, la livraison passe `gone`, l'abonnement reçoit `invalid_at` et `invalid_reason`, et les autres destinataires valides reçoivent « `<nom>` ne reçoit plus les alertes ». S'il n'en reste aucun, un avertissement va au journal. **Avec Apple, ce n'est pas garanti** : pour une app retirée de l'écran d'accueil, Apple a continué de répondre 201 (essai du 2026-11-30), donc aucun 410 et personne n'est prévenu (voir « Points d'attention »).
 - Un abonnement invalide redevient valide quand le téléphone renvoie **le même abonnement** (la même adresse). Une app supprimée puis réinstallée reçoit une nouvelle adresse : elle crée un nouveau `Phone`, et l'ancien abonnement reste invalide.
 - Un abonnement n'est accepté que pour `*.push.apple.com`, `fcm.googleapis.com` ou `updates.push.services.mozilla.com`, en https sur le port 443 (`utils/endpoints.py`, une seule expression régulière sur l'adresse entière : un lecteur d'adresse et le client HTTP peuvent lire différemment une adresse tordue, et ce qui est contrôlé doit être exactement ce qui est appelé), et l'envoyeur le re-vérifie : sans cela, n'importe qui sur le réseau local ferait envoyer des requêtes par le Pi vers l'adresse de son choix. Les clés doivent être en base64url, comme `PushSubscription.toJSON()` les donne : `p256dh` de 65 octets, `auth` de 16 octets.
@@ -290,12 +300,14 @@ Recette à la main sans téléphone : lancer le service et le serveur de dev (r�
 | `backend/marmotte/detection/queue_sink.py` | `QueueSink` : écriture, filet, arrêt |
 | `backend/marmotte/detection/last_resort.py` | Dernier recours, depuis la mémoire |
 | `backend/marmotte/phones/models/` | `Phone` |
+| `backend/marmotte/phones/utils/recipients.py`, `views/phone.py` | Règles des destinataires (lot 4) : retrait, « Je prends les alertes », refus de lancer sans destinataire ; `/api/phones` |
+| `backend/marmotte/modes/utils/actions.py`, `backend/marmotte/status/utils/mic_incidents.py` | Mise en file des messages de mode et du micro (lot 4) |
 | `backend/marmotte/settings/project/notifications.py`, `settings/django/databases.py` | Réglages des notifications, base partagée |
 | `backend/marmotte/common/enums.py` | `NotificationKind` |
 | `backend/.env.example` | Variables d'exemple |
 
 ## Références
 
-- Issue #5 (lot 3) ; plan : `docs/plans/2026-11-26-lot-3-notifications.md`, conception : `docs/plans/2026-11-26-lot-3-notifications-design.md`.
+- Issue #5 (lot 3) ; plan : `docs/plans/2026-11-26-lot-3-notifications.md`, conception : `docs/plans/2026-11-26-lot-3-notifications-design.md`. Issue #6 (lot 4) : les messages de mode et les destinataires, `docs/plans/2026-11-30-lot-4-web-socle.md`.
 - Décisions et propositions : D23, D82, D88, D95, D96, D97, D98, D99, P63, P73 (amendé le 2026-11-26) ; exigences F-24, F-26, F-35, F-36, F-37.
-- Voir aussi : `docs/technique/choix-techniques-et-architecture.md` (§ 8.3, § 9.1, § 9.3), `docs/fonctionnel/specs-fonctionnelles.md` (F-26, § 15), `docs/runbooks/tester-les-notifications-sur-iphone.md`, `docs/features/detection-des-pleurs.md`.
+- Voir aussi : `docs/technique/choix-techniques-et-architecture.md` (§ 8.3, § 9.1, § 9.3), `docs/fonctionnel/specs-fonctionnelles.md` (F-26, § 15), `docs/runbooks/tester-les-notifications-sur-iphone.md`, `docs/features/detection-des-pleurs.md`, `docs/features/modes-et-etat.md`.
