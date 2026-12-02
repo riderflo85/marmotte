@@ -1,0 +1,414 @@
+from datetime import UTC
+from datetime import datetime
+
+import pytest
+from pytest_django import Settings
+
+from marmotte.common.boot import BootReading
+from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import MicStatus
+from marmotte.common.enums import MicTestState
+from marmotte.common.enums import NotificationKind
+from marmotte.common.enums import Service
+from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
+from marmotte.common.live_status import LiveStatus
+from marmotte.modes.models import ModeState
+from marmotte.modes.tests.factories import queued_kinds
+from marmotte.modes.tests.factories import set_mode_state
+from marmotte.modes.utils.actions import launch_silent
+from marmotte.notifications.models import Notification
+from marmotte.notifications.tests.factories import make_phone
+from marmotte.status.runtime import WebRuntime
+from marmotte.status.schemas import StateOut
+from marmotte.status.tests.fakes import HOP_OFFSETS_S
+from marmotte.status.tests.fakes import FakeBootClock
+from marmotte.status.tests.fakes import FakeProbe
+from marmotte.status.tests.fakes import make_live
+from marmotte.status.tests.fakes import make_runtime
+from marmotte.status.tests.fakes import write_live
+from marmotte.status.utils.web_loop import WebLoop
+from marmotte.status.utils.web_loop import is_ready
+
+NOW = datetime(2026, 12, 2, 14, 32, 45, tzinfo=UTC)
+"""The time of the day the loop reads: it only gives the time of the notifications."""
+
+
+class Round:
+    """A loop of the web on a runtime of doubles, and the way to run one round of it at a given uptime."""
+
+    def __init__(self, settings: Settings, camera: FakeProbe | None = None, network: FakeProbe | None = None) -> None:
+        self.settings = settings
+        self.clock = FakeBootClock()
+        self.runtime: WebRuntime = make_runtime(self.clock, camera, network)
+        self.loop = WebLoop(self.runtime, clock=lambda: NOW, monotonic=lambda: 1234.5)
+
+    def run(self, uptime_s: float, live: LiveStatus | None = None, *, loop: WebLoop | None = None) -> StateOut:
+        """Set the boot clock to ``uptime_s``, write ``live`` (no file for ``None``), and run one round."""
+        self.clock.uptime_s = uptime_s
+        if live is None:
+            (self.settings.RUN_DIR / LIVE_STATUS_FILE_NAME).unlink(missing_ok=True)
+        else:
+            write_live(self.settings.RUN_DIR, live)
+        return (self.loop if loop is None else loop).run_once()
+
+    def run_healthy(self, uptime_s: float) -> StateOut:
+        """Run a round with a detection that hears a real signal."""
+        return self.run(uptime_s, make_live(uptime_s))
+
+    def run_silent(self, uptime_s: float) -> StateOut:
+        """Run a round with a detection that reports a silent micro."""
+        return self.run(uptime_s, make_live(uptime_s, mic_silent=True))
+
+
+@pytest.fixture
+def rounds(settings: Settings) -> Round:
+    """A loop of the web on doubles: the boot ``b``, camera and network ``ok``."""
+    return Round(settings)
+
+
+@pytest.fixture
+def recipient() -> None:
+    """A phone that receives the alerts and has a valid subscription: the notifications have somewhere to go."""
+    make_phone("iPhone")
+
+
+class TestIsReady:
+    @pytest.mark.parametrize(
+        ("mic", "camera", "network", "ready"),
+        [
+            (MicStatus.OK, ComponentStatus.OK, ComponentStatus.OK, True),
+            (MicStatus.UNKNOWN, ComponentStatus.OK, ComponentStatus.OK, False),
+            (MicStatus.SILENT, ComponentStatus.OK, ComponentStatus.OK, False),
+            (MicStatus.OK, ComponentStatus.UNKNOWN, ComponentStatus.OK, False),
+            (MicStatus.OK, ComponentStatus.FAILED, ComponentStatus.OK, False),
+            (MicStatus.OK, ComponentStatus.OK, ComponentStatus.UNKNOWN, False),
+            (MicStatus.OK, ComponentStatus.OK, ComponentStatus.FAILED, False),
+        ],
+    )
+    def test_needs_the_three_parts(
+        self, mic: MicStatus, camera: ComponentStatus, network: ComponentStatus, ready: bool
+    ) -> None:
+        """The babyphone is ready only when the micro, the camera and the network all work."""
+        # WHEN / THEN
+        assert is_ready(mic, camera, network) is ready
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("recipient")
+class TestStartUp:
+    def test_waits_for_camera(self, settings: Settings) -> None:
+        """The camera is not known yet and the two minutes are not over: the babyphone stays in ``starting``."""
+        # GIVEN
+        set_mode_state(boot_id="")
+        rounds = Round(settings, camera=FakeProbe(ComponentStatus.UNKNOWN))
+        # WHEN
+        state = rounds.run_healthy(60.0)
+        # THEN
+        assert state.mode == "starting"
+        assert ModeState.load().boot_id == ""
+
+    def test_ready_before_two_minutes(self, rounds: Round) -> None:
+        """The micro, the camera and the network work: the start-up is done at once, without waiting for two minutes."""
+        # GIVEN
+        set_mode_state(boot_id="")
+        # WHEN
+        state = rounds.run_healthy(40.0)
+        # THEN
+        assert state.mode == "setup"
+        assert ModeState.load().boot_id == "b"
+
+    def test_two_minutes_without_camera(self, settings: Settings) -> None:
+        """After two minutes the babyphone stops waiting for the camera, which is shown as failed or unknown."""
+        # GIVEN
+        set_mode_state(boot_id="")
+        rounds = Round(settings, camera=FakeProbe(ComponentStatus.UNKNOWN))
+        # WHEN
+        state = rounds.run_healthy(120.0)
+        # THEN
+        assert state.mode == "setup"
+        assert state.camera.status == "unknown"
+        assert ModeState.load().boot_id == "b"
+
+    def test_two_minutes_without_detection(self, rounds: Round) -> None:
+        """A detection that never came does not keep the babyphone in ``starting`` for ever."""
+        # GIVEN
+        set_mode_state(boot_id="")
+        # WHEN
+        state = rounds.run(120.0, None)
+        # THEN
+        assert state.mode == "setup"
+        assert state.mic.status == "unknown"
+
+    def test_resume_notifies_once(self, rounds: Round) -> None:
+        """A Sieste in service before the reboot resumes with one « sieste reprise », however many rounds follow."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, boot_id="old", countdown_ends_at_s=5000.0)
+        # WHEN
+        first = rounds.run_healthy(40.0)
+        second = rounds.run_healthy(40.5)
+        # THEN
+        assert first.mode == "countdown"
+        assert second.mode == "countdown"
+        assert queued_kinds() == [NotificationKind.SIESTE_RESUMED]
+
+    def test_resume_with_a_dead_micro_notifies_the_failure_once(self, rounds: Round) -> None:
+        """After two minutes with a silent micro, a resumed Sieste tells « Micro en panne » once, not the resume."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, boot_id="old", countdown_ends_at_s=5000.0)
+        # WHEN
+        rounds.run_silent(120.0)
+        rounds.run_silent(120.5)
+        rounds.run_silent(121.0)
+        # THEN
+        assert queued_kinds() == [NotificationKind.MIC_FAILED]
+        assert ModeState.load().mic_failure_notified is True
+
+    def test_web_restart_in_same_boot_changes_nothing(self, rounds: Round) -> None:
+        """A web service that restarts during the boot it already handled sends nothing and keeps the countdown."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=130.0, countdown_s=30)
+        # WHEN
+        state = rounds.run_healthy(100.0)
+        restarted = rounds.run(100.5, make_live(100.5), loop=WebLoop(rounds.runtime, clock=lambda: NOW))
+        # THEN
+        assert state.mode == "countdown"
+        assert restarted.mode == "countdown"
+        assert Notification.objects.count() == 0
+        assert ModeState.load().countdown_ends_at_s == 130.0
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("recipient")
+class TestMicIncidents:
+    def test_failure_in_sieste_notifies_once(self, rounds: Round) -> None:
+        """A silent micro during the Sieste tells « Micro en panne » once, however many rounds follow."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        # WHEN
+        rounds.run_silent(100.0)
+        rounds.run_silent(100.5)
+        state = rounds.run_silent(101.0)
+        # THEN
+        assert state.mic.status == "silent"
+        assert queued_kinds() == [NotificationKind.MIC_FAILED]
+        assert ModeState.load().mic_failure_notified is True
+
+    def test_restored_after_five_seconds(self, rounds: Round) -> None:
+        """After the failure, a micro that works for 4.9 s tells nothing; at 5.0 s, « Micro rétabli »."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0, mic_failure_notified=True)
+        rounds.run_healthy(100.0)
+        # WHEN
+        rounds.run_healthy(104.9)
+        before = queued_kinds()
+        rounds.run_healthy(105.0)
+        # THEN
+        assert before == []
+        assert queued_kinds() == [NotificationKind.MIC_RESTORED]
+        assert ModeState.load().mic_failure_notified is False
+
+    def test_restored_in_silent_mode(self, rounds: Round) -> None:
+        """In the silent watch, the end of the failure says that the Sieste can be launched again."""
+        # GIVEN
+        set_mode_state(Service.SILENT, mic_failure_notified=True)
+        rounds.run_healthy(100.0)
+        # WHEN
+        rounds.run_healthy(105.0)
+        # THEN
+        assert queued_kinds() == [NotificationKind.MIC_RESTORED_SILENT]
+
+    def test_restored_after_end_of_service(self, rounds: Round) -> None:
+        """The service ended during the failure: the end of the failure is still told, with the silent text."""
+        # GIVEN
+        set_mode_state(Service.NONE, mic_failure_notified=True)
+        rounds.run_healthy(100.0)
+        # WHEN
+        rounds.run_healthy(105.0)
+        # THEN
+        assert queued_kinds() == [NotificationKind.MIC_RESTORED_SILENT]
+        assert ModeState.load().mic_failure_notified is False
+
+    def test_failure_in_setup_is_not_notified(self, rounds: Round) -> None:
+        """Nothing is launched: a silent micro is shown in the app and nobody is told."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        # WHEN
+        rounds.run_silent(100.0)
+        rounds.run_silent(100.5)
+        # THEN
+        assert queued_kinds() == []
+        assert ModeState.load().mic_failure_notified is False
+
+    def test_launch_silent_with_failed_micro_notifies(self, rounds: Round) -> None:
+        """The silent watch launched with a micro already in failure tells « Micro en panne » right after."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        rounds.run_silent(100.0)
+        launch_silent(BootReading("b", 100.0), now=NOW)
+        # WHEN
+        rounds.run_silent(100.5)
+        rounds.run_silent(101.0)
+        # THEN
+        assert queued_kinds() == [NotificationKind.MIC_FAILED, NotificationKind.SILENT_STARTED]
+
+    def test_detection_restart_with_dead_micro_sends_no_restored(self, rounds: Round) -> None:
+        """A detection that restarts on a dead micro never makes the micro ``ok``: « Micro rétabli » is not sent."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        rounds.run_silent(100.0)
+
+        def restarted(uptime_s: float, listening_s: float) -> LiveStatus:
+            """The file of a new detection process that listens for ``listening_s`` and hears nothing (-120 dBFS)."""
+            return LiveStatus(
+                pid=999,
+                boot_id="b",
+                uptime_s=uptime_s,
+                listening_s=listening_s,
+                level_db=-120.0,
+                floor_db=-120.0,
+                mic_silent=False,
+                recent=tuple((uptime_s - offset_s, -120.0) for offset_s in HOP_OFFSETS_S),
+            )
+
+        # WHEN
+        rounds.run(101.0, restarted(101.0, 0.5))
+        rounds.run(105.0, restarted(105.0, 4.5))
+        state = rounds.run(110.0, restarted(110.0, 9.0))
+        # THEN
+        assert state.mic.status == "unknown"
+        assert queued_kinds() == [NotificationKind.MIC_FAILED]
+        assert ModeState.load().mic_failure_notified is True
+
+    def test_no_duplicate_after_web_restart(self, rounds: Round) -> None:
+        """The incident is already notified in the database: a web service that restarts does not tell it again."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0, mic_failure_notified=True)
+        # WHEN
+        rounds.run_silent(100.0)
+        rounds.run(100.5, make_live(100.5, mic_silent=True), loop=WebLoop(rounds.runtime, clock=lambda: NOW))
+        # THEN
+        assert queued_kinds() == []
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("recipient")
+class TestMicTestInLoop:
+    def test_failed_test_marks_micro_failed(self, rounds: Round) -> None:
+        """A noise test that ends without a loud enough hop puts the micro out of order, and the state says so."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        quiet = make_live(100.0, level_db=-58.0, floor_db=-60.0)
+        rounds.run(100.0, quiet)
+        rounds.runtime.tester.start(quiet, BootReading("b", 100.0))
+        # WHEN
+        state = rounds.run(105.0, make_live(105.0, level_db=-58.0, floor_db=-60.0))
+        # THEN
+        assert ModeState.load().mic_test_failed is True
+        assert state.mic_test.state == "failed"
+        assert state.mic.status == "test_failed"
+
+    def test_passed_test_clears_flag(self, rounds: Round) -> None:
+        """A noise test that succeeds puts the micro back in order, and the state says so."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        ModeState.objects.update(mic_test_failed=True)
+        loud = make_live(100.0, level_db=-40.0, floor_db=-60.0)
+        rounds.run(100.0, loud)
+        rounds.runtime.tester.start(loud, BootReading("b", 100.0))
+        # WHEN
+        state = rounds.run(105.0, make_live(105.0, level_db=-40.0, floor_db=-60.0))
+        # THEN
+        assert ModeState.load().mic_test_failed is False
+        assert state.mic_test.state == "passed"
+        assert state.mic.status == "ok"
+
+    def test_unavailable_test_changes_nothing(self, rounds: Round) -> None:
+        """A test that could not be judged (the detection restarted) leaves the micro as it was."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        ModeState.objects.update(mic_test_failed=True)
+        loud = make_live(100.0)
+        rounds.run(100.0, loud)
+        rounds.runtime.tester.start(loud, BootReading("b", 100.0))
+        # WHEN
+        state = rounds.run(102.0, make_live(102.0, pid=4321))
+        # THEN
+        assert state.mic_test.state == MicTestState.UNAVAILABLE
+        assert ModeState.load().mic_test_failed is True
+
+    def test_failed_test_in_service_notifies_the_failure(self, rounds: Round) -> None:
+        """The failed test is a failure of the micro like any other: the same round tells « Micro en panne »."""
+        # GIVEN
+        set_mode_state(Service.SILENT)
+        quiet = make_live(100.0, level_db=-58.0, floor_db=-60.0)
+        rounds.run(100.0, quiet)
+        rounds.runtime.tester.start(quiet, BootReading("b", 100.0))
+        # WHEN
+        rounds.run(105.0, make_live(105.0, level_db=-58.0, floor_db=-60.0))
+        # THEN
+        assert queued_kinds() == [NotificationKind.MIC_FAILED]
+
+
+class ApiLikeProbe(FakeProbe):
+    """A probe that, when first asked, does what a request of the parents does: it launches the silent watch.
+
+    The loop reads the camera after it read the row, so the launch falls between its read and its writes.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._launched = False
+
+    def status(self) -> ComponentStatus:
+        if not self._launched:
+            self._launched = True
+            ModeState.objects.update(service=Service.SILENT.value, countdown_ends_at_s=None)
+        return super().status()
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("recipient")
+class TestCameraInLoop:
+    def test_accepted_failure_is_cleared_when_camera_returns(self, settings: Settings) -> None:
+        """The accepted failure stays while the camera is down, and is forgotten once it works again."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        ModeState.objects.update(camera_failure_accepted=True)
+        camera = FakeProbe(ComponentStatus.FAILED)
+        rounds = Round(settings, camera=camera)
+        # WHEN
+        down = rounds.run_healthy(100.0)
+        camera.value = ComponentStatus.OK
+        back = rounds.run_healthy(100.5)
+        # THEN
+        assert down.camera.failure_accepted is True
+        assert back.camera.failure_accepted is False
+        assert ModeState.load().camera_failure_accepted is False
+
+    def test_change_made_through_the_api_during_a_round_is_kept(self, settings: Settings) -> None:
+        """The loop writes only its own fields: a launch made since it read the row is not written over."""
+        # GIVEN: the row read by the loop says nothing is launched and the camera failure is accepted
+        set_mode_state(Service.NONE)
+        ModeState.objects.update(camera_failure_accepted=True)
+        rounds = Round(settings, camera=ApiLikeProbe())
+        # WHEN
+        rounds.run_healthy(100.0)
+        # THEN
+        saved = ModeState.load()
+        assert saved.camera_failure_accepted is False
+        assert saved.service == Service.SILENT
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("recipient")
+class TestRunOnce:
+    def test_stores_latest_state(self, rounds: Round) -> None:
+        """The state of the round is returned and kept, with the instant it was built, for the event stream."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        # WHEN
+        state = rounds.run_healthy(100.0)
+        # THEN
+        assert rounds.runtime.latest_state is state
+        assert rounds.runtime.latest_at_s == 1234.5
+        assert state.mode == "setup"
