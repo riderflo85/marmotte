@@ -1,5 +1,6 @@
 """The test with a noise made by the parent: 5 seconds in which the micro has to hear a sound well above the room."""
 
+import logging
 import math
 import threading
 
@@ -8,6 +9,8 @@ from marmotte.common.boot import BootReading
 from marmotte.common.enums import MicTestState
 from marmotte.common.enums import RefusalCode
 from marmotte.common.live_status import LiveStatus
+
+logger = logging.getLogger(__name__)
 
 MIC_TEST_DURATION_S = 5.0
 """Length of the test, in seconds of the boot clock."""
@@ -49,7 +52,8 @@ class MicTester:
         Raise ``ActionRefused``, in this order, with ``TEST_RUNNING`` if a test is running, with
         ``DETECTION_UNAVAILABLE`` if ``live`` (the fresh live status) is ``None`` (without the detection there is no
         floor to compare with), or with ``DETECTION_STARTING`` if the detection has listened for less than
-        ``MIC_TEST_MIN_LISTENING_S``. A refusal changes nothing.
+        ``MIC_TEST_MIN_LISTENING_S``. A refusal changes nothing and writes nothing in the log; a test that starts writes
+        one INFO line with the noise floor of the start.
         """
         with self._lock:
             if self._state is MicTestState.RUNNING:
@@ -64,6 +68,7 @@ class MicTester:
             self._floor_db = live.floor_db
             self._loudest_db = -math.inf
             self._state = MicTestState.RUNNING
+        logger.info("Noise test started: floor_db=%.1f", live.floor_db)
 
     def tick(self, live: LiveStatus | None, boot: BootReading) -> MicTestState | None:
         """Return the result of the test, once, when it is known; ``None`` while it is not.

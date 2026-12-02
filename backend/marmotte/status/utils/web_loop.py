@@ -4,6 +4,7 @@ The loop runs one round every ``LOOP_EVERY_S`` seconds (the task that waits and 
 round is a plain synchronous function, so it is tested without ``asyncio``.
 """
 
+import logging
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -24,6 +25,8 @@ from marmotte.status.utils.mic import mic_status
 from marmotte.status.utils.mic_incidents import MicIncidentTracker
 from marmotte.status.utils.state import build_state
 
+logger = logging.getLogger(__name__)
+
 LOOP_EVERY_S = 0.5
 """Seconds between two rounds of the loop of the web service."""
 
@@ -37,6 +40,17 @@ def _save_flag(row: ModeState, field: str, value: bool) -> None:
     """Write the one flag ``field`` of ``row``, and nothing else: the API may have changed another field meanwhile."""
     setattr(row, field, value)
     row.save(update_fields=[field, "updated_at"])
+
+
+def _log_test_result(result: MicTestState) -> None:
+    """Write the result of the noise test in the log, once: the tester gives each result one time, to one round."""
+    match result:
+        case MicTestState.PASSED:
+            logger.info("Noise test passed")
+        case MicTestState.FAILED:
+            logger.warning("Noise test failed: the micro is out of order until a passing test")
+        case MicTestState.UNAVAILABLE:
+            logger.info("Noise test unavailable: it could not be judged")
 
 
 class WebLoop:
@@ -67,6 +81,9 @@ class WebLoop:
         3. the incidents of the micro (``MicIncidentTracker``), with the state of the micro after the test;
         4. the failure of the camera accepted by a parent, forgotten once the camera works again.
 
+        A round writes in the log only what happened in it: the start-up, the result of the noise test, a micro incident
+        told, an accepted failure of the camera forgotten. A round with nothing to do writes nothing.
+
         The round writes only the fields it owns (``mic_test_failed``, ``mic_failure_notified``,
         ``camera_failure_accepted``, and what ``start_boot`` writes in its own transaction), never the whole row read
         at the start: an action of the parents may have changed the mode since, and a whole-row save would undo it.
@@ -84,11 +101,14 @@ class WebLoop:
             start_boot(boot, mic, now=now)
             row = ModeState.load()
 
-        match runtime.tester.tick(live, boot):
+        result = runtime.tester.tick(live, boot)
+        match result:
             case MicTestState.FAILED if not row.mic_test_failed:
                 _save_flag(row, "mic_test_failed", True)
             case MicTestState.PASSED if row.mic_test_failed:
                 _save_flag(row, "mic_test_failed", False)
+        if result is not None:
+            _log_test_result(result)
         mic = mic_status(live, row.mic_test_failed)
 
         mode = effective_mode(row.snapshot(), boot)
@@ -96,6 +116,7 @@ class WebLoop:
 
         if camera == ComponentStatus.OK and row.camera_failure_accepted:
             _save_flag(row, "camera_failure_accepted", False)
+            logger.info("Accepted camera failure cleared: the camera is back")
 
         state = build_state(runtime)
         # The state first: a reader that sees the new instant finds the new state, never an old one behind it.

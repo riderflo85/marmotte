@@ -1,8 +1,10 @@
+import logging
 from datetime import UTC
 from datetime import datetime
 
 import pytest
 
+from marmotte.base.tests.log_lines import log_lines
 from marmotte.common.boot import BootReading
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import Mode
@@ -18,6 +20,10 @@ from marmotte.status.utils.mic_incidents import MicIncidentTracker
 
 NOW = datetime(2026, 12, 2, 14, 32, 45, tzinfo=UTC)
 """The instant given to ``step``: the time of the notifications it queues."""
+
+
+LOGGER = "marmotte.status"
+"""The logger the tracker writes to, and the ones below it."""
 
 
 def boot_at(uptime_s: float, boot_id: str = "b") -> BootReading:
@@ -46,6 +52,29 @@ class TestMicIncidentTrackerFailure:
         assert Notification.objects.get().event_at == NOW
         assert state.mic_failure_notified is True
         assert ModeState.load().mic_failure_notified is True
+
+    def test_failure_logs_a_warning_once(self, caplog: pytest.LogCaptureFixture) -> None:
+        """The failure told writes one WARNING line with the micro status, and the rounds that follow write none."""
+        # GIVEN
+        state = set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        tracker = MicIncidentTracker()
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW)
+            tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.5), NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.WARNING, "Mic failure queued: mic=silent")]
+
+    def test_nothing_told_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """An incident already told (by another writer, since the row was read) is not an event: no line."""
+        # GIVEN
+        state = set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        ModeState.objects.update(mic_failure_notified=True)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            MicIncidentTracker().step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
 
     @pytest.mark.parametrize("mic", [MicStatus.SILENT, MicStatus.TEST_FAILED])
     def test_both_failures_count(self, mic: MicStatus) -> None:
@@ -181,6 +210,33 @@ class TestMicIncidentTrackerRestore:
         tracker.step(state, mode, MicStatus.OK, boot_at(105.0), NOW)
         # THEN
         assert queued_kinds() == [kind]
+
+    @pytest.mark.parametrize(
+        ("service", "countdown_ends_at_s", "mode", "text"),
+        [
+            (Service.SIESTE, 50.0, Mode.SIESTE, "sieste"),
+            (Service.SILENT, None, Mode.SILENT, "silent"),
+        ],
+    )
+    def test_restored_logs_which_text_was_queued(
+        self,
+        service: Service,
+        countdown_ends_at_s: float | None,
+        mode: Mode,
+        text: str,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The return of the micro writes one INFO line that says which text was queued, once."""
+        # GIVEN
+        state = set_mode_state(service, countdown_ends_at_s=countdown_ends_at_s, mic_failure_notified=True)
+        tracker = MicIncidentTracker()
+        tracker.step(state, mode, MicStatus.OK, boot_at(100.0), NOW)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            tracker.step(state, mode, MicStatus.OK, boot_at(105.0), NOW)
+            tracker.step(state, mode, MicStatus.OK, boot_at(105.5), NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, f"Mic restored queued: text={text}")]
 
     def test_interruption_restarts_the_count(self) -> None:
         """Any status other than ``ok`` restarts the five seconds, even the one of a micro that is being checked."""

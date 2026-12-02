@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
@@ -5,6 +6,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
+from marmotte.base.tests.log_lines import log_lines
 from marmotte.base.utils.errors import ActionRefused
 from marmotte.common.boot import BootReading
 from marmotte.common.enums import MicStatus
@@ -34,6 +36,9 @@ NOW = datetime(2026, 11, 30, 14, 32, 45, tzinfo=UTC)
 
 BOOT = BootReading("b", 10.0)
 """The boot the tests run in, 10 s after the Pi was switched on, whose start-up the web service has done."""
+
+LOGGER = "marmotte.modes"
+"""The logger the actions write to, and the ones below it."""
 
 RUNNING_ENDS_AT_S = {"countdown": 40.0, "sieste": 5.0}
 """End of the countdown that puts the Sieste in ``countdown`` or in ``sieste`` at the uptime of ``BOOT``."""
@@ -76,6 +81,26 @@ class TestLaunchSieste:
         assert notification.event_at == NOW + timedelta(seconds=30)
         end_time = timezone.localtime(NOW + timedelta(seconds=30)).strftime("%H:%M")
         assert notification.body == f"Alertes actives à {end_time}"
+
+    def test_logs_the_launch(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A launch writes one INFO line with the length and the end of the countdown (uptime)."""
+        # GIVEN
+        set_mode_state()
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            launch_sieste(BOOT, MicStatus.OK, countdown_s=45, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, "Sieste launched: countdown_s=45 ends_at_s=55.0")]
+
+    def test_refusal_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A refused launch is an expected answer, not an event: nothing is logged."""
+        # GIVEN
+        set_mode_state()
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(ActionRefused):
+            launch_sieste(BOOT, MicStatus.SILENT, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
 
     def test_uses_a_changed_preference(self) -> None:
         """The length comes from the setting as it is now, not from the one of the last launch."""
@@ -256,6 +281,26 @@ class TestLaunchSilent:
         assert queued_kinds() == [NotificationKind.SILENT_STARTED]
         assert Notification.objects.get().event_at == NOW
 
+    def test_logs_the_launch(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A launch writes one INFO line."""
+        # GIVEN
+        set_mode_state()
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            launch_silent(BOOT, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, "Silent watch launched")]
+
+    def test_refusal_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A refused launch is an expected answer, not an event: nothing is logged."""
+        # GIVEN
+        set_mode_state(Service.SILENT)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(ActionRefused):
+            launch_silent(BOOT, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
+
     def test_from_sieste(self) -> None:
         """The silent watch replaces a Sieste in its countdown, and the end of the countdown is cleared."""
         # GIVEN
@@ -359,6 +404,27 @@ class TestEndService:
         assert effective_mode(saved.snapshot(), BOOT) == Mode.SETUP
         assert queued_kinds() == [NotificationKind.SIESTE_ENDED]
         assert Notification.objects.get().event_at == NOW
+
+    @pytest.mark.parametrize("service", [Service.SIESTE, Service.SILENT])
+    def test_logs_which_service_ended(self, service: Service, caplog: pytest.LogCaptureFixture) -> None:
+        """Ending a service writes one INFO line that says which one ended."""
+        # GIVEN
+        set_mode_state(service, countdown_ends_at_s=RUNNING_ENDS_AT_S["sieste"] if service == Service.SIESTE else None)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            end_service(BOOT, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, f"Service ended: service={service.value}")]
+
+    def test_refusal_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Nothing was launched: the refusal is an expected answer, not an event, and nothing is logged."""
+        # GIVEN
+        set_mode_state()
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(ActionRefused):
+            end_service(BOOT, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
 
     def test_ends_countdown(self) -> None:
         """A Sieste can be ended during its countdown, and it is still « Sieste terminée »."""
@@ -476,6 +542,27 @@ class TestMaintenance:
         assert saved.service == Service.SILENT
         assert effective_mode(saved.snapshot(), BOOT) == Mode.SILENT
         assert Notification.objects.count() == 0
+
+    def test_logs_entering_and_leaving(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Entering the maintenance and leaving it each write one INFO line."""
+        # GIVEN
+        set_mode_state()
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            enter_maintenance(BOOT)
+            leave_maintenance()
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, "Maintenance entered"), (logging.INFO, "Maintenance left")]
+
+    def test_refused_entry_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """An update refused during a Sieste is an expected answer, not an event: nothing is logged."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=RUNNING_ENDS_AT_S["sieste"])
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(ActionRefused):
+            enter_maintenance(BOOT)
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
 
     def test_from_setup(self) -> None:
         """An update can start when nothing is in service."""

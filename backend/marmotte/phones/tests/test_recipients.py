@@ -1,3 +1,4 @@
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC
@@ -7,6 +8,7 @@ import pytest
 from django.db import connections
 from django.utils import timezone
 
+from marmotte.base.tests.log_lines import log_lines
 from marmotte.base.utils.errors import ActionRefused
 from marmotte.common.enums import NotificationKind
 from marmotte.common.enums import RefusalCode
@@ -20,6 +22,9 @@ from marmotte.phones.models import Phone
 from marmotte.phones.utils.recipients import launch_refusal
 from marmotte.phones.utils.recipients import set_receives_alerts
 from marmotte.phones.utils.recipients import take_alerts
+
+LOGGER = "marmotte.phones"
+"""The logger the rules of the recipients write to, and the ones below it."""
 
 NOW = datetime(2026, 11, 30, 14, 32, tzinfo=UTC)
 """The instant given to the functions, which a test never waits for."""
@@ -143,6 +148,44 @@ class TestSetReceivesAlerts:
         # THEN
         assert _sent(NotificationKind.RECIPIENT_ADDED) == [(phone.pk,)]
 
+    def test_adding_and_removing_log_the_phone_by_its_id(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Turning the alerts on, then off, writes one INFO line each, with the id of the phone and not its name."""
+        # GIVEN
+        phone = make_phone("iPhone", receives_alerts=False)
+        make_phone("Pixel")
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            set_receives_alerts(phone, True, now=NOW)
+            set_receives_alerts(phone, False, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [
+            (logging.INFO, f"Recipient added: phone={phone.pk}"),
+            (logging.INFO, f"Recipient removed: phone={phone.pk}"),
+        ]
+
+    def test_no_change_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A phone already in the requested state is left alone: no line."""
+        # GIVEN
+        phone = make_phone("iPhone")
+        muted = make_phone("Pixel", receives_alerts=False)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            set_receives_alerts(phone, True, now=NOW)
+            set_receives_alerts(muted, False, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
+
+    def test_refusal_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Muting the last recipient in service is an expected answer, not an event: no line."""
+        # GIVEN
+        phone = make_phone("iPhone")
+        _launch(Service.SILENT)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(ActionRefused):
+            set_receives_alerts(phone, False, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
+
     def test_unknown_phone_is_refused_by_the_database(self) -> None:
         """A phone deleted in the meantime raises ``Phone.DoesNotExist`` instead of being written again."""
         # GIVEN
@@ -184,6 +227,31 @@ class TestTakeAlerts:
         assert [(each.pk, each.receives_alerts) for each in phones] == [(phone.pk, True), (other.pk, False)]
         assert _sent(NotificationKind.RECIPIENT_ADDED) == [(phone.pk,)]
         assert _sent(NotificationKind.RECIPIENT_REMOVED) == [(other.pk,)]
+
+    def test_logs_the_phone_and_the_phones_removed(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Taking the alerts writes one INFO line: the phone, whether it was added, the ids of the phones removed."""
+        # GIVEN
+        phone = make_phone("iPhone", receives_alerts=False)
+        other = make_phone("Pixel")
+        third = make_phone("iPad")
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            take_alerts(phone, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [
+            (logging.INFO, f"Alerts taken: phone={phone.pk} added=True removed_phones={[other.pk, third.pk]}")
+        ]
+
+    def test_taking_again_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A phone that is already the only recipient changes nothing: no line."""
+        # GIVEN
+        phone = make_phone("iPhone")
+        make_phone("Pixel", receives_alerts=False)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            take_alerts(phone, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
 
     def test_works_in_service(self) -> None:
         """In service, taking the alerts is allowed: this phone stays a recipient, so there is always one."""

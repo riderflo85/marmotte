@@ -1,5 +1,6 @@
 """The incidents of the micro: tell the parents of a failure once, and of its end after a lasting recovery."""
 
+import logging
 from datetime import datetime
 
 from django.db import transaction
@@ -12,6 +13,8 @@ from marmotte.common.enums import Service
 from marmotte.modes.models import ModeState
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.status.utils.mic import is_mic_failure
+
+logger = logging.getLogger(__name__)
 
 MIC_BACK_AFTER_S = 5.0
 """Seconds the micro must be ``ok`` without a break before its return is told, so that a short cut does not ring."""
@@ -42,20 +45,20 @@ class MicIncidentTracker:
           the Sieste in ``countdown`` or ``sieste``, the one that says to launch it again otherwise (the silent watch,
           or nothing launched any more: ending the service does not end the incident).
 
-        ``state.mic_failure_notified`` follows what was written.
+        ``state.mic_failure_notified`` follows what was written. Each notification queued writes one line in the log, a
+        WARNING for the failure and an INFO for the return; a round that queues nothing writes nothing.
         """
         ok_for_s = self._follow(mic, boot)
         if mode == Mode.STARTING or state.boot_id != boot.boot_id:
             return
         if state.service != Service.NONE and is_mic_failure(mic) and not state.mic_failure_notified:
-            self._notify(state, True, NotificationKind.MIC_FAILED, now)
+            if self._notify(state, True, NotificationKind.MIC_FAILED, now):
+                logger.warning("Mic failure queued: mic=%s", mic.value)
         elif state.mic_failure_notified and ok_for_s >= self._back_after_s:
-            kind = (
-                NotificationKind.MIC_RESTORED
-                if mode in (Mode.COUNTDOWN, Mode.SIESTE)
-                else NotificationKind.MIC_RESTORED_SILENT
-            )
-            self._notify(state, False, kind, now)
+            sieste_text = mode in (Mode.COUNTDOWN, Mode.SIESTE)
+            kind = NotificationKind.MIC_RESTORED if sieste_text else NotificationKind.MIC_RESTORED_SILENT
+            if self._notify(state, False, kind, now):
+                logger.info("Mic restored queued: text=%s", "sieste" if sieste_text else "silent")
 
     def _follow(self, mic: MicStatus, boot: BootReading) -> float:
         """Remember since when the micro works without a break; return for how long, in seconds (0 if it does not)."""
@@ -68,8 +71,10 @@ class MicIncidentTracker:
             self._ok_since_s = boot.uptime_s
         return boot.uptime_s - self._ok_since_s
 
-    def _notify(self, state: ModeState, notified: bool, kind: NotificationKind, now: datetime) -> None:
+    def _notify(self, state: ModeState, notified: bool, kind: NotificationKind, now: datetime) -> bool:
         """Set the flag of the incident to ``notified`` and queue ``kind`` in one transaction, if the flag changes.
+
+        Return whether ``kind`` was queued: the caller writes the line of the log, once the transaction is over.
 
         The row is read again inside the transaction (SQLite opens it with ``BEGIN IMMEDIATE``), so the same incident
         is never told twice, and only the flag is written: the parents may have launched or ended a mode since the
@@ -79,8 +84,9 @@ class MicIncidentTracker:
             row = ModeState.load()
             if row.mic_failure_notified == notified or (notified and row.service == Service.NONE):
                 state.mic_failure_notified = row.mic_failure_notified
-                return
+                return False
             row.mic_failure_notified = notified
             row.save(update_fields=["mic_failure_notified", "updated_at"])
             enqueue(kind, now, now=now)
         state.mic_failure_notified = notified
+        return True

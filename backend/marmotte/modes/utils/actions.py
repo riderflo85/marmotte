@@ -4,9 +4,11 @@ Each function is one transaction that writes the ``ModeState`` row and queues th
 never written without its message, nor a message without its mode. The row is read again inside the transaction, and
 the database opens its transactions with ``BEGIN IMMEDIATE`` (settings/django/databases.py), so the mode is computed,
 the refusals are checked and the row is written with no other request in between. A refused action raises
-``ActionRefused`` before anything is written or queued.
+``ActionRefused`` before anything is written or queued, and writes nothing in the log: a refusal is an answer, not an
+event. An action that succeeded writes one INFO line, after its transaction.
 """
 
+import logging
 from datetime import datetime
 from datetime import timedelta
 
@@ -27,6 +29,8 @@ from marmotte.modes.utils.machine import in_service
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.phones.utils.recipients import launch_refusal
 from marmotte.preferences.models import Preferences
+
+logger = logging.getLogger(__name__)
 
 
 def _mark_boot_started(state: ModeState, boot: BootReading) -> None:
@@ -81,6 +85,7 @@ def launch_sieste(
         state.save()
         # The text says when the alerts become active: the end of the countdown.
         enqueue(NotificationKind.SIESTE_STARTED, now + timedelta(seconds=length_s), now=now)
+    logger.info("Sieste launched: countdown_s=%s ends_at_s=%.1f", length_s, boot.uptime_s + length_s)
     return state
 
 
@@ -101,6 +106,7 @@ def launch_silent(boot: BootReading, *, now: datetime | None = None) -> ModeStat
         state.countdown_ends_at_s = None
         state.save()
         enqueue(NotificationKind.SILENT_STARTED, now, now=now)
+    logger.info("Silent watch launched")
     return state
 
 
@@ -125,6 +131,7 @@ def end_service(boot: BootReading, *, now: datetime | None = None) -> ModeState:
         state.countdown_ends_at_s = None
         state.save()
         enqueue(kind, now, now=now)
+    logger.info("Service ended: service=%s", snapshot.service.value)
     return state
 
 
@@ -153,7 +160,8 @@ def start_boot(boot: BootReading, mic: MicStatus, *, now: datetime | None = None
             return state
         _mark_boot_started(state, boot)
         tell_parents = not state.maintenance
-        match Service(state.service):
+        service = Service(state.service)
+        match service:
             case Service.SIESTE:
                 countdown_s = Preferences.load().countdown_s
                 # The cap is the countdown of the launch kept in the row, read before it is overwritten: it is the one
@@ -177,6 +185,14 @@ def start_boot(boot: BootReading, mic: MicStatus, *, now: datetime | None = None
             case Service.NONE:
                 pass
         state.save()
+    # One line for the whole start-up, written once per boot: a boot already done returned above.
+    logger.info(
+        "Start-up done: service=%s resumed=%s mic=%s maintenance=%s",
+        service.value,
+        service != Service.NONE,
+        mic.value,
+        state.maintenance,
+    )
     return state
 
 
@@ -193,6 +209,7 @@ def enter_maintenance(boot: BootReading) -> ModeState:
             raise ActionRefused(RefusalCode.SIESTE_RUNNING, "An update cannot start during a Sieste.")
         state.maintenance = True
         state.save()
+    logger.info("Maintenance entered")
     return state
 
 
@@ -202,4 +219,5 @@ def leave_maintenance() -> ModeState:
         state = ModeState.load()
         state.maintenance = False
         state.save()
+    logger.info("Maintenance left")
     return state

@@ -303,6 +303,25 @@ Le côté détection (fil de lecture du mode et des réglages, mode calculé à 
 - **`--timeout-graceful-shutdown 3`** : à l'arrêt ou au rechargement, Uvicorn attend la fin des requêtes en cours, et une connexion SSE ne finit jamais seule : il faut une limite. Sans elle, l'arrêt attend la fermeture du flux, donc tant que le téléphone reste connecté. `just web` la pose.
 - Le service systemd et le HTTPS viennent aux lots 7 et 11.
 
+### Le journal
+
+Les actions et les incidents du web écrivent une ligne dans le journal, **après** la transaction réussie, avec les valeurs utiles en `clé=valeur` ; un téléphone y est désigné par son `id`, jamais par son nom. Un **refus** (`ActionRefused`) n'écrit rien : c'est une réponse attendue, pas un événement. Un tour de boucle sans rien à faire n'en écrit pas non plus. Les lignes INFO n'apparaissent sous Uvicorn qu'avec la configuration des journaux du lot 11 ; les WARNING s'affichent déjà.
+
+| Événement | Niveau | Ligne |
+|---|---|---|
+| Sieste lancée | INFO | `Sieste launched: countdown_s=30 ends_at_s=140.0` (la fin du compte à rebours est en secondes depuis le démarrage) |
+| Surveillance silencieuse lancée | INFO | `Silent watch launched` |
+| Service terminé | INFO | `Service ended: service=sieste` (ou `silent`) |
+| Démarrage fait (une fois par démarrage) | INFO | `Start-up done: service=silent resumed=True mic=ok maintenance=False` |
+| Maintenance | INFO | `Maintenance entered`, `Maintenance left` |
+| Test avec un bruit lancé | INFO | `Noise test started: floor_db=-60.0` |
+| Résultat du test | INFO, WARNING si raté | `Noise test passed`, `Noise test unavailable: it could not be judged`, et en WARNING `Noise test failed: the micro is out of order until a passing test` |
+| « Micro en panne » mis en file | WARNING | `Mic failure queued: mic=silent` |
+| « Micro rétabli » mis en file | INFO | `Mic restored queued: text=sieste` (ou `text=silent`) |
+| Destinataires, seulement si quelque chose change | INFO | `Recipient added: phone=2`, `Recipient removed: phone=2`, `Alerts taken: phone=2 added=True removed_phones=[1]` |
+| Panne de la caméra | INFO | `Camera failure accepted`, `Accepted camera failure cleared: the camera is back` |
+| Réglages, ceux dont la valeur change | INFO | `Settings changed: sensitivity=high countdown_s=45` |
+
 ### La simulation sur le PC
 
 `MARMOTTE_SIMULATION=true` remplace l'horloge du démarrage, la caméra et le réseau par des versions lues dans `RUN_DIR/simulation.json` (identifiant du démarrage, instant du démarrage sur l'horloge monotone du PC, état de la caméra et du réseau). La commande `manage.py simulate` le change :
@@ -411,7 +430,7 @@ Limites connues du lot 4 :
 À savoir pour l'exploitation et la simulation :
 
 - **`simulate reboot` ne relance pas la détection, et n'en a pas besoin** : son fichier en direct repart de zéro quand l'identifiant du démarrage change. Comme après un vrai redémarrage, le micro est `unknown` pendant les 2 premières secondes d'écoute du nouveau démarrage, et un test avec un bruit est refusé (`detection_starting`) pendant les 30 premières.
-- **Les journaux INFO de `marmotte.*` n'apparaissent pas sous Uvicorn** (« The web loop runs in this process »…) : la configuration des journaux vient avec le lot 11. Les avertissements et les erreurs s'affichent.
+- **Les journaux INFO de `marmotte.*` n'apparaissent pas sous Uvicorn** (« The web loop runs in this process », les lignes de « Le journal »…) : la configuration des journaux vient avec le lot 11. Les avertissements et les erreurs s'affichent.
 - **Arrêter ou recharger Uvicorn avec un téléphone connecté** journalise une ligne d'erreur d'Uvicorn (`ERROR: Cancel 1 running task(s), timeout graceful shutdown exceeded`, observée) : il coupe la connexion SSE restée ouverte au bout de 3 s. C'est attendu, pas un défaut de Marmotte.
 - **Une erreur de la source de l'état termine un flux SSE** ; le navigateur se reconnecte (`EventSource`).
 - **Sur le Pi, un service systemd n'a pas de `XDG_RUNTIME_DIR`** : `RUN_DIR` tombe alors sur `DATA_DIR/run`, sur la carte SD, jusqu'à ce que le lot 11 fixe `RuntimeDirectory=` ou `MARMOTTE_RUN_DIR`. Le fichier en direct, réécrit à chaque pas, userait la carte.
@@ -429,7 +448,7 @@ uv run pytest marmotte/modes marmotte/preferences marmotte/status marmotte/phone
 uv run pytest marmotte/detection/tests/test_mode_reader.py -m model   # la détection suit le mode, avec le vrai modèle
 ```
 
-Tout passe dans la CI de base, sans attente réelle (horloges et sondes injectées, aucun test n'attend 2 min, 5 s ou 15 s) : `effective_mode` (tous les modes, démarrage fait ou non, repli de la détection, Maintenance), chaque action et chaque refus, le démarrage (une seule notification même si la boucle tourne deux fois, web qui redémarre dans le même démarrage, web en retard après le repli, y compris quand la durée du lancement n'est pas le réglage, démarrage pendant une Maintenance), les incidents du micro (une seule « Micro en panne » par incident, aucun « Micro rétabli » après un redémarrage de la détection avec un micro mort), le test avec un bruit (réussi, raté, `unavailable`, refusé pendant les 30 premières secondes d'écoute, bruit des premiers instants vu par un tour précoce puis sorti de l'historique), le fichier en direct (dont le redémarrage simulé qui le remet à zéro), les destinataires (dont deux retraits et deux fils concurrents), les réglages, le flux SSE, le cycle de vie ASGI, le verrou de la boucle, et un vrai Uvicorn qui s'arrête en moins de 6 s avec une connexion SSE ouverte (`marmotte/base/tests/test_uvicorn.py`). Le test marqué `model` fait suivre un mode `silent` à la vraie détection.
+Tout passe dans la CI de base, sans attente réelle (horloges et sondes injectées, aucun test n'attend 2 min, 5 s ou 15 s) : `effective_mode` (tous les modes, démarrage fait ou non, repli de la détection, Maintenance), chaque action et chaque refus, le démarrage (une seule notification même si la boucle tourne deux fois, web qui redémarre dans le même démarrage, web en retard après le repli, y compris quand la durée du lancement n'est pas le réglage, démarrage pendant une Maintenance), les incidents du micro (une seule « Micro en panne » par incident, aucun « Micro rétabli » après un redémarrage de la détection avec un micro mort), le test avec un bruit (réussi, raté, `unavailable`, refusé pendant les 30 premières secondes d'écoute, bruit des premiers instants vu par un tour précoce puis sorti de l'historique), le fichier en direct (dont le redémarrage simulé qui le remet à zéro), les destinataires (dont deux retraits et deux fils concurrents), les réglages, les lignes du journal (aucune pour un refus ni pour un tour sans rien à faire), le flux SSE, le cycle de vie ASGI, le verrou de la boucle, et un vrai Uvicorn qui s'arrête en moins de 6 s avec une connexion SSE ouverte (`marmotte/base/tests/test_uvicorn.py`). Le test marqué `model` fait suivre un mode `silent` à la vraie détection.
 
 Le parcours ci-dessus a été fait en entier par l'auteur le 2026-12-02, en simulation, avec les trois services (`just web`, le service des notifications, la détection) et deux téléphones factices : les huit pas sont conformes, y compris l'attente de 2 min du pas 1 et une alerte de pleur partie pendant l'arrêt du web au pas 7 (détail : `docs/plans/resultats-tests-prealables.md`, section « Lot 4 »). Non vérifiés : la réception sur un vrai téléphone (chemin d'envoi vérifié au lot 3) et l'essai sur le Pi avec le vrai micro, reporté.
 

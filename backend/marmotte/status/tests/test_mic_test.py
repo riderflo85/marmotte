@@ -1,5 +1,8 @@
+import logging
+
 import pytest
 
+from marmotte.base.tests.log_lines import log_lines
 from marmotte.base.utils.errors import ActionRefused
 from marmotte.common.boot import BootReading
 from marmotte.common.enums import MicTestState
@@ -9,6 +12,8 @@ from marmotte.status.utils.mic_test import MIC_TEST_DURATION_S
 from marmotte.status.utils.mic_test import MIC_TEST_MARGIN_DB
 from marmotte.status.utils.mic_test import MicTester
 
+LOGGER = "marmotte.status"
+"""The logger the tester writes to, and the ones below it."""
 BOOT_ID = "a" * 32
 FLOOR_DB = -60.0
 PID = 1234
@@ -266,6 +271,27 @@ class TestMicTester:
         # THEN
         assert result is None
         assert tester.state is MicTestState.RUNNING
+
+    def test_start_logs_the_floor_once(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A test that starts writes one INFO line with the noise floor of the start; ticks write nothing."""
+        # GIVEN
+        tester = MicTester()
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            tester.start(_live(100.0, floor_db=-61.5), _boot(100.0))
+            tester.tick(_live(102.0), _boot(102.0))
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, "Noise test started: floor_db=-61.5")]
+
+    def test_refused_start_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A refused start is an expected answer, not an event: no line."""
+        # GIVEN
+        tester = _started()
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(ActionRefused):
+            tester.start(_live(102.0), _boot(102.0))
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
 
     def test_second_start_is_refused(self) -> None:
         """A test cannot start while another one runs, and the running one is not disturbed."""

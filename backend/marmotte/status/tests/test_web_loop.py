@@ -1,9 +1,11 @@
+import logging
 from datetime import UTC
 from datetime import datetime
 
 import pytest
 from pytest_django import Settings
 
+from marmotte.base.tests.log_lines import log_lines
 from marmotte.common.boot import BootReading
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import MicStatus
@@ -28,6 +30,9 @@ from marmotte.status.tests.fakes import make_runtime
 from marmotte.status.tests.fakes import write_live
 from marmotte.status.utils.web_loop import WebLoop
 from marmotte.status.utils.web_loop import is_ready
+
+LOGGER = "marmotte.status"
+"""The logger the loop writes to, and the ones below it."""
 
 NOW = datetime(2026, 12, 2, 14, 32, 45, tzinfo=UTC)
 """The time of the day the loop reads: it only gives the time of the notifications."""
@@ -150,6 +155,22 @@ class TestStartUp:
         assert first.mode == "countdown"
         assert second.mode == "countdown"
         assert queued_kinds() == [NotificationKind.SIESTE_RESUMED]
+
+    def test_start_up_logs_one_line_however_many_rounds_follow(
+        self, rounds: Round, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The start-up of a boot writes its one line when it is done, and the rounds that follow write none."""
+        # GIVEN
+        set_mode_state(Service.SILENT, boot_id="old")
+        # WHEN
+        with caplog.at_level(logging.INFO, logger="marmotte"):
+            rounds.run_healthy(40.0)
+            rounds.run_healthy(40.5)
+            rounds.run_healthy(41.0)
+        # THEN
+        assert log_lines(caplog, "marmotte.modes") == [
+            (logging.INFO, "Start-up done: service=silent resumed=True mic=ok maintenance=False")
+        ]
 
     def test_resume_with_a_dead_micro_notifies_the_failure_once(self, rounds: Round) -> None:
         """After two minutes with a silent micro, a resumed Sieste tells « Micro en panne » once, not the resume."""
@@ -336,6 +357,49 @@ class TestMicTestInLoop:
         assert state.mic_test.state == MicTestState.UNAVAILABLE
         assert ModeState.load().mic_test_failed is True
 
+    def test_failed_test_logs_a_warning_once(self, rounds: Round, caplog: pytest.LogCaptureFixture) -> None:
+        """A failed test writes one WARNING line (the micro is out of order until a passing test), and no more."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        quiet = make_live(100.0, level_db=-58.0, floor_db=-60.0)
+        rounds.run(100.0, quiet)
+        rounds.runtime.tester.start(quiet, BootReading("b", 100.0))
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            rounds.run(105.0, make_live(105.0, level_db=-58.0, floor_db=-60.0))
+            rounds.run(105.5, make_live(105.5, level_db=-58.0, floor_db=-60.0))
+        # THEN
+        assert log_lines(caplog, LOGGER) == [
+            (logging.WARNING, "Noise test failed: the micro is out of order until a passing test")
+        ]
+
+    def test_passed_test_logs_an_info_line(self, rounds: Round, caplog: pytest.LogCaptureFixture) -> None:
+        """A passed test writes one INFO line."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        ModeState.objects.update(mic_test_failed=True)
+        loud = make_live(100.0, level_db=-40.0, floor_db=-60.0)
+        rounds.run(100.0, loud)
+        rounds.runtime.tester.start(loud, BootReading("b", 100.0))
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            rounds.run(105.0, make_live(105.0, level_db=-40.0, floor_db=-60.0))
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, "Noise test passed")]
+
+    def test_unavailable_test_logs_an_info_line(self, rounds: Round, caplog: pytest.LogCaptureFixture) -> None:
+        """A test that could not be judged writes one INFO line, not a warning: nothing was changed."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        loud = make_live(100.0)
+        rounds.run(100.0, loud)
+        rounds.runtime.tester.start(loud, BootReading("b", 100.0))
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            rounds.run(102.0, make_live(102.0, pid=4321))
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, "Noise test unavailable: it could not be judged")]
+
     def test_failed_test_in_service_notifies_the_failure(self, rounds: Round) -> None:
         """The failed test is a failure of the micro like any other: the same round tells « Micro en panne »."""
         # GIVEN
@@ -385,6 +449,24 @@ class TestCameraInLoop:
         assert back.camera.failure_accepted is False
         assert ModeState.load().camera_failure_accepted is False
 
+    def test_clearing_the_accepted_failure_logs_an_info_line_once(
+        self, settings: Settings, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The accepted failure forgotten because the camera is back writes one INFO line, not one per round."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        ModeState.objects.update(camera_failure_accepted=True)
+        camera = FakeProbe(ComponentStatus.FAILED)
+        rounds = Round(settings, camera=camera)
+        rounds.run_healthy(100.0)
+        camera.value = ComponentStatus.OK
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            rounds.run_healthy(100.5)
+            rounds.run_healthy(101.0)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, "Accepted camera failure cleared: the camera is back")]
+
     def test_change_made_through_the_api_during_a_round_is_kept(self, settings: Settings) -> None:
         """The loop writes only its own fields: a launch made since it read the row is not written over."""
         # GIVEN: the row read by the loop says nothing is launched and the camera failure is accepted
@@ -414,15 +496,20 @@ class TestRunOnce:
         assert state.mode == "setup"
 
     @pytest.mark.parametrize("service", [Service.NONE, Service.SIESTE, Service.SILENT])
-    def test_steady_rounds_write_nothing(self, rounds: Round, service: Service) -> None:
-        """Rounds with nothing to do leave the row and the queue as they were: what changes all the time is in RAM."""
+    def test_steady_rounds_write_nothing(
+        self, rounds: Round, service: Service, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Rounds with nothing to do leave the row, the queue and the log as they were: the changes are in RAM."""
         # GIVEN
         # The start-up is done, the micro works, the camera and the network are ok: nothing is owed at any round.
         set_mode_state(service, countdown_ends_at_s=5.0 if service == Service.SIESTE else None)
         before = ModeState.objects.values().get()
         # WHEN
-        for index in range(20):
-            rounds.run_healthy(100.0 + index * 0.5)
+        with caplog.at_level(logging.INFO, logger="marmotte"):
+            for index in range(20):
+                rounds.run_healthy(100.0 + index * 0.5)
         # THEN
         assert ModeState.objects.values().get() == before
         assert Notification.objects.count() == 0
+        assert log_lines(caplog, "marmotte.status") == []
+        assert log_lines(caplog, "marmotte.modes") == []

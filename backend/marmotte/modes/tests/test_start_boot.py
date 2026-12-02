@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
@@ -5,6 +6,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
+from marmotte.base.tests.log_lines import log_lines
 from marmotte.common.boot import BootReading
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import Mode
@@ -21,6 +23,9 @@ from marmotte.preferences.models import Preferences
 
 NOW = datetime(2026, 11, 30, 14, 32, 45, tzinfo=UTC)
 """The instant given to ``start_boot``; 30 s later is in the next minute, so a text written from it shows the minute."""
+
+LOGGER = "marmotte.modes"
+"""The logger the start-up writes to, and the ones below it."""
 
 BROKEN_MICS = [MicStatus.SILENT, MicStatus.TEST_FAILED, MicStatus.UNKNOWN]
 """Every state of the micro that is not ``ok``."""
@@ -173,6 +178,37 @@ class TestStartBoot:
         # Once the update is over, the mode is the one the parents launched.
         saved.maintenance = False
         assert effective_mode(saved.snapshot(), boot) == (Mode.COUNTDOWN if service == Service.SIESTE else Mode.SILENT)
+
+    @pytest.mark.parametrize(
+        ("service", "mic", "maintenance", "line"),
+        [
+            (Service.NONE, MicStatus.OK, False, "service=none resumed=False mic=ok maintenance=False"),
+            (Service.SIESTE, MicStatus.OK, False, "service=sieste resumed=True mic=ok maintenance=False"),
+            (Service.SILENT, MicStatus.SILENT, False, "service=silent resumed=True mic=silent maintenance=False"),
+            (Service.SILENT, MicStatus.OK, True, "service=silent resumed=True mic=ok maintenance=True"),
+        ],
+    )
+    def test_logs_the_start_up_in_one_line(
+        self, service: Service, mic: MicStatus, maintenance: bool, line: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A start-up for a new boot writes one INFO line: the service, whether it resumes, the micro, the update."""
+        # GIVEN
+        set_mode_state(service, boot_id="old", countdown_ends_at_s=5000.0, maintenance=maintenance)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            start_boot(BootReading("b", 20.0), mic, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, f"Start-up done: {line}")]
+
+    def test_done_start_up_logs_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Once the start-up of a boot is done, calling again writes no line: the start-up is not an event twice."""
+        # GIVEN
+        set_mode_state(Service.SILENT, boot_id="b")
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            start_boot(BootReading("b", 25.0), MicStatus.OK, now=NOW)
+        # THEN
+        assert log_lines(caplog, LOGGER) == []
 
     def test_same_boot_twice_does_nothing(self) -> None:
         """Once the start-up of a boot is done, calling again writes nothing and sends nothing."""
