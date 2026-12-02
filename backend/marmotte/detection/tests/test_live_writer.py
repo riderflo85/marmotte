@@ -18,9 +18,10 @@ class _FakeBootClock:
 
     def __init__(self, uptime_s: float) -> None:
         self.uptime_s = uptime_s
+        self.boot_id = BOOT_ID
 
     def read(self) -> BootReading:
-        return BootReading(BOOT_ID, self.uptime_s)
+        return BootReading(self.boot_id, self.uptime_s)
 
 
 def _stats(level_db: float = -50.0, floor_db: float = -60.0, mic_silent: bool = False) -> PipelineStats:
@@ -96,6 +97,46 @@ class TestLiveStatusWriter:
         assert first.listening_s == 0.0
         assert second.listening_s == 7.5
         assert second.uptime_s == 107.5
+
+    def test_starts_over_on_a_new_boot(self, tmp_path: Path) -> None:
+        """On another boot id the history and the listening time start again: two boots are never mixed."""
+        # GIVEN
+        path = tmp_path / "detection.json"
+        clock = _FakeBootClock(500.0)
+        writer = LiveStatusWriter(path, clock)
+        for index in range(4):
+            clock.uptime_s = 500.0 + index
+            writer.on_hop(_stats(level_db=-50.0 - index))
+        # WHEN: the Pi reboots (simulated): the uptime is smaller than before.
+        clock.boot_id = "b" * 32
+        clock.uptime_s = 20.0
+        writer.on_hop(_stats(level_db=-40.0))
+        first = read_live_status(path)
+        clock.uptime_s = 21.5
+        writer.on_hop(_stats(level_db=-41.0))
+        second = read_live_status(path)
+        # THEN
+        assert first is not None
+        assert second is not None
+        assert (first.boot_id, first.recent, first.listening_s) == ("b" * 32, ((20.0, -40.0),), 0.0)
+        assert second.recent == ((20.0, -40.0), (21.5, -41.0))
+        assert second.listening_s == 1.5
+
+    def test_same_boot_keeps_the_history_and_the_listening_time(self, tmp_path: Path) -> None:
+        """Hops of one boot id are never cut: the history grows and the listening time counts from the first hop."""
+        # GIVEN
+        path = tmp_path / "detection.json"
+        clock = _FakeBootClock(100.0)
+        writer = LiveStatusWriter(path, clock)
+        # WHEN
+        for index in range(3):
+            clock.uptime_s = 100.0 + index
+            writer.on_hop(_stats())
+        # THEN
+        status = read_live_status(path)
+        assert status is not None
+        assert [uptime_s for uptime_s, _ in status.recent] == [100.0, 101.0, 102.0]
+        assert status.listening_s == 2.0
 
     @pytest.fixture
     def read_only_folder(self, tmp_path: Path) -> Iterator[Path]:

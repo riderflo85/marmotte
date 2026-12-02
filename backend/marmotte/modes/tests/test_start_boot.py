@@ -88,6 +88,25 @@ class TestStartBoot:
         # The alerts are already active: the text gives the instant of the start-up, not a time in the past.
         assert Notification.objects.get().event_at == NOW
 
+    def test_late_boot_caps_with_the_launch_countdown_kept_in_the_row(self) -> None:
+        """The cap is the countdown the detection used (the row's), not the setting: no countdown after its resume."""
+        # GIVEN
+        # Launched with 10 s while the setting is 30 s: the detection resumes the Sieste alone at 120 + 10 = 130 s.
+        set_mode_state(Service.SIESTE, boot_id="old", countdown_ends_at_s=5000.0, countdown_s=10)
+        Preferences.objects.update(countdown_s=30)
+        boot = BootReading("b", 140.0)
+        assert effective_mode(ModeState.load().snapshot(), boot) == Mode.SIESTE
+        # WHEN
+        start_boot(boot, MicStatus.OK, now=NOW)
+        # THEN
+        saved = ModeState.load()
+        assert saved.countdown_ends_at_s == 130.0
+        assert effective_mode(saved.snapshot(), boot) == Mode.SIESTE
+        # The next reboot starts again from the setting, not from the old launch.
+        assert saved.countdown_s == 30
+        assert queued_kinds() == [NotificationKind.SIESTE_RESUMED]
+        assert Notification.objects.get().event_at == NOW
+
     @pytest.mark.parametrize("mic", BROKEN_MICS)
     def test_resumes_sieste_with_failed_micro(self, mic: MicStatus) -> None:
         """With a micro that does not work, the Sieste resumes but only « Micro en panne » is sent, and it is noted."""
@@ -133,6 +152,27 @@ class TestStartBoot:
         assert ModeState.load().mic_failure_notified is True
         # The queue gives no order between two notifications of the same instant, so the kinds are compared sorted.
         assert queued_kinds() == sorted([NotificationKind.SILENT_RESUMED, NotificationKind.MIC_FAILED])
+
+    @pytest.mark.parametrize("mic", [MicStatus.OK, MicStatus.SILENT])
+    @pytest.mark.parametrize("service", [Service.SIESTE, Service.SILENT])
+    def test_during_maintenance_queues_nothing(self, service: Service, mic: MicStatus) -> None:
+        """The update owns the moment: no « reprise » message, even for a failed micro, but the start-up is done."""
+        # GIVEN
+        set_mode_state(service, boot_id="old", countdown_ends_at_s=5000.0, maintenance=True, mic_failure_notified=True)
+        boot = BootReading("b", 20.0)
+        # WHEN
+        start_boot(boot, mic, now=NOW)
+        # THEN
+        saved = ModeState.load()
+        assert saved.boot_id == "b"
+        assert saved.maintenance is True
+        assert effective_mode(saved.snapshot(), boot) == Mode.MAINTENANCE
+        assert Notification.objects.count() == 0
+        # The flag is cleared with the new boot and left so: nothing was told, the loop of the web tells a failure.
+        assert saved.mic_failure_notified is False
+        # Once the update is over, the mode is the one the parents launched.
+        saved.maintenance = False
+        assert effective_mode(saved.snapshot(), boot) == (Mode.COUNTDOWN if service == Service.SIESTE else Mode.SILENT)
 
     def test_same_boot_twice_does_nothing(self) -> None:
         """Once the start-up of a boot is done, calling again writes nothing and sends nothing."""

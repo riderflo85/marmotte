@@ -47,7 +47,8 @@ class LiveStatus:
 def _parse(text: str) -> LiveStatus:
     """Read a status from the JSON of the file.
 
-    Raise ``ValueError``, ``KeyError``, ``TypeError`` or ``OverflowError`` (an infinite process id) if it is wrong.
+    Raise ``ValueError``, ``KeyError``, ``TypeError``, ``OverflowError`` (an infinite process id) or ``RecursionError``
+    (a file nested too deeply) if it is wrong.
     """
     data = json.loads(text)
     boot_id = data["boot_id"]
@@ -77,7 +78,7 @@ def read_live_status(path: Path) -> LiveStatus | None:
     """Read the status in ``path``; ``None`` if the file is missing, damaged or lacks a key. Never raises."""
     try:
         return _parse(path.read_text(encoding="utf-8"))
-    except OSError, ValueError, KeyError, TypeError, OverflowError:
+    except OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError:
         return None
 
 

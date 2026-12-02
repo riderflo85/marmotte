@@ -30,15 +30,23 @@ class LiveStatusWriter:
         self._boot_clock = boot_clock
         self._pid = os.getpid() if pid is None else pid
         self._recent: deque[tuple[float, float]] = deque()
-        self._first_uptime_s: float | None = None
+        self._boot_id: str | None = None
+        self._first_uptime_s = 0.0
         self._log_limiter = LogLimiter()
 
     def on_hop(self, stats: PipelineStats) -> None:
-        """Add the hop to the history, forget what is older than ``RECENT_S`` seconds and write the file."""
+        """Add the hop to the history, forget what is older than ``RECENT_S`` seconds and write the file.
+
+        The history and the listening time start again when the boot id changes.
+        """
         try:
             # One reading per hop: it dates the status and the new slice of the history alike.
             reading = self._boot_clock.read()
-            if self._first_uptime_s is None:
+            if reading.boot_id != self._boot_id:
+                # First hop, or another boot (a simulated reboot: the uptime started again): the history and the
+                # listening time begin anew, so that two boots are never mixed in the file.
+                self._boot_id = reading.boot_id
+                self._recent.clear()
                 self._first_uptime_s = reading.uptime_s
             self._recent.append((reading.uptime_s, stats.level_db))
             while reading.uptime_s - self._recent[0][0] >= RECENT_S:

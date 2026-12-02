@@ -412,3 +412,17 @@ class TestRunOnce:
         assert rounds.runtime.latest_state is state
         assert rounds.runtime.latest_at_s == 1234.5
         assert state.mode == "setup"
+
+    @pytest.mark.parametrize("service", [Service.NONE, Service.SIESTE, Service.SILENT])
+    def test_steady_rounds_write_nothing(self, rounds: Round, service: Service) -> None:
+        """Rounds with nothing to do leave the row and the queue as they were: what changes all the time is in RAM."""
+        # GIVEN
+        # The start-up is done, the micro works, the camera and the network are ok: nothing is owed at any round.
+        set_mode_state(service, countdown_ends_at_s=5.0 if service == Service.SIESTE else None)
+        before = ModeState.objects.values().get()
+        # WHEN
+        for index in range(20):
+            rounds.run_healthy(100.0 + index * 0.5)
+        # THEN
+        assert ModeState.objects.values().get() == before
+        assert Notification.objects.count() == 0

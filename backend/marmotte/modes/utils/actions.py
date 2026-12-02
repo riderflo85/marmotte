@@ -135,14 +135,16 @@ def start_boot(boot: BootReading, mic: MicStatus, *, now: datetime | None = None
     incident count begins anew, and, by the service kept across the reboot:
 
     - ``sieste``: the countdown starts again, with the setting as its length, and it ends at most ``STARTUP_MAX_S``
-      plus its length after the boot, which is when the detection resumes the Sieste alone, so a late web does not
-      put a resumed Sieste back in a countdown. « Babyphone redémarré » is queued with the end of the countdown as its
-      time (now if it is over), unless the micro is not ``ok``: then « Micro en panne » is queued instead, never an
-      « alertes actives » that would be wrong;
+      plus the length of the launch kept in the row after the boot, which is when the detection resumes the Sieste
+      alone, so a late web does not put a resumed Sieste back in a countdown. « Babyphone redémarré » is queued with
+      the end of the countdown as its time (now if it is over), unless the micro is not ``ok``: then « Micro en
+      panne » is queued instead, never an « alertes actives » that would be wrong;
     - ``silent``: « Babyphone démarré en Surveillance », then « Micro en panne » if the micro is not ``ok``;
     - ``none``: nothing to send, the mode becomes the setup.
 
     « Micro en panne » is recorded in ``mic_failure_notified``, so that the loop of the web does not send it twice.
+    During a maintenance (an update that restarted the Pi) the service is resumed in the row but nothing is queued, not
+    even « Micro en panne »: the update owns the moment, and the loop of the web tells a micro still failing.
     """
     now = timezone.now() if now is None else now
     with transaction.atomic():
@@ -150,23 +152,28 @@ def start_boot(boot: BootReading, mic: MicStatus, *, now: datetime | None = None
         if state.boot_id == boot.boot_id:
             return state
         _mark_boot_started(state, boot)
+        tell_parents = not state.maintenance
         match Service(state.service):
             case Service.SIESTE:
                 countdown_s = Preferences.load().countdown_s
-                ends_at_s = min(boot.uptime_s + countdown_s, STARTUP_MAX_S + countdown_s)
+                # The cap is the countdown of the launch kept in the row, read before it is overwritten: it is the one
+                # the detection used to resume alone (machine.effective_mode), whatever the setting is now.
+                ends_at_s = min(boot.uptime_s + countdown_s, STARTUP_MAX_S + state.countdown_s)
                 state.countdown_s = countdown_s
                 state.countdown_ends_at_s = ends_at_s
-                if mic == MicStatus.OK:
-                    remaining_s = max(0.0, ends_at_s - boot.uptime_s)
-                    enqueue(NotificationKind.SIESTE_RESUMED, now + timedelta(seconds=remaining_s), now=now)
-                else:
-                    enqueue(NotificationKind.MIC_FAILED, now, now=now)
-                    state.mic_failure_notified = True
+                if tell_parents:
+                    if mic == MicStatus.OK:
+                        remaining_s = max(0.0, ends_at_s - boot.uptime_s)
+                        enqueue(NotificationKind.SIESTE_RESUMED, now + timedelta(seconds=remaining_s), now=now)
+                    else:
+                        enqueue(NotificationKind.MIC_FAILED, now, now=now)
+                        state.mic_failure_notified = True
             case Service.SILENT:
-                enqueue(NotificationKind.SILENT_RESUMED, now, now=now)
-                if mic != MicStatus.OK:
-                    enqueue(NotificationKind.MIC_FAILED, now, now=now)
-                    state.mic_failure_notified = True
+                if tell_parents:
+                    enqueue(NotificationKind.SILENT_RESUMED, now, now=now)
+                    if mic != MicStatus.OK:
+                        enqueue(NotificationKind.MIC_FAILED, now, now=now)
+                        state.mic_failure_notified = True
             case Service.NONE:
                 pass
         state.save()
@@ -176,11 +183,13 @@ def start_boot(boot: BootReading, mic: MicStatus, *, now: datetime | None = None
 def enter_maintenance(boot: BootReading) -> ModeState:
     """Put the babyphone in maintenance, for an update (lot 11); nothing is queued; return the row as written.
 
-    Refused with ``SIESTE_RUNNING`` during the countdown of a Sieste and during the Sieste (F-53).
+    Refused with ``SIESTE_RUNNING`` as soon as a Sieste is in service (F-53): during its countdown and the Sieste, and
+    also while it only awaits its resumption after a reboot (the mode is ``starting``). ``boot`` is the reading of the
+    caller, as for the other actions; the refusal does not need it, since the service says it all.
     """
     with transaction.atomic():
         state = ModeState.load()
-        if effective_mode(state.snapshot(), boot) in (Mode.COUNTDOWN, Mode.SIESTE):
+        if Service(state.service) == Service.SIESTE:
             raise ActionRefused(RefusalCode.SIESTE_RUNNING, "An update cannot start during a Sieste.")
         state.maintenance = True
         state.save()

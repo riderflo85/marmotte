@@ -100,7 +100,7 @@ Le web garde le mode du babyphone (démarrage, mise en place, compte à rebours,
 
 ```bash
 uv run python manage.py simulate show            # le démarrage simulé, la caméra et le réseau
-uv run python manage.py simulate reboot          # simule un redémarrage (relancer ensuite la détection)
+uv run python manage.py simulate reboot          # simule un redémarrage (la détection n'est pas à relancer)
 uv run python manage.py simulate camera failed   # ou ok ; de même pour network
 curl --max-time 5 -X POST -H 'Content-Type: application/json' -d '{"countdown_s": 10}' http://localhost:8000/api/modes/sieste
 ```

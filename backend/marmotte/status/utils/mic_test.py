@@ -1,5 +1,6 @@
 """The test with a noise made by the parent: 5 seconds in which the micro has to hear a sound well above the room."""
 
+import math
 import threading
 
 from marmotte.base.utils.errors import ActionRefused
@@ -34,6 +35,7 @@ class MicTester:
         self._pid = 0
         self._started_s = 0.0
         self._floor_db = 0.0
+        self._loudest_db = -math.inf
 
     @property
     def state(self) -> MicTestState:
@@ -60,6 +62,7 @@ class MicTester:
             self._pid = live.pid
             self._started_s = boot.uptime_s
             self._floor_db = live.floor_db
+            self._loudest_db = -math.inf
             self._state = MicTestState.RUNNING
 
     def tick(self, live: LiveStatus | None, boot: BootReading) -> MicTestState | None:
@@ -71,7 +74,10 @@ class MicTester:
         floor started again, so the window can no longer be judged), or, after the end of the window, without ``live``.
         The first two end the test at once, without waiting for the end of the window: waiting would only delay the same
         answer. Otherwise the result is ``PASSED`` if a hop of the window rose ``MIC_TEST_MARGIN_DB`` above the floor
-        of the start, ``FAILED`` if not.
+        of the start, ``FAILED`` if not. The hops are those seen by every tick of the test, not only by the last one:
+        the history of the live status holds 6 seconds, the window 5, and a result that comes late (a loop held up by a
+        busy database) would no longer see a hop of the first moments, so the loudest hop of the window is kept as it
+        comes.
 
         After the end of the window, the test waits for a live status that reaches the end: an older file may lack the
         last hops (a loud one may not be written yet), or come from a detection that died during the window. In the
@@ -84,13 +90,15 @@ class MicTester:
                 self._state = MicTestState.UNAVAILABLE
                 return self._state
             ends_s = self._started_s + MIC_TEST_DURATION_S
+            if live is not None:
+                self._remember_loudest(live, ends_s)
             if boot.uptime_s < ends_s:
                 return None
             if live is None:
                 self._state = MicTestState.UNAVAILABLE
             elif live.uptime_s < ends_s:
                 return None
-            elif self._has_loud_hop(live, ends_s):
+            elif self._loudest_db >= self._floor_db + MIC_TEST_MARGIN_DB:
                 self._state = MicTestState.PASSED
             else:
                 self._state = MicTestState.FAILED
@@ -115,12 +123,11 @@ class MicTester:
                 return None
             return live.level_db
 
-    def _has_loud_hop(self, live: LiveStatus, ends_s: float) -> bool:
-        """Whether a hop inside the window is at least ``MIC_TEST_MARGIN_DB`` above the floor of the start.
+    def _remember_loudest(self, live: LiveStatus, ends_s: float) -> None:
+        """Keep the loudest level among the hops of ``live`` inside the window, from the start to ``ends_s``.
 
         Called with the lock held.
         """
-        threshold_db = self._floor_db + MIC_TEST_MARGIN_DB
-        return any(
-            self._started_s <= uptime_s <= ends_s and level_db >= threshold_db for uptime_s, level_db in live.recent
-        )
+        for uptime_s, level_db in live.recent:
+            if self._started_s <= uptime_s <= ends_s:
+                self._loudest_db = max(self._loudest_db, level_db)

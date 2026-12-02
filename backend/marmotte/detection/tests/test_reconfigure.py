@@ -22,6 +22,7 @@ from marmotte.detection.types import Audio
 from marmotte.modes.utils.machine import ModeSnapshot
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
+"""The time of the day given to the pipelines of these tests, as their clock: a fixed instant, the date of an alert."""
 LOUD_DB = -35
 """Level of the cry in these tests: well above the floor (-55 dBFS) and above the fake classifiers' threshold."""
 

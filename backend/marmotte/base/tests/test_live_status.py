@@ -61,6 +61,14 @@ class TestLiveStatus:
         # WHEN / THEN
         assert read_live_status(path) is None
 
+    def test_deeply_nested_json_is_none(self, tmp_path: Path) -> None:
+        """A file nested deeper than the parser can follow gives no status, and no ``RecursionError``."""
+        # GIVEN
+        path = tmp_path / "detection.json"
+        path.write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+        # WHEN / THEN
+        assert read_live_status(path) is None
+
     @pytest.mark.parametrize(
         ("key", "value"),
         [

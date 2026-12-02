@@ -42,9 +42,10 @@ class WebRuntime:
     """When ``latest_state`` was built, on ``time.monotonic()`` of this process; ``None`` with it."""
 
 
-# The runtime of the process, built at the first ``get_runtime()``; the lock covers its creation and its replacement.
 _runtime: WebRuntime | None = None
+"""The runtime of the process, built at the first ``get_runtime()``."""
 _runtime_lock = threading.Lock()
+"""Covers the creation and the replacement of ``_runtime``."""
 
 
 def _create_runtime() -> WebRuntime:

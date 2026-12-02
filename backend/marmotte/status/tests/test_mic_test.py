@@ -86,6 +86,54 @@ class TestMicTester:
         # WHEN / THEN
         assert tester.tick(live, _boot(106.0)) is MicTestState.FAILED
 
+    def test_loud_hop_seen_by_an_early_tick_still_passes_after_it_left_the_history(self) -> None:
+        """A hop of the first moments of the window counts even if the history (6 s) no longer holds it at the end."""
+        # GIVEN
+        tester = _started()
+        loud_db = FLOOR_DB + MIC_TEST_MARGIN_DB + 3.0
+        # WHEN
+        # An early tick sees the clap at 100.3 s; the judgement comes late (106.5 s): the history starts at 100.6 s.
+        early = tester.tick(_live(101.0, recent=((100.3, loud_db), (101.0, -55.0))), _boot(101.0))
+        late = tester.tick(_live(106.5, recent=tuple((100.6 + index, -55.0) for index in range(6))), _boot(106.5))
+        # THEN
+        assert early is None
+        assert late is MicTestState.PASSED
+
+    def test_loud_hops_outside_the_window_seen_by_early_ticks_are_ignored(self) -> None:
+        """A loud hop before the start, or after the end, that an earlier tick saw does not make the test pass."""
+        # GIVEN
+        tester = _started()
+        # WHEN
+        # A hop just before the start is still in the history of the first tick. The second tick reads the boot clock
+        # just before the end of the window and a file written just after it, with a loud hop after the end.
+        tester.tick(_live(100.5, recent=((99.0, -20.0), (100.5, -55.0))), _boot(100.5))
+        tester.tick(_live(105.2, recent=((105.1, -20.0), (105.2, -55.0))), _boot(104.99))
+        result = tester.tick(_live(105.5, recent=((105.3, -55.0), (105.5, -55.0))), _boot(105.5))
+        # THEN
+        assert result is MicTestState.FAILED
+
+    def test_loudest_hop_of_a_test_is_forgotten_by_the_next_one(self) -> None:
+        """The loudest hop is the one of the running test: a new test starts from nothing."""
+        # GIVEN
+        tester = _started()
+        assert tester.tick(_live(105.0, recent=((102.0, -20.0),)), _boot(105.0)) is MicTestState.PASSED
+        tester.start(_live(200.0), _boot(200.0))
+        # WHEN
+        result = tester.tick(_live(205.0, recent=((202.0, -55.0),)), _boot(205.0))
+        # THEN
+        assert result is MicTestState.FAILED
+
+    def test_hops_of_a_restarted_detection_are_not_remembered(self) -> None:
+        """A loud file from another detection process ends the test as unavailable and is not judged."""
+        # GIVEN
+        tester = _started()
+        # WHEN
+        result = tester.tick(_live(102.0, recent=((102.0, -20.0),), pid=PID + 1), _boot(102.0))
+        # THEN
+        assert result is MicTestState.UNAVAILABLE
+        assert tester.tick(_live(105.0, recent=((104.0, -55.0),)), _boot(105.0)) is None
+        assert tester.state is MicTestState.UNAVAILABLE
+
     def test_floor_is_the_one_of_the_start(self) -> None:
         """The margin is measured on the floor read at the start, not on the one of the last file."""
         # GIVEN

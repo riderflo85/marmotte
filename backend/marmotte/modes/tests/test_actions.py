@@ -445,6 +445,18 @@ class TestMaintenance:
         assert refusal.value.code is RefusalCode.SIESTE_RUNNING
         _assert_nothing_changed(before)
 
+    def test_refused_while_a_sieste_awaits_its_resumption(self) -> None:
+        """A Sieste kept across a reboot is in service even before the start-up: the update is refused all the same."""
+        # GIVEN
+        # The web has not done the start-up of this boot yet: the mode is ``starting``, the Sieste is only waiting.
+        before = set_mode_state(Service.SIESTE, boot_id="old", countdown_ends_at_s=5000.0)
+        assert effective_mode(before.snapshot(), BOOT) == Mode.STARTING
+        # WHEN / THEN
+        with pytest.raises(ActionRefused) as refusal:
+            enter_maintenance(BOOT)
+        assert refusal.value.code is RefusalCode.SIESTE_RUNNING
+        _assert_nothing_changed(before)
+
     def test_from_silent_then_leave(self) -> None:
         """An update can start during the silent watch, then ends; the service is kept and nothing is queued."""
         # GIVEN
