@@ -17,6 +17,10 @@ test:
     cd backend && uv run pytest ../scripts
     cd frontend && npx vitest --run
 
+# Lance le service web en développement (API, SSE, boucle du web), rechargé à chaque changement du code
+web:
+    cd backend && uv run uvicorn marmotte.asgi:application --reload --timeout-graceful-shutdown 3
+
 # Arguments dans l'ordre : `just deploy <hôte> <clé ssh>`. Une clé absente est ignorée (avec un avertissement) : ssh essaie alors ses clés habituelles.
 # Envoie le back sur le Pi de dev (sans le .env ni le modèle YAMNet du PC), installe ses dépendances, applique les migrations et affiche la version
 deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":

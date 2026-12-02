@@ -1,0 +1,293 @@
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from pytest_django import Settings
+
+from marmotte.status.runtime import WebRuntime
+from marmotte.status.schemas import StateOut
+from marmotte.status.tests.fakes import install_runtime
+from marmotte.status.tests.fakes import make_runtime
+from marmotte.status.utils.loop_task import LoopLock
+from marmotte.status.utils.loop_task import run_web_loop
+from marmotte.status.utils.loop_task import start_web_loop
+from marmotte.status.utils.loop_task import stop_web_loop
+from marmotte.status.utils.web_loop import WebLoop
+
+WAIT_TIMEOUT_S = 15.0
+"""Longest wait for the loop to do something, in seconds: a failing test does not hang."""
+EVERY_S = 0.01
+"""Pause between two rounds in the tests: short, so that a test does not wait."""
+
+
+class CountingLoop(WebLoop):
+    """A loop of the web that counts its rounds, and may fail the first ones."""
+
+    def __init__(self, runtime: WebRuntime, failures: int = 0, *, always_fails: bool = False) -> None:
+        super().__init__(runtime)
+        self.rounds = 0
+        """Rounds started, the failed ones included."""
+        self._failures = failures
+        self._always_fails = always_fails
+
+    def run_once(self) -> StateOut:
+        self.rounds += 1
+        if self._always_fails or self.rounds <= self._failures:
+            raise RuntimeError("database is locked")
+        return super().run_once()
+
+
+class FlakyLock(LoopLock):
+    """A lock whose first attempt fails with an error of the file system, as a run folder that is not writable."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path)
+        self.attempts = 0
+
+    def acquire(self) -> bool:
+        self.attempts += 1
+        if self.attempts == 1:
+            raise PermissionError("the run folder is not writable")
+        return super().acquire()
+
+
+async def _wait_until(condition: Callable[[], bool]) -> bool:
+    """Check ``condition`` until it holds, ``WAIT_TIMEOUT_S`` at most; return whether it held."""
+    deadline = time.monotonic() + WAIT_TIMEOUT_S
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        await asyncio.sleep(0.01)
+    return True
+
+
+class TestLoopLock:
+    def test_second_lock_fails_while_held(self, tmp_path: Path) -> None:
+        """While a lock holds the file, another one on the same file is refused, without waiting."""
+        # GIVEN
+        path = tmp_path / "run" / "web.lock"
+        first = LoopLock(path)
+        second = LoopLock(path)
+        # WHEN
+        taken_first = first.acquire()
+        taken_second = second.acquire()
+        # THEN
+        assert taken_first is True
+        assert taken_second is False
+        first.release()
+
+    def test_released_lock_can_be_taken(self, tmp_path: Path) -> None:
+        """Once the first lock is released, another one takes the file."""
+        # GIVEN
+        path = tmp_path / "web.lock"
+        first = LoopLock(path)
+        second = LoopLock(path)
+        first.acquire()
+        # WHEN
+        first.release()
+        taken = second.acquire()
+        # THEN
+        assert taken is True
+        second.release()
+
+    def test_lock_held_is_kept_by_a_second_call(self, tmp_path: Path) -> None:
+        """A lock that already holds the file says so again, and a release of a lock that holds nothing is harmless."""
+        # GIVEN
+        lock = LoopLock(tmp_path / "web.lock")
+        # WHEN
+        lock.release()
+        taken = lock.acquire()
+        taken_again = lock.acquire()
+        # THEN
+        assert taken is True
+        assert taken_again is True
+        lock.release()
+        lock.release()
+
+
+@pytest.mark.django_db(transaction=True)
+class TestRunWebLoop:
+    def test_runs_until_stopped(self, tmp_path: Path) -> None:
+        """The loop runs round after round, stops when asked, and gives the lock back."""
+        # GIVEN
+        loop = CountingLoop(make_runtime())
+        lock = LoopLock(tmp_path / "run" / "web.lock")
+        stop = asyncio.Event()
+
+        async def scenario() -> tuple[bool, int, int]:
+            task = asyncio.create_task(run_web_loop(loop, lock, stop, every_s=EVERY_S))
+            running = await _wait_until(lambda: loop.rounds >= 3)
+            stop.set()
+            await asyncio.wait_for(task, WAIT_TIMEOUT_S)
+            rounds_at_stop = loop.rounds
+            await asyncio.sleep(10 * EVERY_S)
+            return running, rounds_at_stop, loop.rounds
+
+        # WHEN
+        running, rounds_at_stop, rounds_later = asyncio.run(scenario())
+        # THEN
+        assert running is True
+        assert rounds_later == rounds_at_stop
+        other = LoopLock(tmp_path / "run" / "web.lock")
+        assert other.acquire() is True
+        other.release()
+
+    def test_error_in_a_round_does_not_stop_the_loop(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        """A round that fails is logged and the next one runs."""
+        # GIVEN
+        runtime = make_runtime()
+        loop = CountingLoop(runtime, failures=1)
+        stop = asyncio.Event()
+
+        async def scenario() -> bool:
+            task = asyncio.create_task(run_web_loop(loop, LoopLock(tmp_path / "web.lock"), stop, every_s=EVERY_S))
+            built = await _wait_until(lambda: runtime.latest_state is not None)
+            stop.set()
+            await asyncio.wait_for(task, WAIT_TIMEOUT_S)
+            return built
+
+        # WHEN
+        with caplog.at_level(logging.ERROR):
+            built = asyncio.run(scenario())
+        # THEN
+        assert built is True
+        assert loop.rounds >= 2
+        assert [record.message for record in caplog.records] == ["A round of the web loop failed"]
+
+    def test_same_error_is_logged_once(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        """A round that fails every time is logged once, not at every round: the log does not fill up."""
+        # GIVEN
+        loop = CountingLoop(make_runtime(), always_fails=True)
+        stop = asyncio.Event()
+
+        async def scenario() -> None:
+            task = asyncio.create_task(run_web_loop(loop, LoopLock(tmp_path / "web.lock"), stop, every_s=EVERY_S))
+            await _wait_until(lambda: loop.rounds >= 5)
+            stop.set()
+            await asyncio.wait_for(task, WAIT_TIMEOUT_S)
+
+        # WHEN
+        with caplog.at_level(logging.ERROR):
+            asyncio.run(scenario())
+        # THEN
+        assert loop.rounds >= 5
+        assert len(caplog.records) == 1
+
+    def test_waits_for_the_lock(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        """While another instance holds the lock the loop does not run, and it starts soon after the lock is free."""
+        # GIVEN
+        path = tmp_path / "web.lock"
+        holder = LoopLock(path)
+        assert holder.acquire() is True
+        loop = CountingLoop(make_runtime())
+        stop = asyncio.Event()
+        lock_retry_s = 0.05
+
+        async def scenario() -> tuple[int, bool]:
+            task = asyncio.create_task(
+                run_web_loop(loop, LoopLock(path), stop, every_s=EVERY_S, lock_retry_s=lock_retry_s)
+            )
+            # Several retries go by while the holder keeps the lock.
+            await asyncio.sleep(5 * lock_retry_s)
+            rounds_while_held = loop.rounds
+            holder.release()
+            started = await _wait_until(lambda: loop.rounds >= 1)
+            stop.set()
+            await asyncio.wait_for(task, WAIT_TIMEOUT_S)
+            return rounds_while_held, started
+
+        # WHEN
+        with caplog.at_level(logging.WARNING):
+            rounds_while_held, started = asyncio.run(scenario())
+        # THEN
+        assert rounds_while_held == 0
+        assert started is True
+        assert [record.levelno for record in caplog.records] == [logging.WARNING]
+        assert "Another instance" in caplog.records[0].message
+
+    def test_stop_is_seen_while_waiting_for_the_lock(self, tmp_path: Path) -> None:
+        """A stop does not wait for the next try of the lock: the loop ends at once, not after a minute."""
+        # GIVEN
+        path = tmp_path / "web.lock"
+        holder = LoopLock(path)
+        assert holder.acquire() is True
+        loop = CountingLoop(make_runtime())
+        stop = asyncio.Event()
+
+        async def scenario() -> float:
+            task = asyncio.create_task(run_web_loop(loop, LoopLock(path), stop, lock_retry_s=60.0))
+            # The loop has been refused the lock and now waits for its next try.
+            await asyncio.sleep(0.1)
+            asked_at = time.monotonic()
+            stop.set()
+            await asyncio.wait_for(task, WAIT_TIMEOUT_S)
+            return time.monotonic() - asked_at
+
+        # WHEN
+        stopped_in_s = asyncio.run(scenario())
+        # THEN
+        assert stopped_in_s < 1.0
+        assert loop.rounds == 0
+        holder.release()
+
+    def test_error_of_the_lock_is_logged_and_the_loop_runs_later(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A lock that cannot be taken because of an error is logged as such, tried again, and then the loop runs."""
+        # GIVEN
+        loop = CountingLoop(make_runtime())
+        lock = FlakyLock(tmp_path / "web.lock")
+        stop = asyncio.Event()
+
+        async def scenario() -> bool:
+            task = asyncio.create_task(run_web_loop(loop, lock, stop, every_s=EVERY_S, lock_retry_s=0.05))
+            started = await _wait_until(lambda: loop.rounds >= 1)
+            stop.set()
+            await asyncio.wait_for(task, WAIT_TIMEOUT_S)
+            return started
+
+        # WHEN
+        with caplog.at_level(logging.ERROR):
+            started = asyncio.run(scenario())
+        # THEN
+        assert started is True
+        assert lock.attempts == 2
+        assert [record.message for record in caplog.records] == ["The lock of the web loop could not be taken"]
+
+
+@pytest.mark.django_db(transaction=True)
+class TestStartAndStopWebLoop:
+    def test_stop_without_start_does_nothing(self) -> None:
+        """Stopping a loop that never started is harmless."""
+        # WHEN / THEN
+        asyncio.run(stop_web_loop())
+
+    def test_start_runs_the_loop_and_stop_ends_it(self, settings: Settings) -> None:
+        """The loop of the runtime runs in the background, holds the lock of the run folder, and stops on request."""
+        # GIVEN
+        runtime = install_runtime()
+        lock_path = settings.RUN_DIR / "web.lock"
+
+        async def scenario() -> tuple[bool, bool]:
+            await start_web_loop()
+            try:
+                built = await _wait_until(lambda: runtime.latest_state is not None)
+                probe = LoopLock(lock_path)
+                taken_while_running = probe.acquire()
+                probe.release()
+            finally:
+                await stop_web_loop()
+            return built, taken_while_running
+
+        # WHEN
+        built, taken_while_running = asyncio.run(scenario())
+        # THEN
+        assert built is True
+        assert taken_while_running is False
+        after = LoopLock(lock_path)
+        assert after.acquire() is True
+        after.release()
+        asyncio.run(stop_web_loop())

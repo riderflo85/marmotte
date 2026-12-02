@@ -1,7 +1,7 @@
 """One round of the loop of the web service: the start-up, the micro, the camera, and the state for the event stream.
 
-The loop runs one round every ``LOOP_EVERY_S`` seconds (the part that waits and runs it is in ``asgi.py``, in another
-task); a round is a plain synchronous function, so it is tested without ``asyncio``.
+The loop runs one round every ``LOOP_EVERY_S`` seconds (the task that waits and runs it is in ``loop_task.py``); a
+round is a plain synchronous function, so it is tested without ``asyncio``.
 """
 
 import time

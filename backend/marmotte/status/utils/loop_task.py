@@ -1,0 +1,146 @@
+"""The task that runs the loop of the web service: one round after another, as long as the server runs.
+
+The server starts it and stops it (``LifespanApp``, in ``marmotte/base/utils/lifespan.py``, wired in
+``marmotte/asgi.py``). A lock on a file of the run folder lets only one process run the loop: a second web service
+started by mistake serves the API without it, and takes over if the first one stops.
+"""
+
+import asyncio
+import contextlib
+import fcntl
+import logging
+import os
+from pathlib import Path
+
+from asgiref.sync import sync_to_async
+from django.conf import settings
+
+from marmotte.common.log_limit import LogLimiter
+from marmotte.status.runtime import get_runtime
+from marmotte.status.utils.web_loop import LOOP_EVERY_S
+from marmotte.status.utils.web_loop import WebLoop
+
+logger = logging.getLogger(__name__)
+
+LOCK_RETRY_S = 5.0
+"""Seconds between two tries of a web service that does not hold the lock of the loop."""
+
+LOCK_FILE_NAME = "web.lock"
+"""Name, in the run folder, of the file whose lock tells which web service runs the loop."""
+
+
+class LoopLock:
+    """An exclusive lock on a file, held by the process that runs the loop; the system frees it if the process dies."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._fd: int | None = None
+
+    def acquire(self) -> bool:
+        """Take the lock without waiting; return False if another lock holds it. A lock already held stays held."""
+        if self._fd is not None:
+            return True
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self._path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            return False
+        except BaseException:
+            os.close(fd)
+            raise
+        self._fd = fd
+        return True
+
+    def release(self) -> None:
+        """Give the lock back; nothing happens if it is not held. The file stays: removing it would race."""
+        if self._fd is not None:
+            os.close(self._fd)  # closing the file frees its lock
+            self._fd = None
+
+
+async def _wait_or_stop(stop: asyncio.Event, delay_s: float) -> None:
+    """Wait ``delay_s`` seconds, or until ``stop`` is set, whichever comes first."""
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(stop.wait(), delay_s)
+
+
+async def run_web_loop(
+    loop: WebLoop,
+    lock: LoopLock,
+    stop: asyncio.Event,
+    *,
+    every_s: float = LOOP_EVERY_S,
+    lock_retry_s: float = LOCK_RETRY_S,
+) -> None:
+    """Run a round of ``loop`` every ``every_s`` seconds until ``stop`` is set, then give the lock back.
+
+    Without the lock (another web service has it), nothing runs: the lock is tried again every ``lock_retry_s``
+    seconds, and the first refusal is logged. A round is plain synchronous code that uses the database, so it runs in a
+    thread; it is never cut short, a stop waits for the round in progress. A round that fails, or a lock that cannot be
+    taken (an error of the file, not a refusal), is logged (once a minute for the same error) and the loop goes on.
+    """
+    limiter = LogLimiter()
+    refusal_logged = False
+    held = False
+    try:
+        while not stop.is_set():
+            if not held:
+                try:
+                    held = lock.acquire()
+                except Exception as error:
+                    # Its own key: a failure of the lock and a failure of a round of the same type are two errors.
+                    if limiter.allow(f"lock:{type(error).__name__}"):
+                        logger.exception("The lock of the web loop could not be taken")
+                else:
+                    if held:
+                        logger.info("The web loop runs in this process")
+                    elif not refusal_logged:
+                        refusal_logged = True
+                        logger.warning(
+                            "Another instance of the web service runs the loop: this one serves the API only and "
+                            "tries again every %s s",
+                            lock_retry_s,
+                        )
+            if held:
+                try:
+                    await sync_to_async(loop.run_once)()
+                except Exception as error:
+                    if limiter.allow(type(error).__name__):
+                        logger.exception("A round of the web loop failed")
+            await _wait_or_stop(stop, every_s if held else lock_retry_s)
+    finally:
+        lock.release()
+
+
+_task: asyncio.Task[None] | None = None
+"""The task of the loop of this process, while it runs."""
+_stop: asyncio.Event | None = None
+"""Tells ``_task`` to stop."""
+
+
+async def start_web_loop() -> None:
+    """Start the loop of the web service of the runtime in the background; nothing happens if it already runs."""
+    global _task, _stop
+    if _task is not None and not _task.done():
+        return
+    loop = WebLoop(get_runtime())
+    lock = LoopLock(settings.RUN_DIR / LOCK_FILE_NAME)
+    _stop = asyncio.Event()
+    _task = asyncio.create_task(run_web_loop(loop, lock, _stop), name="web-loop")
+
+
+async def stop_web_loop() -> None:
+    """Stop the loop and wait until it is over, its round in progress included; nothing happens if it does not run."""
+    global _task, _stop
+    task, stop = _task, _stop
+    _task = _stop = None
+    if task is None or stop is None:
+        return
+    stop.set()
+    try:
+        await task
+    except Exception:
+        # The server is stopping: the failure of the loop is logged, it must not keep the server from stopping.
+        logger.exception("The web loop ended with an error")
