@@ -1,0 +1,96 @@
+{
+  "producers": [
+    {
+      "id": 2,
+      "format_name": "h264",
+      "protocol": "pipe",
+      "source": "exec:uv run --directory \"/home/user/marmotte/backend\" python -m marmotte.live.fake_camera --run-dir \"/run/user/1000/marmotte\"",
+      "medias": [
+        "video, recvonly, H264"
+      ],
+      "receivers": [
+        {
+          "id": 3,
+          "codec": {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "level": 31,
+            "profile": "Baseline"
+          },
+          "childs": [
+            4
+          ],
+          "bytes": 37801327,
+          "packets": 1137
+        }
+      ],
+      "bytes_recv": 37823380
+    },
+    {
+      "id": 5,
+      "format_name": "rtsp",
+      "protocol": "rtsp+tcp",
+      "remote_addr": "127.0.0.1:59362",
+      "source": "exec:ffmpeg -hide_banner -v error -readrate_initial_burst 0.001 -re -f lavfi -i sine=frequency=440:beep_factor=4 -c:a libopus -application:a lowdelay -min_comp 0 -vn -user_agent ffmpeg/go2rtc -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/ef9a78792ea1b04d3305f4b91acc20a4",
+      "sdp": "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=No Name\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=tool:libavformat 62.3.100\r\nm=audio 0 RTP/AVP 96\r\nb=AS:64\r\na=rtpmap:96 opus/48000/2\r\na=control:streamid=0\r\n",
+      "user_agent": "ffmpeg/go2rtc",
+      "medias": [
+        "audio, recvonly, OPUS/48000/2"
+      ],
+      "receivers": [
+        {
+          "id": 6,
+          "codec": {
+            "channels": 2,
+            "codec_name": "opus",
+            "codec_type": "audio",
+            "sample_rate": 48000
+          },
+          "childs": [
+            7
+          ],
+          "bytes": 645043,
+          "packets": 3085
+        }
+      ],
+      "bytes_recv": 682427
+    }
+  ],
+  "consumers": [
+    {
+      "id": 1,
+      "format_name": "preload",
+      "medias": [
+        "video, sendonly, ANY",
+        "audio, sendonly, ANY"
+      ],
+      "senders": [
+        {
+          "id": 4,
+          "codec": {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "level": 31,
+            "profile": "Baseline"
+          },
+          "parent": 3,
+          "bytes": 37801327,
+          "packets": 1137
+        },
+        {
+          "id": 7,
+          "codec": {
+            "channels": 2,
+            "codec_name": "opus",
+            "codec_type": "audio",
+            "sample_rate": 48000
+          },
+          "parent": 6,
+          "bytes": 645043,
+          "packets": 3085
+        }
+      ],
+      "bytes_send": 38446370
+    }
+  ]
+}

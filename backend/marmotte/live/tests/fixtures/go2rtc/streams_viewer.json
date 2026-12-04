@@ -1,0 +1,95 @@
+{
+  "producers": [
+    {
+      "id": 31,
+      "format_name": "h264",
+      "protocol": "pipe",
+      "source": "exec:uv run --directory \"/home/user/marmotte/backend\" python -m marmotte.live.fake_camera --run-dir \"/run/user/1000/marmotte\"",
+      "medias": [
+        "video, recvonly, H264"
+      ],
+      "receivers": [
+        {
+          "id": 32,
+          "codec": {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "level": 31,
+            "profile": "Baseline"
+          },
+          "childs": [
+            33
+          ],
+          "bytes": 171012,
+          "packets": 5
+        }
+      ],
+      "bytes_recv": 202285
+    },
+    {
+      "id": 34,
+      "format_name": "rtsp",
+      "protocol": "rtsp+tcp",
+      "remote_addr": "127.0.0.1:55138",
+      "source": "exec:ffmpeg -hide_banner -v error -readrate_initial_burst 0.001 -re -f lavfi -i sine=frequency=440:beep_factor=4 -c:a libopus -application:a lowdelay -min_comp 0 -vn -user_agent ffmpeg/go2rtc -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/ef9a78792ea1b04d3305f4b91acc20a4",
+      "sdp": "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=No Name\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=tool:libavformat 62.3.100\r\nm=audio 0 RTP/AVP 96\r\nb=AS:64\r\na=rtpmap:96 opus/48000/2\r\na=control:streamid=0\r\n",
+      "user_agent": "ffmpeg/go2rtc",
+      "medias": [
+        "audio, recvonly, OPUS/48000/2"
+      ],
+      "receivers": [
+        {
+          "id": 35,
+          "codec": {
+            "channels": 2,
+            "codec_name": "opus",
+            "codec_type": "audio",
+            "sample_rate": 48000
+          },
+          "childs": [
+            36
+          ],
+          "bytes": 1204,
+          "packets": 5
+        }
+      ],
+      "bytes_recv": 1292
+    }
+  ],
+  "consumers": [
+    {
+      "id": 30,
+      "format_name": "webrtc/json",
+      "protocol": "http",
+      "user_agent": "Python-urllib/3.13",
+      "medias": [
+        "video, sendonly, H264",
+        "audio, sendonly, OPUS/48000/2"
+      ],
+      "senders": [
+        {
+          "id": 33,
+          "codec": {
+            "codec_name": "h264",
+            "codec_type": "video"
+          },
+          "parent": 32,
+          "bytes": 171012,
+          "packets": 5
+        },
+        {
+          "id": 36,
+          "codec": {
+            "channels": 2,
+            "codec_name": "opus",
+            "codec_type": "audio",
+            "sample_rate": 48000
+          },
+          "parent": 35,
+          "bytes": 1204,
+          "packets": 5
+        }
+      ]
+    }
+  ]
+}

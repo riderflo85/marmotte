@@ -21,6 +21,36 @@ test:
 web:
     cd backend && uv run uvicorn marmotte.asgi:application --reload --timeout-graceful-shutdown 3
 
+# Lance go2rtc 1.9.15 pour le live sur le PC, avec la fausse caméra et un bip (ffmpeg requis) ; le télécharge au premier lancement
+go2rtc:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -u patsub_replacement 2>/dev/null || true
+    root="{{justfile_directory()}}"
+    bin="$root/backend/.data/bin/go2rtc"
+    url="https://github.com/AlexxIT/go2rtc/releases/download/v1.9.15/go2rtc_linux_amd64"
+    sha256="20b46c6910734cb05ecefb234066f36868ff19b42ba1418a7a32e13a3e035712"
+    config="$root/backend/.data/go2rtc.yaml"
+    # Téléchargé s'il manque ou si son empreinte diffère ; l'empreinte du téléchargement est vérifiée avant de le rendre exécutable.
+    if ! { [ -x "$bin" ] && echo "$sha256  $bin" | sha256sum --check --status; }; then
+        mkdir -p "$root/backend/.data/bin"
+        curl --fail --silent --show-error --location --max-time 300 --output "$bin.part" "$url"
+        if ! echo "$sha256  $bin.part" | sha256sum --check --status; then
+            echo "Empreinte SHA-256 inattendue pour $url : $bin.part n'est pas utilisé (supprime-le)." >&2
+            exit 1
+        fi
+        chmod +x "$bin.part"
+        mv "$bin.part" "$bin"
+    fi
+    # Le dossier d'exécution est celui des réglages (le même que les services), qui y lisent le fichier de simulation. `-v 0` : sans lui, le shell écrit « N objects imported automatically » sur la sortie standard.
+    run_dir="$(cd "$root/backend" && uv run python manage.py shell -v 0 -c "from django.conf import settings; print(settings.RUN_DIR)")"
+    # go2rtc réécrit sa configuration quand le préchargement change : une copie neuve à chaque lancement, le fichier suivi par Git reste propre.
+    template="$(<"$root/system/go2rtc/go2rtc.dev.yaml")"
+    template="${template//@BACKEND_DIR@/$root/backend}"
+    template="${template//@RUN_DIR@/$run_dir}"
+    printf '%s\n' "$template" > "$config"
+    exec "$bin" -config "$config"
+
 # Arguments dans l'ordre : `just deploy <hôte> <clé ssh>`. Une clé absente est ignorée (avec un avertissement) : ssh essaie alors ses clés habituelles.
 # Envoie le back sur le Pi de dev (sans le .env ni le modèle YAMNet du PC), installe ses dépendances, applique les migrations et affiche la version
 deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":

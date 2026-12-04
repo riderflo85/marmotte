@@ -1,0 +1,11 @@
+{
+  "producers": [
+    {
+      "url": "exec:uv run --directory \"/home/user/marmotte/backend\" python -m marmotte.live.fake_camera --run-dir \"/run/user/1000/marmotte\"#killsignal=2"
+    },
+    {
+      "url": "ffmpeg:sine=frequency=440:beep_factor=4#input=beep#audio=opus"
+    }
+  ],
+  "consumers": []
+}

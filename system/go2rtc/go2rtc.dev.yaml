@@ -1,0 +1,28 @@
+# Configuration de go2rtc pour le PC de développement (`just go2rtc`).
+# Le script copie ce fichier dans backend/.data/go2rtc.yaml en remplaçant @BACKEND_DIR@ et @RUN_DIR@ : go2rtc réécrit
+# sa configuration quand le préchargement change, et ce fichier-ci reste propre. Mêmes clés de sécurité que la
+# configuration du Pi ; seules les sources diffèrent (fausse caméra et bip au lieu de rpicam-vid et du micro).
+app:
+  modules: [api, exec, ffmpeg, rtsp, webrtc] # ni interface web, ni srtp (port 8443), ni le reste
+api:
+  listen: "127.0.0.1:1984"
+  allow_paths: [/api/webrtc, /api/streams, /api/preload]
+rtsp:
+  listen: "127.0.0.1:8554" # nécessaire : la source ffmpeg du son publie par lui
+webrtc:
+  listen: ":8555"
+  ice_servers: [] # aucun STUN : rien ne sort du réseau local, réponse sans attente
+exec:
+  # Le nom du programme tel qu'écrit dans la commande (pas son chemin). `ffmpeg` : go2rtc lance la source `ffmpeg:` par
+  # `exec:ffmpeg …`, et le refuserait sinon.
+  allow_paths: [uv, ffmpeg]
+ffmpeg:
+  beep: "-re -f lavfi -i {input}" # gabarit nommé : le bip est généré par ffmpeg, au rythme réel
+streams:
+  baby:
+    # Les guillemets protègent les chemins qui contiennent une espace.
+    - 'exec:uv run --directory "@BACKEND_DIR@" python -m marmotte.live.fake_camera --run-dir "@RUN_DIR@"#killsignal=2'
+    # Un bip toutes les secondes (440 Hz, quatre fois plus aigu pendant le bip), en Opus.
+    - "ffmpeg:sine=frequency=440:beep_factor=4#input=beep#audio=opus"
+preload:
+  baby: ""

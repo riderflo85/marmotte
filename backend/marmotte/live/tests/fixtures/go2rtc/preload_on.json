@@ -1,0 +1,40 @@
+{
+    "baby": {
+        "consumer": {
+            "id": 1,
+            "format_name": "preload",
+            "medias": [
+                "video, sendonly, ANY",
+                "audio, sendonly, ANY"
+            ],
+            "senders": [
+                {
+                    "id": 4,
+                    "codec": {
+                        "codec_name": "h264",
+                        "codec_type": "video",
+                        "level": 31,
+                        "profile": "Baseline"
+                    },
+                    "parent": 3,
+                    "bytes": 23635699,
+                    "packets": 710
+                },
+                {
+                    "id": 7,
+                    "codec": {
+                        "channels": 2,
+                        "codec_name": "opus",
+                        "codec_type": "audio",
+                        "sample_rate": 48000
+                    },
+                    "parent": 6,
+                    "bytes": 287697,
+                    "packets": 1387
+                }
+            ],
+            "bytes_send": 23923396
+        },
+        "query": "video&audio"
+    }
+}
