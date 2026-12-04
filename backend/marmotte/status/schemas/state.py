@@ -1,5 +1,6 @@
 from ninja import Schema
 
+from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
@@ -24,8 +25,8 @@ class MicTestOut(Schema):
 
 
 class CameraOut(Schema):
-    status: ComponentStatus
-    """State of the camera."""
+    status: CameraStatus
+    """State of the camera, from go2rtc: ``standby`` is a camera on demand that sleeps until the live opens."""
     failure_accepted: bool
     """Whether a parent accepted the failure of the camera: the app stops warning about it."""
 

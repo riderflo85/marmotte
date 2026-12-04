@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 
+from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
@@ -27,7 +28,7 @@ def _state(**changes: object) -> StateOut:
         startup_remaining_s=None,
         mic=MicOut(status=MicStatus.OK, level_db=None),
         mic_test=MicTestOut(state=MicTestState.IDLE, remaining_s=None),
-        camera=CameraOut(status=ComponentStatus.OK, failure_accepted=False),
+        camera=CameraOut(status=CameraStatus.OK, failure_accepted=False),
         network=NetworkOut(status=ComponentStatus.OK),
         recipients=[],
         sieste_blocked_by=[],

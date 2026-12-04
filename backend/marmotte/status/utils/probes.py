@@ -1,12 +1,14 @@
 """Probes of the camera and the network: what the web service cannot see for itself.
 
-On the PC they read the simulation file; on the Pi they are placeholders until the camera lot (5) and the network lot
-(9) bring the real ones.
+The camera is followed by the camera watcher (``marmotte/live/utils/camera_watch.py``), which reads go2rtc: it is a
+``CameraProbe``, on the PC as on the Pi. The network has two placeholders until the network lot (9) brings the real
+probe: on the PC the simulation file, on the Pi a network taken for working.
 """
 
 from pathlib import Path
 from typing import Protocol
 
+from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.simulation import read_simulation
 
@@ -14,7 +16,7 @@ from marmotte.common.simulation import read_simulation
 class CameraProbe(Protocol):
     """A way to know whether the camera works."""
 
-    def status(self) -> ComponentStatus:
+    def status(self) -> CameraStatus:
         """Return the state of the camera."""
         ...
 
@@ -27,16 +29,6 @@ class NetworkProbe(Protocol):
         ...
 
 
-class SimulatedCameraProbe:
-    """The camera of the PC: its state is the one of the simulation file, read at each call."""
-
-    def __init__(self, run_dir: Path) -> None:
-        self._run_dir = run_dir
-
-    def status(self) -> ComponentStatus:
-        return read_simulation(self._run_dir).camera
-
-
 class SimulatedNetworkProbe:
     """The network of the PC: its state is the one of the simulation file, read at each call."""
 
@@ -47,13 +39,6 @@ class SimulatedNetworkProbe:
         return read_simulation(self._run_dir).network
 
 
-class UncheckedCameraProbe:
-    """The real camera, not checked yet (lot 5): its state is unknown."""
-
-    def status(self) -> ComponentStatus:
-        return ComponentStatus.UNKNOWN
-
-
 class AssumedNetworkProbe:
     """The real network, not checked yet (lot 9): taken for working, since the parents reach the app through it."""
 
@@ -61,8 +46,8 @@ class AssumedNetworkProbe:
         return ComponentStatus.OK
 
 
-def make_probes(simulation: bool, run_dir: Path) -> tuple[CameraProbe, NetworkProbe]:
-    """Return the camera and network probes: the simulated ones when ``simulation`` is on, the real ones otherwise."""
+def make_network_probe(simulation: bool, run_dir: Path) -> NetworkProbe:
+    """Return the network probe: the simulated one when ``simulation`` is on, the real one otherwise."""
     if simulation:
-        return SimulatedCameraProbe(run_dir), SimulatedNetworkProbe(run_dir)
-    return UncheckedCameraProbe(), AssumedNetworkProbe()
+        return SimulatedNetworkProbe(run_dir)
+    return AssumedNetworkProbe()

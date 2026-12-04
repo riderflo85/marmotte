@@ -11,6 +11,7 @@ from datetime import datetime
 
 from django.utils import timezone
 
+from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
@@ -31,9 +32,12 @@ LOOP_EVERY_S = 0.5
 """Seconds between two rounds of the loop of the web service."""
 
 
-def is_ready(mic: MicStatus, camera: ComponentStatus, network: ComponentStatus) -> bool:
-    """Whether the micro, the camera and the network all work: the wait after the boot can end before two minutes."""
-    return mic == MicStatus.OK and camera == ComponentStatus.OK and network == ComponentStatus.OK
+def is_ready(mic: MicStatus, camera: CameraStatus, network: ComponentStatus) -> bool:
+    """Whether the micro, the camera and the network all work: the wait after the boot can end before two minutes.
+
+    A camera on demand that sleeps (``standby``) counts as working: it is checked only when the live opens (D61).
+    """
+    return mic == MicStatus.OK and camera in (CameraStatus.OK, CameraStatus.STANDBY) and network == ComponentStatus.OK
 
 
 def _save_flag(row: ModeState, field: str, value: bool) -> None:
@@ -114,7 +118,7 @@ class WebLoop:
         mode = effective_mode(row.snapshot(), boot)
         self._incidents.step(row, mode, mic, boot, now)
 
-        if camera == ComponentStatus.OK and row.camera_failure_accepted:
+        if camera == CameraStatus.OK and row.camera_failure_accepted:
             _save_flag(row, "camera_failure_accepted", False)
             logger.info("Accepted camera failure cleared: the camera is back")
 

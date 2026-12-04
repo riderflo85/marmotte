@@ -1,8 +1,8 @@
-"""The task that runs the loop of the web service: one round after another, as long as the server runs.
+"""The tasks of the web service: the loop, one round after another, and the camera watcher, as long as the server runs.
 
-The server starts it and stops it (``LifespanApp``, in ``marmotte/base/utils/lifespan.py``, wired in
-``marmotte/asgi.py``). A lock on a file of the run folder lets only one process run the loop: a second web service
-started by mistake serves the API without it, and takes over if the first one stops.
+The server starts them and stops them (``LifespanApp``, in ``marmotte/base/utils/lifespan.py``, wired in
+``marmotte/asgi.py``). A lock on a file of the run folder lets only one process run the loop and the watcher: a second
+web service started by mistake serves the API without them, and takes over if the first one stops.
 """
 
 import asyncio
@@ -16,6 +16,8 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 
 from marmotte.common.log_limit import LogLimiter
+from marmotte.live.utils.camera_watch import CameraWatcher
+from marmotte.live.utils.watch_task import run_camera_watcher
 from marmotte.status.runtime import get_runtime
 from marmotte.status.utils.web_loop import LOOP_EVERY_S
 from marmotte.status.utils.web_loop import WebLoop
@@ -58,6 +60,11 @@ class LoopLock:
         if self._fd is not None:
             os.close(self._fd)  # closing the file frees its lock
             self._fd = None
+
+    @property
+    def held(self) -> bool:
+        """Whether this lock holds the file now; another lock on the same file does not make it true."""
+        return self._fd is not None
 
 
 async def _wait_or_stop(stop: asyncio.Event, delay_s: float) -> None:
@@ -116,31 +123,63 @@ async def run_web_loop(
 
 _task: asyncio.Task[None] | None = None
 """The task of the loop of this process, while it runs."""
+_watcher_task: asyncio.Task[None] | None = None
+"""The task of the camera watcher of this process, while it runs; ``None`` when the runtime has no watcher."""
+_watcher: CameraWatcher | None = None
+"""The watcher ``_watcher_task`` runs, kept to close its connection to go2rtc when the tasks stop."""
 _stop: asyncio.Event | None = None
-"""Tells ``_task`` to stop."""
+"""Tells ``_task`` and ``_watcher_task`` to stop."""
 
 
 async def start_web_loop() -> None:
-    """Start the loop of the web service of the runtime in the background; nothing happens if it already runs."""
-    global _task, _stop
+    """Start the loop of the web service of the runtime, and its camera watcher, in the background.
+
+    Both tasks share one lock, taken by the loop: the watcher asks go2rtc only while the lock is held. Nothing happens
+    if the loop already runs.
+    """
+    global _task, _watcher_task, _watcher, _stop
     if _task is not None and not _task.done():
         return
-    loop = WebLoop(get_runtime())
+    runtime = get_runtime()
+    loop = WebLoop(runtime)
     lock = LoopLock(settings.RUN_DIR / LOCK_FILE_NAME)
     _stop = asyncio.Event()
     _task = asyncio.create_task(run_web_loop(loop, lock, _stop), name="web-loop")
+    _watcher = runtime.camera_watcher
+    _watcher_task = None
+    if _watcher is not None:
+        _watcher_task = asyncio.create_task(run_camera_watcher(_watcher, lock, _stop), name="camera-watcher")
+
+
+async def _await_task(task: asyncio.Task[None], what: str) -> None:
+    """Wait until ``task`` is over; the server is stopping, so an error of ``task`` is logged and goes no further."""
+    try:
+        await task
+    except Exception:
+        logger.exception("The %s ended with an error", what)
 
 
 async def stop_web_loop() -> None:
-    """Stop the loop and wait until it is over, its round in progress included; nothing happens if it does not run."""
-    global _task, _stop
-    task, stop = _task, _stop
-    _task = _stop = None
+    """Stop the loop and the camera watcher, wait until both are over, and close the connection to go2rtc.
+
+    A round in progress is not cut short. Nothing happens if they do not run. The connection is closed once both tasks
+    are over, and whatever ends the wait (even the cancellation of the stop itself). It is closed for good: the runtime
+    of a server that was stopped cannot watch the camera again, a new runtime can (the server process starts once, and
+    each test installs a runtime of its own).
+    """
+    global _task, _watcher_task, _watcher, _stop
+    task, watcher_task, watcher, stop = _task, _watcher_task, _watcher, _stop
+    _task = _watcher_task = _watcher = _stop = None
     if task is None or stop is None:
         return
     stop.set()
     try:
-        await task
-    except Exception:
-        # The server is stopping: the failure of the loop is logged, it must not keep the server from stopping.
-        logger.exception("The web loop ended with an error")
+        await _await_task(task, "web loop")
+        if watcher_task is not None:
+            await _await_task(watcher_task, "camera watcher")
+    finally:
+        if watcher is not None:
+            try:
+                await watcher.aclose()
+            except Exception:
+                logger.exception("The connection to go2rtc could not be closed")

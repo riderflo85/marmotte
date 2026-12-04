@@ -1,12 +1,14 @@
-"""Test doubles of the web runtime: a boot clock and probes whose answers a test sets, and live statuses to write."""
+"""Test doubles of the web runtime: a boot clock, probes and a go2rtc whose answers a test sets, and live statuses."""
 
 from pathlib import Path
 
 from marmotte.common.boot import BootReading
+from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import LiveStatus
 from marmotte.common.live_status import write_live_status
+from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.runtime import set_runtime
 from marmotte.status.utils.mic_test import MicTester
@@ -29,8 +31,18 @@ class FakeBootClock:
         return BootReading(boot_id=self.boot_id, uptime_s=self.uptime_s)
 
 
+class FakeCameraProbe:
+    """A camera probe that says what the test sets: change ``value`` between two calls."""
+
+    def __init__(self, status: CameraStatus = CameraStatus.OK) -> None:
+        self.value = status
+
+    def status(self) -> CameraStatus:
+        return self.value
+
+
 class FakeProbe:
-    """A camera or network probe that says what the test sets: change ``value`` between two calls."""
+    """A network probe that says what the test sets: change ``value`` between two calls."""
 
     def __init__(self, status: ComponentStatus = ComponentStatus.OK) -> None:
         self.value = status
@@ -41,27 +53,35 @@ class FakeProbe:
 
 def make_runtime(
     boot_clock: FakeBootClock | None = None,
-    camera: FakeProbe | None = None,
+    camera: FakeCameraProbe | None = None,
     network: FakeProbe | None = None,
     tester: MicTester | None = None,
+    go2rtc: FakeGo2rtc | None = None,
 ) -> WebRuntime:
-    """Build a runtime of doubles: the boot ``b`` at 0 s, camera and network ``ok``, a new noise test."""
+    """Build a runtime of doubles: the boot ``b`` at 0 s, camera and network ``ok``, a new noise test, a fake go2rtc.
+
+    It has no camera watcher: a test that needs one sets ``camera_watcher`` on the runtime.
+    """
     return WebRuntime(
         boot_clock=FakeBootClock() if boot_clock is None else boot_clock,
-        camera=FakeProbe() if camera is None else camera,
+        camera=FakeCameraProbe() if camera is None else camera,
         network=FakeProbe() if network is None else network,
         tester=MicTester() if tester is None else tester,
+        go2rtc=FakeGo2rtc() if go2rtc is None else go2rtc,
     )
 
 
 def install_runtime(
-    uptime_s: float = UPTIME_S, camera: FakeProbe | None = None, network: FakeProbe | None = None
+    uptime_s: float = UPTIME_S,
+    camera: FakeCameraProbe | None = None,
+    network: FakeProbe | None = None,
+    go2rtc: FakeGo2rtc | None = None,
 ) -> WebRuntime:
     """Install the runtime of doubles the web service uses for the test: the boot ``b`` at ``uptime_s``, everything ok.
 
     The tests clear it after each one (``conftest.py``). It is returned, so that a test can read or move what it holds.
     """
-    runtime = make_runtime(FakeBootClock(uptime_s=uptime_s), camera, network)
+    runtime = make_runtime(FakeBootClock(uptime_s=uptime_s), camera, network, go2rtc=go2rtc)
     set_runtime(runtime)
     return runtime
 

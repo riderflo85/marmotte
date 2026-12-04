@@ -4,6 +4,7 @@ from django.test.utils import CaptureQueriesContext
 from pytest_django import Settings
 
 from marmotte.__version__ import __version__
+from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
@@ -15,6 +16,7 @@ from marmotte.modes.tests.factories import set_mode_state
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.status.tests.fakes import UPTIME_S
 from marmotte.status.tests.fakes import FakeBootClock
+from marmotte.status.tests.fakes import FakeCameraProbe
 from marmotte.status.tests.fakes import FakeProbe
 from marmotte.status.tests.fakes import make_live
 from marmotte.status.tests.fakes import make_runtime
@@ -127,13 +129,24 @@ class TestBuildState:
         # GIVEN
         set_mode_state()
         ModeState.objects.update(camera_failure_accepted=True)
-        camera = FakeProbe(ComponentStatus.FAILED)
+        camera = FakeCameraProbe(CameraStatus.FAILED)
         network = FakeProbe(ComponentStatus.UNKNOWN)
         # WHEN
         state = build_state(make_runtime(clock, camera, network))
         # THEN
         assert (state.camera.status, state.camera.failure_accepted) == ("failed", True)
         assert state.network.status == "unknown"
+
+    def test_standby_camera_in_state(self, clock: FakeBootClock) -> None:
+        """A camera on demand that sleeps is shown as ``standby``, and a failure accepted before is still told."""
+        # GIVEN
+        set_mode_state()
+        ModeState.objects.update(camera_failure_accepted=True)
+        camera = FakeCameraProbe(CameraStatus.STANDBY)
+        # WHEN
+        state = build_state(make_runtime(clock, camera))
+        # THEN
+        assert (state.camera.status, state.camera.failure_accepted) == ("standby", True)
 
     def test_level_only_during_mic_test(self, settings: Settings, clock: FakeBootClock) -> None:
         """The level of the micro is given for the gauge during a noise test, and not outside it."""

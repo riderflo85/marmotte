@@ -7,6 +7,7 @@ from pytest_django import Settings
 
 from marmotte.base.tests.log_lines import log_lines
 from marmotte.common.boot import BootReading
+from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
@@ -24,6 +25,7 @@ from marmotte.status.runtime import WebRuntime
 from marmotte.status.schemas import StateOut
 from marmotte.status.tests.fakes import HOP_OFFSETS_S
 from marmotte.status.tests.fakes import FakeBootClock
+from marmotte.status.tests.fakes import FakeCameraProbe
 from marmotte.status.tests.fakes import FakeProbe
 from marmotte.status.tests.fakes import make_live
 from marmotte.status.tests.fakes import make_runtime
@@ -41,7 +43,9 @@ NOW = datetime(2026, 12, 2, 14, 32, 45, tzinfo=UTC)
 class Round:
     """A loop of the web on a runtime of doubles, and the way to run one round of it at a given uptime."""
 
-    def __init__(self, settings: Settings, camera: FakeProbe | None = None, network: FakeProbe | None = None) -> None:
+    def __init__(
+        self, settings: Settings, camera: FakeCameraProbe | None = None, network: FakeProbe | None = None
+    ) -> None:
         self.settings = settings
         self.clock = FakeBootClock()
         self.runtime: WebRuntime = make_runtime(self.clock, camera, network)
@@ -81,21 +85,30 @@ class TestIsReady:
     @pytest.mark.parametrize(
         ("mic", "camera", "network", "ready"),
         [
-            (MicStatus.OK, ComponentStatus.OK, ComponentStatus.OK, True),
-            (MicStatus.UNKNOWN, ComponentStatus.OK, ComponentStatus.OK, False),
-            (MicStatus.SILENT, ComponentStatus.OK, ComponentStatus.OK, False),
-            (MicStatus.OK, ComponentStatus.UNKNOWN, ComponentStatus.OK, False),
-            (MicStatus.OK, ComponentStatus.FAILED, ComponentStatus.OK, False),
-            (MicStatus.OK, ComponentStatus.OK, ComponentStatus.UNKNOWN, False),
-            (MicStatus.OK, ComponentStatus.OK, ComponentStatus.FAILED, False),
+            (MicStatus.OK, CameraStatus.OK, ComponentStatus.OK, True),
+            (MicStatus.UNKNOWN, CameraStatus.OK, ComponentStatus.OK, False),
+            (MicStatus.SILENT, CameraStatus.OK, ComponentStatus.OK, False),
+            (MicStatus.OK, CameraStatus.FAILED, ComponentStatus.OK, False),
+            (MicStatus.OK, CameraStatus.OK, ComponentStatus.UNKNOWN, False),
+            (MicStatus.OK, CameraStatus.OK, ComponentStatus.FAILED, False),
         ],
     )
     def test_needs_the_three_parts(
-        self, mic: MicStatus, camera: ComponentStatus, network: ComponentStatus, ready: bool
+        self, mic: MicStatus, camera: CameraStatus, network: ComponentStatus, ready: bool
     ) -> None:
         """The babyphone is ready only when the micro, the camera and the network all work."""
         # WHEN / THEN
         assert is_ready(mic, camera, network) is ready
+
+    def test_standby_camera_counts_as_ready(self) -> None:
+        """A camera on demand is checked only when the live opens (D61): asleep, it does not hold the start-up back."""
+        # WHEN / THEN
+        assert is_ready(MicStatus.OK, CameraStatus.STANDBY, ComponentStatus.OK) is True
+
+    def test_unknown_camera_is_not_ready(self) -> None:
+        """A camera go2rtc has not shown yet is not ready: the start-up waits, up to two minutes."""
+        # WHEN / THEN
+        assert is_ready(MicStatus.OK, CameraStatus.UNKNOWN, ComponentStatus.OK) is False
 
 
 @pytest.mark.django_db
@@ -105,7 +118,7 @@ class TestStartUp:
         """The camera is not known yet and the two minutes are not over: the babyphone stays in ``starting``."""
         # GIVEN
         set_mode_state(boot_id="")
-        rounds = Round(settings, camera=FakeProbe(ComponentStatus.UNKNOWN))
+        rounds = Round(settings, camera=FakeCameraProbe(CameraStatus.UNKNOWN))
         # WHEN
         state = rounds.run_healthy(60.0)
         # THEN
@@ -126,7 +139,7 @@ class TestStartUp:
         """After two minutes the babyphone stops waiting for the camera, which is shown as failed or unknown."""
         # GIVEN
         set_mode_state(boot_id="")
-        rounds = Round(settings, camera=FakeProbe(ComponentStatus.UNKNOWN))
+        rounds = Round(settings, camera=FakeCameraProbe(CameraStatus.UNKNOWN))
         # WHEN
         state = rounds.run_healthy(120.0)
         # THEN
@@ -413,7 +426,7 @@ class TestMicTestInLoop:
         assert queued_kinds() == [NotificationKind.MIC_FAILED]
 
 
-class ApiLikeProbe(FakeProbe):
+class ApiLikeProbe(FakeCameraProbe):
     """A probe that, when first asked, does what a request of the parents does: it launches the silent watch.
 
     The loop reads the camera after it read the row, so the launch falls between its read and its writes.
@@ -423,7 +436,7 @@ class ApiLikeProbe(FakeProbe):
         super().__init__()
         self._launched = False
 
-    def status(self) -> ComponentStatus:
+    def status(self) -> CameraStatus:
         if not self._launched:
             self._launched = True
             ModeState.objects.update(service=Service.SILENT.value, countdown_ends_at_s=None)
@@ -438,16 +451,33 @@ class TestCameraInLoop:
         # GIVEN
         set_mode_state(Service.NONE)
         ModeState.objects.update(camera_failure_accepted=True)
-        camera = FakeProbe(ComponentStatus.FAILED)
+        camera = FakeCameraProbe(CameraStatus.FAILED)
         rounds = Round(settings, camera=camera)
         # WHEN
         down = rounds.run_healthy(100.0)
-        camera.value = ComponentStatus.OK
+        camera.value = CameraStatus.OK
         back = rounds.run_healthy(100.5)
         # THEN
         assert down.camera.failure_accepted is True
         assert back.camera.failure_accepted is False
         assert ModeState.load().camera_failure_accepted is False
+
+    def test_accepted_failure_cleared_on_ok_not_on_standby(self, settings: Settings) -> None:
+        """A camera that goes to standby is not back at work: the accepted failure is forgotten on ``ok`` only."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        ModeState.objects.update(camera_failure_accepted=True)
+        camera = FakeCameraProbe(CameraStatus.FAILED)
+        rounds = Round(settings, camera=camera)
+        rounds.run_healthy(100.0)
+        # WHEN
+        camera.value = CameraStatus.STANDBY
+        asleep = rounds.run_healthy(100.5)
+        camera.value = CameraStatus.OK
+        back = rounds.run_healthy(101.0)
+        # THEN
+        assert asleep.camera.failure_accepted is True
+        assert back.camera.failure_accepted is False
 
     def test_clearing_the_accepted_failure_logs_an_info_line_once(
         self, settings: Settings, caplog: pytest.LogCaptureFixture
@@ -456,10 +486,10 @@ class TestCameraInLoop:
         # GIVEN
         set_mode_state(Service.NONE)
         ModeState.objects.update(camera_failure_accepted=True)
-        camera = FakeProbe(ComponentStatus.FAILED)
+        camera = FakeCameraProbe(CameraStatus.FAILED)
         rounds = Round(settings, camera=camera)
         rounds.run_healthy(100.0)
-        camera.value = ComponentStatus.OK
+        camera.value = CameraStatus.OK
         # WHEN
         with caplog.at_level(logging.INFO, logger=LOGGER):
             rounds.run_healthy(100.5)

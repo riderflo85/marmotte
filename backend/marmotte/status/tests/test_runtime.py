@@ -1,7 +1,10 @@
+import pytest
 from pytest_django import Settings
 
 from marmotte.common.boot import SimulatedBootClock
 from marmotte.common.boot import SystemBootClock
+from marmotte.live.utils.camera_watch import CameraWatcher
+from marmotte.live.utils.go2rtc import Go2rtcClient
 from marmotte.status.runtime import get_runtime
 from marmotte.status.runtime import read_live
 from marmotte.status.runtime import set_runtime
@@ -10,9 +13,7 @@ from marmotte.status.tests.fakes import make_live
 from marmotte.status.tests.fakes import make_runtime
 from marmotte.status.tests.fakes import write_live
 from marmotte.status.utils.probes import AssumedNetworkProbe
-from marmotte.status.utils.probes import SimulatedCameraProbe
 from marmotte.status.utils.probes import SimulatedNetworkProbe
-from marmotte.status.utils.probes import UncheckedCameraProbe
 
 
 class TestRuntime:
@@ -40,7 +41,7 @@ class TestRuntime:
         assert rebuilt is not fake
 
     def test_real_parts_outside_simulation(self, settings: Settings) -> None:
-        """On the Pi, the boot clock is the system's, the camera is not checked yet and the network is taken as ok."""
+        """On the Pi, the boot clock is the system's and the network is taken as ok."""
         # GIVEN
         settings.SIMULATION = False
         set_runtime(None)
@@ -48,13 +49,12 @@ class TestRuntime:
         runtime = get_runtime()
         # THEN
         assert isinstance(runtime.boot_clock, SystemBootClock)
-        assert isinstance(runtime.camera, UncheckedCameraProbe)
         assert isinstance(runtime.network, AssumedNetworkProbe)
         assert runtime.latest_state is None
         assert runtime.latest_at_s is None
 
     def test_simulated_parts_in_simulation(self, settings: Settings) -> None:
-        """On the PC in simulation, the boot clock, the camera and the network follow the simulation file."""
+        """On the PC in simulation, the boot clock and the network follow the simulation file."""
         # GIVEN
         settings.SIMULATION = True
         set_runtime(None)
@@ -62,8 +62,20 @@ class TestRuntime:
         runtime = get_runtime()
         # THEN
         assert isinstance(runtime.boot_clock, SimulatedBootClock)
-        assert isinstance(runtime.camera, SimulatedCameraProbe)
         assert isinstance(runtime.network, SimulatedNetworkProbe)
+
+    @pytest.mark.parametrize("simulation", [False, True])
+    def test_runtime_uses_the_watcher_with_and_without_simulation(self, settings: Settings, simulation: bool) -> None:
+        """The camera is the watcher of go2rtc, simulation or not: the fake camera of the PC lives behind go2rtc."""
+        # GIVEN
+        settings.SIMULATION = simulation
+        set_runtime(None)
+        # WHEN
+        runtime = get_runtime()
+        # THEN
+        assert isinstance(runtime.camera_watcher, CameraWatcher)
+        assert runtime.camera is runtime.camera_watcher
+        assert isinstance(runtime.go2rtc, Go2rtcClient)
 
 
 class TestReadLive:
