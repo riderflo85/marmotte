@@ -73,6 +73,15 @@ class ComponentStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class CameraStatus(StrEnum):
+    """State of the camera as the web service works it out from go2rtc."""
+
+    OK = "ok"
+    FAILED = "failed"
+    UNKNOWN = "unknown"
+    STANDBY = "standby"
+
+
 class MicStatus(StrEnum):
     """State of the micro as the web service sees it, from the live status of the detection and the noise test."""
 
