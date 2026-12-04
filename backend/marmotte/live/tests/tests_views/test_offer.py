@@ -1,7 +1,6 @@
 import asyncio
 import json
 import logging
-from functools import partial
 from typing import Any
 
 import pytest
@@ -12,7 +11,6 @@ from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.tests.fakes import make_answer
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.go2rtc import Go2rtcRefused
-from marmotte.live.utils.relay import relay_offer
 from marmotte.status.tests.fakes import install_runtime
 
 OFFER_LOGGER = "marmotte.live.views.offer"
@@ -33,22 +31,16 @@ async def _permanent_camera() -> bool:
     return False
 
 
-class RecordingWatcher(CameraWatcher):
-    """A camera watcher that keeps what the relay tells it, and does nothing else."""
+class StubbedWatcher(CameraWatcher):
+    """A camera watcher whose answer to ``video_stuck`` is the one the test sets."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, stuck: bool) -> None:
         super().__init__(FakeGo2rtc(), _permanent_camera)
-        self.openings: list[bool] = []
-        """What ``note_opening`` was told, in order."""
+        self.stuck = stuck
+        """What ``video_stuck`` answers."""
 
-    def note_opening(self, video: bool) -> None:
-        self.openings.append(video)
-
-
-@pytest.fixture(autouse=True)
-def _no_pause_before_the_second_offer(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Take the pause of the relay away: a test that gets an answer without video does not wait for 1.5 s."""
-    monkeypatch.setattr("marmotte.live.views.offer.relay_offer", partial(relay_offer, retry_delay_s=0.0))
+    def video_stuck(self) -> bool:
+        return self.stuck
 
 
 @pytest.fixture
@@ -77,32 +69,38 @@ class TestOfferView:
         assert response.json() == {"sdp": ANSWER_WITH_VIDEO, "video": True}
         assert go2rtc.offers == [OFFER]
 
-    def test_tells_the_watcher_an_opening_with_video(self, async_client: AsyncClient, go2rtc: FakeGo2rtc) -> None:
-        """The camera watcher is told that the opening gave a video."""
-        # GIVEN
-        watcher = RecordingWatcher()
-        install_runtime(go2rtc=go2rtc).camera_watcher = watcher
-        # WHEN
-        _post(async_client, {"sdp": OFFER})
-        # THEN
-        assert watcher.openings == [True]
-
-    def test_sound_only_notes_a_failed_opening(self, async_client: AsyncClient, go2rtc: FakeGo2rtc) -> None:
-        """Without video after the two offers, the answer says so and the watcher is told the opening failed."""
+    def test_sound_only_answer_is_posted_once(self, async_client: AsyncClient, go2rtc: FakeGo2rtc) -> None:
+        """An answer without video is sound only, and the offer is not posted again: the phone retries by itself."""
         # GIVEN
         go2rtc.answer = ANSWER_SOUND_ONLY
-        watcher = RecordingWatcher()
-        install_runtime(go2rtc=go2rtc).camera_watcher = watcher
         # WHEN
         response = _post(async_client, {"sdp": OFFER})
         # THEN
         assert response.status_code == 200
         assert response.json() == {"sdp": ANSWER_SOUND_ONLY, "video": False}
-        assert go2rtc.offers == [OFFER, OFFER]
-        assert watcher.openings == [False]
+        assert go2rtc.offers == [OFFER]
+
+    def test_working_camera_keeps_the_video(self, async_client: AsyncClient, go2rtc: FakeGo2rtc) -> None:
+        """A watcher that does not see the video stuck leaves the answer as go2rtc gave it."""
+        # GIVEN
+        install_runtime(go2rtc=go2rtc).camera_watcher = StubbedWatcher(stuck=False)
+        # WHEN
+        response = _post(async_client, {"sdp": OFFER})
+        # THEN
+        assert response.json() == {"sdp": ANSWER_WITH_VIDEO, "video": True}
+
+    def test_stuck_video_is_sound_only(self, async_client: AsyncClient, go2rtc: FakeGo2rtc) -> None:
+        """go2rtc answers with a video, but its source runs without images: the answer is sound only."""
+        # GIVEN
+        install_runtime(go2rtc=go2rtc).camera_watcher = StubbedWatcher(stuck=True)
+        # WHEN
+        response = _post(async_client, {"sdp": OFFER})
+        # THEN
+        assert response.status_code == 200
+        assert response.json() == {"sdp": ANSWER_WITH_VIDEO, "video": False}
 
     def test_works_without_a_watcher(self, async_client: AsyncClient, go2rtc: FakeGo2rtc) -> None:
-        """A runtime without a camera watcher (none watches the camera) still relays."""
+        """A runtime without a camera watcher (none watches the camera): the answer alone decides."""
         # GIVEN
         runtime = install_runtime(go2rtc=go2rtc)
         # WHEN
@@ -113,18 +111,15 @@ class TestOfferView:
         assert response.json()["video"] is True
 
     def test_503_live_unavailable(self, async_client: AsyncClient, go2rtc: FakeGo2rtc) -> None:
-        """A go2rtc that does not answer is a 503 ``live_unavailable``, and no opening is told to the watcher."""
+        """A go2rtc that does not answer is a 503 ``live_unavailable``."""
         # GIVEN
         go2rtc.reachable = False
-        watcher = RecordingWatcher()
-        install_runtime(go2rtc=go2rtc).camera_watcher = watcher
         # WHEN
         response = _post(async_client, {"sdp": OFFER})
         # THEN
         assert response.status_code == 503
         assert response.json()["code"] == "live_unavailable"
         assert "go2rtc does not answer" in response.json()["detail"]
-        assert watcher.openings == []
 
     def test_503_when_go2rtc_refuses(self, async_client: AsyncClient, go2rtc: FakeGo2rtc) -> None:
         """A go2rtc that answers with an error status is a 503 ``live_unavailable`` as well."""
@@ -148,7 +143,7 @@ class TestOfferView:
     def test_logs_the_opening(
         self, async_client: AsyncClient, go2rtc: FakeGo2rtc, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """An opening with video is logged at INFO, one without at INFO too, saying whether there was video."""
+        """An opening is logged at INFO, with whether the answer to the phone has a video."""
         # GIVEN
         caplog.set_level(logging.INFO, logger=OFFER_LOGGER)
         # WHEN
@@ -160,6 +155,33 @@ class TestOfferView:
             (logging.INFO, "Live opened (video: yes)"),
             (logging.INFO, "Live opened (video: no)"),
         ]
+
+    def test_logs_a_stuck_video_as_such(
+        self, async_client: AsyncClient, go2rtc: FakeGo2rtc, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """An answer with a video that the watcher sees stuck is logged as no video, and says why."""
+        # GIVEN
+        caplog.set_level(logging.INFO, logger=OFFER_LOGGER)
+        install_runtime(go2rtc=go2rtc).camera_watcher = StubbedWatcher(stuck=True)
+        # WHEN
+        _post(async_client, {"sdp": OFFER})
+        # THEN
+        assert log_lines(caplog, OFFER_LOGGER) == [
+            (logging.INFO, "Live opened (video: no, the camera's track is stuck)")
+        ]
+
+    def test_logs_an_answer_without_video_without_the_stuck_reason(
+        self, async_client: AsyncClient, go2rtc: FakeGo2rtc, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """An answer that has no video by itself is logged as no video only, even when the watcher sees it stuck."""
+        # GIVEN
+        caplog.set_level(logging.INFO, logger=OFFER_LOGGER)
+        go2rtc.answer = ANSWER_SOUND_ONLY
+        install_runtime(go2rtc=go2rtc).camera_watcher = StubbedWatcher(stuck=True)
+        # WHEN
+        _post(async_client, {"sdp": OFFER})
+        # THEN
+        assert log_lines(caplog, OFFER_LOGGER) == [(logging.INFO, "Live opened (video: no)")]
 
     def test_logs_a_refusal_as_a_warning(
         self, async_client: AsyncClient, go2rtc: FakeGo2rtc, caplog: pytest.LogCaptureFixture

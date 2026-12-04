@@ -5,8 +5,6 @@ relay only carries the two SDP, and tells the phone whether the answer brings a 
 """
 
 import asyncio
-from collections.abc import Awaitable
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from marmotte.base.utils.errors import ActionRefused
@@ -17,11 +15,7 @@ from marmotte.live.utils.go2rtc import Go2rtcUnavailable
 from marmotte.live.utils.go2rtc import answer_has_video
 
 LIVE_OFFER_TIMEOUT_S = 20.0
-"""Seconds the whole relay gets, both offers and the pause between them: go2rtc starts a camera that is off."""
-
-LIVE_RETRY_DELAY_S = 1.5
-"""Seconds before the offer goes a second time when the first answer has no video: a camera that was just released
-by the previous viewer is not free yet, and go2rtc answers without video until it is."""
+"""Seconds the relay gets to have the answer of go2rtc, which starts a camera that is off."""
 
 
 @dataclass(frozen=True)
@@ -32,34 +26,23 @@ class RelayAnswer:
     """The SDP answer of go2rtc."""
 
     video: bool
-    """Whether the answer brings a video: false is sound only, the camera does not work."""
+    """Whether the answer brings a video: false is sound only, because the camera does not work or is not free yet."""
 
 
-async def relay_offer(
-    api: Go2rtcApi,
-    sdp: str,
-    *,
-    timeout_s: float = LIVE_OFFER_TIMEOUT_S,
-    retry_delay_s: float = LIVE_RETRY_DELAY_S,
-    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> RelayAnswer:
-    """Send the offer ``sdp`` of a phone to go2rtc and return its answer.
+async def relay_offer(api: Go2rtcApi, sdp: str, *, timeout_s: float = LIVE_OFFER_TIMEOUT_S) -> RelayAnswer:
+    """Send the offer ``sdp`` of a phone to go2rtc, once, and return its answer, within ``timeout_s`` seconds.
 
-    An answer without video may only mean that the camera is not free yet (it was just released), so the same offer
-    goes a second time after ``retry_delay_s``; an answer that still has no video is returned as it is, with ``video``
-    false. One deadline of ``timeout_s`` seconds covers everything, the pause included.
+    An answer without video is returned as it is, with ``video`` false: the offer is never posted again. go2rtc would
+    then hold two sessions with the same ICE credentials of the phone, and the first one, which nobody answers, would
+    take over the checks of the connection that the phone really uses, which would break. The phone that wants to try
+    again closes its connection and offers a new one.
 
     Raises ``ActionRefused`` (``live_unavailable``) when go2rtc does not answer, answers with an error, or does not
     answer before the deadline.
     """
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_s
     try:
-        async with asyncio.timeout_at(deadline):
-            answer = await api.offer(sdp, timeout_s=max(deadline - loop.time(), 0.0))
-            if not answer_has_video(answer):
-                await sleep(retry_delay_s)
-                answer = await api.offer(sdp, timeout_s=max(deadline - loop.time(), 0.0))
+        async with asyncio.timeout(timeout_s):
+            answer = await api.offer(sdp, timeout_s=timeout_s)
     except TimeoutError:
         raise ActionRefused(RefusalCode.LIVE_UNAVAILABLE, f"go2rtc did not answer within {timeout_s:g} s") from None
     except (Go2rtcUnavailable, Go2rtcRefused) as error:

@@ -73,8 +73,9 @@ class CameraWatcher:
     """Follows the camera through go2rtc, round after round, with the monotonic clock ``monotonic``.
 
     One task runs ``tick`` every ``CAMERA_POLL_S`` seconds; ``status`` may be read from any thread (it reads one
-    attribute). The relay of the live tells ``note_opening`` what each opening gave. ``read_on_demand`` reads the
-    setting of the parents, and ``monotonic`` is injected so that a test never waits.
+    attribute). ``video_stuck`` reads two attributes that a round sets one after the other, with nothing awaited between
+    them: read it from the event loop that runs ``tick``. ``read_on_demand`` reads the setting of the parents, and
+    ``monotonic`` is injected so that a test never waits.
     """
 
     def __init__(
@@ -103,7 +104,9 @@ class CameraWatcher:
         self._last_image_at: float | None = None
         """When the bytes of the video source last changed."""
         self._failed_opening = False
-        """Whether an opening of the live gave no image, and no image came since."""
+        """Whether a viewer waited ``CAMERA_STALE_S`` for an image in vain, and no image came since."""
+        self._video_running = False
+        """Whether go2rtc ran the video source at the last round; false when that round got no answer."""
         self._viewer_since: float | None = None
         """Since when a viewer is there without a break, on demand only."""
         self._last_kick_at: float | None = None
@@ -113,14 +116,15 @@ class CameraWatcher:
         """Return the state of the camera as of the last round; ``UNKNOWN`` before the first. No call to go2rtc."""
         return self._status
 
-    def note_opening(self, video: bool) -> None:
-        """Tell the watcher what an opening of the live gave: ``video`` is whether go2rtc answered with a video.
+    def video_stuck(self) -> bool:
+        """Return whether go2rtc has a video source that runs while the camera is failed, as of the last round.
 
-        An opening without video is a failure that stays until an image arrives, even after the viewer left. An opening
-        with video proves nothing by itself: the images do, so it changes nothing. The next round shows the failure.
+        That is a camera that stopped sending while go2rtc keeps the dead source in its reconnect loop: it still
+        answers an offer with a video track, which never carries an image. False before the first round, while the
+        camera is not failed, when the source does not run (go2rtc then answers without video by itself) and when
+        go2rtc could not be asked. No call to go2rtc.
         """
-        if not video:
-            self._failed_opening = True
+        return self._status == CameraStatus.FAILED and self._video_running
 
     def forget(self) -> None:
         """Forget everything and fall back to ``UNKNOWN``: the grace starts again at the next round.
@@ -143,6 +147,7 @@ class CameraWatcher:
         now = self._monotonic()
         self._follow_setting(now, on_demand)
         reading = await self._ask_go2rtc()
+        self._video_running = reading is not None and reading.info.video_running
         self._look_at_images(now, reading)
         self._look_at_viewer(now, on_demand, reading)
         status, reason = self._judge(now, on_demand, reading)

@@ -11,4 +11,4 @@ class LiveOfferOut(Schema):
     sdp: str
     """The WebRTC answer of go2rtc, as SDP text."""
     video: bool
-    """Whether the answer brings a video: ``false`` is sound only, because the camera does not work."""
+    """Whether the answer brings a video: ``false`` is sound only, the camera does not work or is not free yet."""

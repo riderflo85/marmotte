@@ -265,43 +265,6 @@ class TestOnDemand:
         assert lingering == CameraStatus.OK
         assert frozen == CameraStatus.STANDBY
 
-    def test_noted_failed_opening_stays_until_next_image(self) -> None:
-        """An opening that the relay noted without video makes the camera failed, with nobody watching."""
-        # GIVEN
-        bench = Bench(on_demand=True)
-        bench.round(0)
-        # WHEN
-        bench.watcher.note_opening(False)
-        noted = bench.round(1)
-        later = bench.round(30)
-        image = bench.round(31, video_bytes=1000)
-        # THEN
-        assert (noted, later) == (CameraStatus.FAILED, CameraStatus.FAILED)
-        assert image == CameraStatus.OK
-
-    def test_noted_good_opening_clears_nothing_else(self) -> None:
-        """An opening that gave the video does not make the camera ok: only the images do."""
-        # GIVEN
-        bench = Bench(on_demand=True)
-        bench.round(0)
-        # WHEN
-        bench.watcher.note_opening(True)
-        status = bench.round(1)
-        # THEN
-        assert status == CameraStatus.STANDBY
-
-    def test_noted_good_opening_does_not_clear_a_noted_failure(self) -> None:
-        """A failure stays until an image comes, even if a later opening is noted good."""
-        # GIVEN
-        bench = Bench(on_demand=True)
-        bench.round(0)
-        bench.watcher.note_opening(False)
-        # WHEN
-        bench.watcher.note_opening(True)
-        status = bench.round(1)
-        # THEN
-        assert status == CameraStatus.FAILED
-
     def test_unreachable_go2rtc_is_never_standby(self) -> None:
         """With go2rtc out of reach, the camera on demand is judged like a permanent one: nothing arrives."""
         # GIVEN
@@ -311,6 +274,111 @@ class TestOnDemand:
         statuses = [bench.tick(0), bench.tick(14), bench.tick(16)]
         # THEN
         assert statuses == [CameraStatus.UNKNOWN, CameraStatus.UNKNOWN, CameraStatus.FAILED]
+
+
+class TestVideoStuck:
+    def test_false_before_the_first_round(self) -> None:
+        """Before the first round nothing is known, so the video is not said to be stuck."""
+        # WHEN / THEN
+        assert Bench().watcher.video_stuck() is False
+
+    def test_false_while_images_arrive(self) -> None:
+        """A camera that sends images has no stuck video, though its source runs."""
+        # GIVEN
+        bench = Bench()
+        # WHEN
+        bench.round(0, video_bytes=1000)
+        bench.round(1, video_bytes=2000)
+        # THEN
+        assert bench.watcher.status() == CameraStatus.OK
+        assert bench.watcher.video_stuck() is False
+
+    def test_false_during_the_grace_of_a_frozen_source(self) -> None:
+        """A source that runs without images is not stuck while the camera is only unknown (the grace)."""
+        # GIVEN
+        bench = Bench()
+        bench.round(0, video_bytes=1000)
+        # WHEN
+        status = bench.round(6, video_bytes=1000)
+        # THEN
+        assert status == CameraStatus.UNKNOWN
+        assert bench.watcher.video_stuck() is False
+
+    def test_true_when_a_permanent_source_runs_without_images(self) -> None:
+        """A camera that failed while go2rtc still runs its source: go2rtc answers with a video that never comes."""
+        # GIVEN
+        bench = Bench()
+        bench.round(0, video_bytes=1000)
+        # WHEN
+        status = bench.round(20, video_bytes=1000)
+        # THEN
+        assert status == CameraStatus.FAILED
+        assert bench.watcher.video_stuck() is True
+
+    def test_true_when_a_source_runs_without_images_under_a_viewer(self) -> None:
+        """On demand, with a parent watching, a source whose counter froze is a stuck video too."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0, video_bytes=1000, viewers=1)
+        bench.round(10, video_bytes=2000, viewers=1)
+        # WHEN
+        status = bench.round(15.5, video_bytes=2000, viewers=1)
+        # THEN
+        assert status == CameraStatus.FAILED
+        assert bench.watcher.video_stuck() is True
+
+    def test_false_again_when_images_come_back(self) -> None:
+        """The images that return end the failure, and so the stuck video."""
+        # GIVEN
+        bench = Bench()
+        bench.round(0, video_bytes=1000)
+        bench.round(20, video_bytes=1000)
+        # WHEN
+        status = bench.round(21, video_bytes=3000)
+        # THEN
+        assert status == CameraStatus.OK
+        assert bench.watcher.video_stuck() is False
+
+    def test_false_when_the_source_does_not_run(self) -> None:
+        """On demand, a failed opening with the source down: the answer says it by itself, the watcher adds nothing."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0, viewers=1)
+        # WHEN
+        with_viewer = bench.round(5, viewers=1)
+        stuck_with_viewer = bench.watcher.video_stuck()
+        alone = bench.round(6)
+        # THEN
+        assert (with_viewer, alone) == (CameraStatus.FAILED, CameraStatus.FAILED)
+        assert stuck_with_viewer is False
+        assert bench.watcher.video_stuck() is False
+
+    def test_false_when_go2rtc_cannot_be_asked(self) -> None:
+        """When go2rtc does not answer, what the source did last is not known: the video is not said to be stuck."""
+        # GIVEN
+        bench = Bench()
+        bench.round(0, video_bytes=1000)
+        bench.round(20, video_bytes=1000)
+        stuck = bench.watcher.video_stuck()
+        # WHEN
+        bench.go2rtc.reachable = False
+        status = bench.tick(21)
+        # THEN
+        assert stuck is True
+        assert status == CameraStatus.FAILED
+        assert bench.watcher.video_stuck() is False
+
+    def test_makes_no_call_to_go2rtc(self) -> None:
+        """Asking whether the video is stuck, as often as the relay wants, never asks go2rtc."""
+        # GIVEN
+        bench = Bench()
+        bench.round(0, video_bytes=1000)
+        queries = bench.go2rtc.queries
+        # WHEN
+        for _ in range(3):
+            bench.watcher.video_stuck()
+        # THEN
+        assert bench.go2rtc.queries == queries
 
 
 class TestPreload:
@@ -483,17 +551,17 @@ class TestForget:
         assert restarted == [CameraStatus.UNKNOWN, CameraStatus.UNKNOWN]
         assert after_grace == CameraStatus.FAILED
 
-    def test_forget_drops_a_noted_failed_opening(self) -> None:
-        """The failure of an opening noted before ``forget`` is not carried over."""
+    def test_forget_drops_a_failed_opening(self) -> None:
+        """The failure of an opening seen before ``forget`` is not carried over."""
         # GIVEN
         bench = Bench(on_demand=True)
-        bench.round(0)
-        bench.watcher.note_opening(False)
-        bench.round(1)
+        bench.round(0, viewers=1)
+        failed = bench.round(5, viewers=1)
         # WHEN
         bench.watcher.forget()
-        status = bench.round(2)
+        status = bench.round(6)
         # THEN
+        assert failed == CameraStatus.FAILED
         assert status == CameraStatus.STANDBY
 
 

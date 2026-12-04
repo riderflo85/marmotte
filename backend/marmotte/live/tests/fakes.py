@@ -43,9 +43,7 @@ class FakeGo2rtc:
         self.preload_error: Exception | None = None
         """An error ``set_preload`` raises instead of changing the preload."""
         self.answer = ""
-        """The SDP ``offer`` answers once ``answers`` is used up."""
-        self.answers: list[str] = []
-        """The SDP that the next offers get, one each and oldest first: ``offer`` takes the first and removes it."""
+        """The SDP ``offer`` answers."""
         self.offer_error: Exception | None = None
         """An error ``offer`` raises instead of answering."""
         self.offer_delay_s = 0.0
@@ -92,7 +90,7 @@ class FakeGo2rtc:
             raise self.offer_error
         if self.offer_delay_s:
             await asyncio.sleep(self.offer_delay_s)
-        return self.answers.pop(0) if self.answers else self.answer
+        return self.answer
 
     async def aclose(self) -> None:
         self.closed = True
