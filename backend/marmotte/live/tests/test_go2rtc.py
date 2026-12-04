@@ -17,7 +17,10 @@ from marmotte.live.utils.go2rtc import answer_has_video
 from marmotte.live.utils.go2rtc import parse_stream
 
 FIXTURES = Path(__file__).parent / "fixtures" / "go2rtc"
-"""The answers of go2rtc 1.9.15 captured with the fake camera."""
+"""The answers of go2rtc 1.9.15 captured with the fake camera (addresses anonymised)."""
+
+SDP_FIXTURES = Path(__file__).parent / "fixtures" / "sdp"
+"""The WebRTC answers of go2rtc 1.9.15 to the offer of a browser, captured with the fake camera (anonymised)."""
 
 BASE_URL = "http://go2rtc.test"
 """The address the client under test is given: nothing listens there, the transport is a stand-in."""
@@ -26,6 +29,11 @@ BASE_URL = "http://go2rtc.test"
 def _capture(name: str) -> dict[str, Any]:
     """Return the JSON of the captured answer ``name`` (without ``.json``)."""
     return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def _answer(name: str) -> str:
+    """Return the captured SDP answer ``name`` (without ``.sdp``), with the lines ended by LF as the file keeps them."""
+    return (SDP_FIXTURES / f"{name}.sdp").read_text(encoding="utf-8")
 
 
 def _sdp(*sections: str) -> str:
@@ -118,17 +126,19 @@ class TestParseStream:
         assert info.viewers == 0
 
     def test_viewer_is_counted(self) -> None:
-        """A WebRTC viewer is counted, with or without the preload next to it."""
+        """The real capture with a browser connected has one viewer: the preload next to it is not counted."""
         # GIVEN
-        viewer = _capture("streams_viewer")["consumers"][0]
-        with_preload = _capture("streams_running")
-        with_preload["consumers"].append(viewer)
+        data = _capture("streams_viewer")
+        assert [consumer["format_name"] for consumer in data["consumers"]] == ["preload", "webrtc/json"]
+        without_preload = {**data, "consumers": [c for c in data["consumers"] if c["format_name"] != "preload"]}
         # WHEN
-        alone = parse_stream(_capture("streams_viewer"))
-        beside_preload = parse_stream(with_preload)
+        beside_preload = parse_stream(data)
+        alone = parse_stream(without_preload)
         # THEN
+        assert beside_preload == StreamInfo(
+            exists=True, video_running=True, video_bytes=data["producers"][0]["bytes_recv"], viewers=1
+        )
         assert alone.viewers == 1
-        assert beside_preload.viewers == 1
 
     def test_consumers_can_be_null(self) -> None:
         """On a fresh start go2rtc writes ``null`` instead of an empty list of consumers."""
@@ -200,6 +210,25 @@ class TestAnswerHasVideo:
         # WHEN / THEN
         assert answer_has_video("") is False
         assert answer_has_video("m=video nine RTP/AVP 96") is False
+
+    def test_real_answer_with_video(self) -> None:
+        """The real answer with the camera ok has a video, with the LF of the file as with the CRLF of the wire."""
+        # GIVEN
+        answer = _answer("answer_video")
+        assert "m=video 9 UDP/TLS/RTP/SAVPF" in answer
+        # WHEN / THEN
+        assert answer_has_video(answer) is True
+        assert answer_has_video(answer.replace("\n", "\r\n")) is True
+
+    def test_real_answer_without_video(self) -> None:
+        """The real answer with the camera failed keeps its video section, inactive: it has no video."""
+        # GIVEN
+        answer = _answer("answer_no_video")
+        assert "m=video 9 UDP/TLS/RTP/SAVPF" in answer
+        assert "a=inactive" in answer
+        # WHEN / THEN
+        assert answer_has_video(answer) is False
+        assert answer_has_video(answer.replace("\n", "\r\n")) is False
 
 
 class TestGo2rtcClient:
