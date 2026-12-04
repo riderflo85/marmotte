@@ -1,8 +1,26 @@
 """Test doubles of go2rtc: a stand-in for the API that the test sets and reads."""
 
+import asyncio
+
 from marmotte.live.utils.go2rtc import Go2rtcRefused
 from marmotte.live.utils.go2rtc import Go2rtcUnavailable
 from marmotte.live.utils.go2rtc import StreamInfo
+
+
+def make_answer(tag: str = "answer", *, video: bool) -> str:
+    """Return an SDP answer of go2rtc, told from another by ``tag``: the audio is sent, the video sent or ``inactive``.
+
+    ``inactive`` is what go2rtc 1.9.15 answers with the camera failed: the video section is kept.
+    """
+    return (
+        "v=0\r\n"
+        f"a=ice-ufrag:{tag}\r\n"
+        "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
+        "a=sendonly\r\n"
+        "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+        f"a={'sendonly' if video else 'inactive'}\r\n"
+    )
+
 
 IDLE_STREAM = StreamInfo(exists=True, video_running=False, video_bytes=0, viewers=0)
 """A stream go2rtc has and that does nothing: no source runs, nobody watches."""
@@ -25,13 +43,21 @@ class FakeGo2rtc:
         self.preload_error: Exception | None = None
         """An error ``set_preload`` raises instead of changing the preload."""
         self.answer = ""
-        """The SDP ``offer`` answers."""
+        """The SDP ``offer`` answers once ``answers`` is used up."""
+        self.answers: list[str] = []
+        """The SDP that the next offers get, one each and oldest first: ``offer`` takes the first and removes it."""
+        self.offer_error: Exception | None = None
+        """An error ``offer`` raises instead of answering."""
+        self.offer_delay_s = 0.0
+        """Seconds ``offer`` waits, for real, before it answers: a slow go2rtc."""
         self.queries = 0
         """Calls to ``stream`` and ``preloaded``, the ones that cannot be reached included."""
         self.preload_calls: list[bool] = []
         """The ``on`` of every call to ``set_preload``, in order, the refused ones included."""
         self.offers: list[str] = []
         """The SDP of every offer received, in order."""
+        self.offer_timeouts: list[float] = []
+        """The ``timeout_s`` of every offer received, in order."""
         self.closed = False
         """Whether ``aclose`` was called."""
 
@@ -61,7 +87,12 @@ class FakeGo2rtc:
     async def offer(self, sdp: str, *, timeout_s: float) -> str:
         self._check_reachable()
         self.offers.append(sdp)
-        return self.answer
+        self.offer_timeouts.append(timeout_s)
+        if self.offer_error is not None:
+            raise self.offer_error
+        if self.offer_delay_s:
+            await asyncio.sleep(self.offer_delay_s)
+        return self.answers.pop(0) if self.answers else self.answer
 
     async def aclose(self) -> None:
         self.closed = True

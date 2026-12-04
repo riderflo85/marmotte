@@ -4,8 +4,8 @@ from marmotte.base.utils.errors import ActionRefused
 from marmotte.base.utils.errors import refusal_status
 from marmotte.common.enums import RefusalCode
 
-UNAVAILABLE_CODES = (RefusalCode.DETECTION_UNAVAILABLE, RefusalCode.DETECTION_STARTING)
-"""The refusals that answer 503: the detection, which the action needs, does not answer (yet)."""
+UNAVAILABLE_CODES = (RefusalCode.DETECTION_UNAVAILABLE, RefusalCode.DETECTION_STARTING, RefusalCode.LIVE_UNAVAILABLE)
+"""The refusals that answer 503: the detection, or go2rtc, which the action needs, does not answer (yet)."""
 
 
 class TestActionRefused:
@@ -34,6 +34,11 @@ class TestRefusalStatus:
         """A detection that is still starting does not answer yet either: 503, like a detection that is not running."""
         # WHEN / THEN
         assert refusal_status(ActionRefused(RefusalCode.DETECTION_STARTING, "the detection is starting")) == 503
+
+    def test_unavailable_live_is_503(self) -> None:
+        """A go2rtc that does not answer the offer of a phone is a service that does not answer: 503."""
+        # WHEN / THEN
+        assert refusal_status(ActionRefused(RefusalCode.LIVE_UNAVAILABLE, "go2rtc does not answer")) == 503
 
     @pytest.mark.parametrize("code", [code for code in RefusalCode if code not in UNAVAILABLE_CODES])
     def test_other_refusals_are_409(self, code: RefusalCode) -> None:

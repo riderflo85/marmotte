@@ -4,6 +4,7 @@ from ninja import NinjaAPI
 
 from marmotte.__version__ import __version__
 from marmotte.base.api_urls import router as base_router
+from marmotte.live.api_urls import router as live_router
 from marmotte.modes.api_urls import router as modes_router
 from marmotte.notifications.api_urls import router as notifications_router
 from marmotte.phones.api_urls import router as phones_router
@@ -16,4 +17,5 @@ api.add_router("/notifications", notifications_router)
 api.add_router("", preferences_router)
 api.add_router("", phones_router)
 api.add_router("", status_router)
+api.add_router("", live_router)
 api.add_router("/modes", modes_router)

@@ -123,3 +123,4 @@ class RefusalCode(StrEnum):
     DETECTION_UNAVAILABLE = "detection_unavailable"
     DETECTION_STARTING = "detection_starting"
     CAMERA_NOT_FAILED = "camera_not_failed"
+    LIVE_UNAVAILABLE = "live_unavailable"
