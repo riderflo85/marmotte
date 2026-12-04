@@ -14,6 +14,7 @@ from django.conf import settings
 from marmotte.common.boot import BootClock
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import make_boot_clock
+from marmotte.common.enums import DayNight
 from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import LiveStatus
 from marmotte.common.live_status import fresh_live_status
@@ -22,6 +23,8 @@ from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
 from marmotte.live.utils.go2rtc import Go2rtcApi
 from marmotte.live.utils.go2rtc import Go2rtcClient
+from marmotte.live.utils.ircut import IrCutFilter
+from marmotte.live.utils.ircut import make_ircut_filter
 from marmotte.status.schemas import StateOut
 from marmotte.status.utils.mic_test import MicTester
 from marmotte.status.utils.probes import CameraProbe
@@ -43,12 +46,16 @@ class WebRuntime:
     """The noise test of the micro."""
     go2rtc: Go2rtcApi
     """The API of go2rtc, for the relay of the live."""
+    ircut: IrCutFilter
+    """The IR-cut filter of the camera: the one of the board on the Pi, a simulated one on the PC."""
     camera_watcher: CameraWatcher | None = None
     """The watcher that the task of the web service runs; ``None`` when nothing watches the camera (some tests)."""
     latest_state: StateOut | None = None
     """The last state built by the loop of the web; ``None`` until it has built one."""
     latest_at_s: float | None = None
     """When ``latest_state`` was built, on ``time.monotonic()`` of this process; ``None`` with it."""
+    applied_day_night: DayNight | None = None
+    """The position the loop of the web last set on the filter; ``None`` until it did, so its first round sets one."""
 
 
 _runtime: WebRuntime | None = None
@@ -61,7 +68,7 @@ def _create_runtime() -> WebRuntime:
     """Build the runtime of the settings: simulated clock and network on the PC in simulation, real ones otherwise.
 
     The camera is the same watcher of go2rtc in both cases: on the PC go2rtc runs a fake camera that follows the
-    simulation file.
+    simulation file. The IR-cut filter is simulated in simulation, and the one of the board otherwise.
     """
     go2rtc = Go2rtcClient(settings.GO2RTC_URL)
     watcher = CameraWatcher(go2rtc, read_camera_on_demand)
@@ -71,6 +78,7 @@ def _create_runtime() -> WebRuntime:
         network=make_network_probe(settings.SIMULATION, settings.RUN_DIR),
         tester=MicTester(),
         go2rtc=go2rtc,
+        ircut=make_ircut_filter(settings.SIMULATION),
         camera_watcher=watcher,
     )
 

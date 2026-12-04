@@ -43,7 +43,7 @@ class TestStateView:
             "startup_remaining_s": None,
             "mic": {"status": "ok", "level_db": None},
             "mic_test": {"state": "idle", "remaining_s": None},
-            "camera": {"status": "ok", "failure_accepted": False},
+            "camera": {"status": "ok", "failure_accepted": False, "day_night": "day"},
             "network": {"status": "ok"},
             "recipients": [{"id": phone.pk, "name": "iPhone", "receives_alerts": True, "subscription_valid": True}],
             "sieste_blocked_by": [],

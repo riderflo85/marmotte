@@ -9,6 +9,7 @@ from marmotte.base.tests.log_lines import log_lines
 from marmotte.common.boot import BootReading
 from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import DayNight
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
 from marmotte.common.enums import NotificationKind
@@ -21,11 +22,13 @@ from marmotte.modes.tests.factories import set_mode_state
 from marmotte.modes.utils.actions import launch_silent
 from marmotte.notifications.models import Notification
 from marmotte.notifications.tests.factories import make_phone
+from marmotte.preferences.models import Preferences
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.schemas import StateOut
 from marmotte.status.tests.fakes import HOP_OFFSETS_S
 from marmotte.status.tests.fakes import FakeBootClock
 from marmotte.status.tests.fakes import FakeCameraProbe
+from marmotte.status.tests.fakes import FakeIrCutFilter
 from marmotte.status.tests.fakes import FakeProbe
 from marmotte.status.tests.fakes import make_live
 from marmotte.status.tests.fakes import make_runtime
@@ -48,7 +51,8 @@ class Round:
     ) -> None:
         self.settings = settings
         self.clock = FakeBootClock()
-        self.runtime: WebRuntime = make_runtime(self.clock, camera, network)
+        self.ircut = FakeIrCutFilter()
+        self.runtime: WebRuntime = make_runtime(self.clock, camera, network, ircut=self.ircut)
         self.loop = WebLoop(self.runtime, clock=lambda: NOW, monotonic=lambda: 1234.5)
 
     def run(self, uptime_s: float, live: LiveStatus | None = None, *, loop: WebLoop | None = None) -> StateOut:
@@ -511,6 +515,105 @@ class TestCameraInLoop:
         assert saved.service == Service.SILENT
 
 
+def set_day_night(day_night: DayNight) -> None:
+    """Save the choice of the parents between day and night, as a request to the API does."""
+    Preferences.objects.update(day_night=day_night.value)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("recipient")
+class TestDayNightInLoop:
+    @pytest.mark.parametrize("choice", [DayNight.DAY, DayNight.NIGHT])
+    def test_applies_saved_choice_at_first_round(self, rounds: Round, choice: DayNight) -> None:
+        """The position is unknown when the web starts: the first round sets the saved choice, ``day`` included."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        set_day_night(choice)
+        # WHEN
+        rounds.run_healthy(100.0)
+        # THEN
+        assert rounds.ircut.applied == [choice]
+        assert rounds.runtime.applied_day_night == choice
+
+    def test_applies_only_on_change(self, rounds: Round) -> None:
+        """Three rounds with the same choice call the filter once; a new choice calls it once more."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        # WHEN
+        rounds.run_healthy(100.0)
+        rounds.run_healthy(100.5)
+        rounds.run_healthy(101.0)
+        once = list(rounds.ircut.applied)
+        set_day_night(DayNight.NIGHT)
+        rounds.run_healthy(101.5)
+        rounds.run_healthy(102.0)
+        # THEN
+        assert once == [DayNight.DAY]
+        assert rounds.ircut.applied == [DayNight.DAY, DayNight.NIGHT]
+        assert rounds.runtime.applied_day_night == DayNight.NIGHT
+
+    def test_writes_one_info_line_per_change(self, rounds: Round, caplog: pytest.LogCaptureFixture) -> None:
+        """A position set is told in one INFO line; the rounds that change nothing tell nothing."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        set_day_night(DayNight.NIGHT)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            rounds.run_healthy(100.0)
+            rounds.run_healthy(100.5)
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, "IR-cut filter set to night")]
+
+    def test_retries_after_failure(self, rounds: Round) -> None:
+        """A position that could not be set is not taken as applied: the next round tries again."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        set_day_night(DayNight.NIGHT)
+        rounds.ircut.fail_next = True
+        # WHEN
+        rounds.run_healthy(100.0)
+        failed = (list(rounds.ircut.applied), rounds.runtime.applied_day_night)
+        rounds.run_healthy(100.5)
+        # THEN
+        assert failed == ([], None)
+        assert rounds.ircut.applied == [DayNight.NIGHT]
+        assert rounds.runtime.applied_day_night == DayNight.NIGHT
+
+    def test_ircut_failure_does_not_stop_the_round(self, rounds: Round, caplog: pytest.LogCaptureFixture) -> None:
+        """A filter that fails does not stop the round: the state is built, the micro is followed, one ERROR line."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            rounds.ircut.fail_next = True
+            first = rounds.run_silent(100.0)
+            rounds.ircut.fail_next = True
+            second = rounds.run_silent(100.5)
+        # THEN
+        assert rounds.runtime.latest_state is second
+        assert (first.mic.status, second.mic.status) == ("silent", "silent")
+        assert queued_kinds() == [NotificationKind.MIC_FAILED]
+        assert [(level, message) for level, message in log_lines(caplog, LOGGER) if level == logging.ERROR] == [
+            (logging.ERROR, "IR-cut filter could not be set to day: pinctrl failed")
+        ]
+        assert rounds.runtime.applied_day_night is None
+
+    def test_failure_is_logged_again_after_a_minute(self, rounds: Round, caplog: pytest.LogCaptureFixture) -> None:
+        """A filter that keeps failing writes one ERROR line a minute, not one per round."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        seconds = [1000.0]
+        loop = WebLoop(rounds.runtime, clock=lambda: NOW, monotonic=lambda: seconds[0])
+        # WHEN
+        with caplog.at_level(logging.ERROR, logger=LOGGER):
+            for at_s in (1000.0, 1030.0, 1059.0, 1060.0, 1061.0):
+                seconds[0] = at_s
+                rounds.ircut.fail_next = True
+                rounds.run(100.0, make_live(100.0), loop=loop)
+        # THEN
+        assert len(log_lines(caplog, LOGGER)) == 2
+
+
 @pytest.mark.django_db
 @pytest.mark.usefixtures("recipient")
 class TestRunOnce:
@@ -534,6 +637,8 @@ class TestRunOnce:
         # The start-up is done, the micro works, the camera and the network are ok: nothing is owed at any round.
         set_mode_state(service, countdown_ends_at_s=5.0 if service == Service.SIESTE else None)
         before = ModeState.objects.values().get()
+        # The first round of a web service sets the position of the IR-cut filter, and tells it: the one thing it owes.
+        rounds.run_healthy(99.5)
         # WHEN
         with caplog.at_level(logging.INFO, logger="marmotte"):
             for index in range(20):

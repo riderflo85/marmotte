@@ -4,6 +4,7 @@ from django.core.validators import MaxValueValidator
 from django.core.validators import MinValueValidator
 from django.db import models
 
+from marmotte.common.enums import DayNight
 from marmotte.common.enums import Sensitivity
 
 SINGLETON_PK = 1
@@ -44,6 +45,15 @@ class Preferences(models.Model):
     )
     camera_on_demand = models.BooleanField(
         default=False, help_text="The camera sleeps until a parent opens the live (used from lot 5)."
+    )
+    day_night = models.CharField(
+        max_length=5,
+        choices=[(day_night.value, day_night.value) for day_night in DayNight],
+        default=DayNight.DAY.value,
+        help_text=(
+            "Position of the IR-cut filter chosen by the parents: day (filter in, colour) or night "
+            "(filter out, black and white in the app)."
+        ),
     )
     temperature_offset_c = models.FloatField(
         default=0.0,

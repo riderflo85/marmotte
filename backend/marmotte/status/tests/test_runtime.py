@@ -5,6 +5,8 @@ from marmotte.common.boot import SimulatedBootClock
 from marmotte.common.boot import SystemBootClock
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.go2rtc import Go2rtcClient
+from marmotte.live.utils.ircut import PinctrlIrCutFilter
+from marmotte.live.utils.ircut import SimulatedIrCutFilter
 from marmotte.status.runtime import get_runtime
 from marmotte.status.runtime import read_live
 from marmotte.status.runtime import set_runtime
@@ -41,7 +43,7 @@ class TestRuntime:
         assert rebuilt is not fake
 
     def test_real_parts_outside_simulation(self, settings: Settings) -> None:
-        """On the Pi, the boot clock is the system's and the network is taken as ok."""
+        """On the Pi, the clock is the system's, the network is taken as ok and the IR-cut filter is the board's."""
         # GIVEN
         settings.SIMULATION = False
         set_runtime(None)
@@ -50,11 +52,13 @@ class TestRuntime:
         # THEN
         assert isinstance(runtime.boot_clock, SystemBootClock)
         assert isinstance(runtime.network, AssumedNetworkProbe)
+        assert isinstance(runtime.ircut, PinctrlIrCutFilter)
+        assert runtime.applied_day_night is None
         assert runtime.latest_state is None
         assert runtime.latest_at_s is None
 
     def test_simulated_parts_in_simulation(self, settings: Settings) -> None:
-        """On the PC in simulation, the boot clock and the network follow the simulation file."""
+        """On the PC in simulation, the clock, the network and the IR-cut filter are the simulated ones."""
         # GIVEN
         settings.SIMULATION = True
         set_runtime(None)
@@ -63,6 +67,7 @@ class TestRuntime:
         # THEN
         assert isinstance(runtime.boot_clock, SimulatedBootClock)
         assert isinstance(runtime.network, SimulatedNetworkProbe)
+        assert isinstance(runtime.ircut, SimulatedIrCutFilter)
 
     @pytest.mark.parametrize("simulation", [False, True])
     def test_runtime_uses_the_watcher_with_and_without_simulation(self, settings: Settings, simulation: bool) -> None:

@@ -5,10 +5,12 @@ from pathlib import Path
 from marmotte.common.boot import BootReading
 from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import DayNight
 from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import LiveStatus
 from marmotte.common.live_status import write_live_status
 from marmotte.live.tests.fakes import FakeGo2rtc
+from marmotte.live.utils.ircut import IrCutError
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.runtime import set_runtime
 from marmotte.status.utils.mic_test import MicTester
@@ -41,6 +43,22 @@ class FakeCameraProbe:
         return self.value
 
 
+class FakeIrCutFilter:
+    """An IR-cut filter that keeps the positions it was given, and fails once when the test says so."""
+
+    def __init__(self) -> None:
+        self.applied: list[DayNight] = []
+        """The positions set, in order; a call that failed is not in it."""
+        self.fail_next = False
+        """Whether the next ``apply`` raises an ``IrCutError``: it is put back to false by that call."""
+
+    def apply(self, day_night: DayNight) -> None:
+        if self.fail_next:
+            self.fail_next = False
+            raise IrCutError("pinctrl failed")
+        self.applied.append(day_night)
+
+
 class FakeProbe:
     """A network probe that says what the test sets: change ``value`` between two calls."""
 
@@ -57,10 +75,11 @@ def make_runtime(
     network: FakeProbe | None = None,
     tester: MicTester | None = None,
     go2rtc: FakeGo2rtc | None = None,
+    ircut: FakeIrCutFilter | None = None,
 ) -> WebRuntime:
     """Build a runtime of doubles: the boot ``b`` at 0 s, camera and network ``ok``, a new noise test, a fake go2rtc.
 
-    It has no camera watcher: a test that needs one sets ``camera_watcher`` on the runtime.
+    It has a fake IR-cut filter and no camera watcher: a test that needs one sets ``camera_watcher`` on the runtime.
     """
     return WebRuntime(
         boot_clock=FakeBootClock() if boot_clock is None else boot_clock,
@@ -68,6 +87,7 @@ def make_runtime(
         network=FakeProbe() if network is None else network,
         tester=MicTester() if tester is None else tester,
         go2rtc=FakeGo2rtc() if go2rtc is None else go2rtc,
+        ircut=FakeIrCutFilter() if ircut is None else ircut,
     )
 
 

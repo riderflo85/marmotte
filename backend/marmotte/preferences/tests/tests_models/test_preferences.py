@@ -1,6 +1,7 @@
 import pytest
 from django.core.exceptions import ValidationError
 
+from marmotte.common.enums import DayNight
 from marmotte.common.enums import Sensitivity
 from marmotte.preferences.models import SINGLETON_PK
 from marmotte.preferences.models import Preferences
@@ -21,6 +22,7 @@ class TestPreferences:
         assert preferences.sensitivity == Sensitivity.MEDIUM
         assert preferences.anti_burst_pause_s == 60
         assert preferences.camera_on_demand is False
+        assert preferences.day_night == DayNight.DAY
         assert preferences.temperature_offset_c == 0.0
         assert preferences.countdown_s == 30
 
@@ -44,10 +46,11 @@ class TestPreferences:
             ("temperature_offset_c", -5.1),
             ("temperature_offset_c", 5.1),
             ("sensitivity", "max"),
+            ("day_night", "dusk"),
         ],
     )
     def test_validation_rejects_out_of_bounds(self, field: str, value: object) -> None:
-        """A value outside the bounds (or an unknown sensitivity) fails the validation of the model."""
+        """A value outside the bounds (or an unknown sensitivity or position) fails the validation of the model."""
         # GIVEN
         preferences = Preferences.load()
         setattr(preferences, field, value)

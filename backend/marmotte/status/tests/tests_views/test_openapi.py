@@ -49,5 +49,5 @@ class TestStatusOpenApi:
         }
         assert set(schemas["MicOut"]["properties"]) == {"status", "level_db"}
         assert set(schemas["MicTestOut"]["properties"]) == {"state", "remaining_s"}
-        assert set(schemas["CameraOut"]["properties"]) == {"status", "failure_accepted"}
+        assert set(schemas["CameraOut"]["properties"]) == {"status", "failure_accepted", "day_night"}
         assert set(schemas["NetworkOut"]["properties"]) == {"status"}

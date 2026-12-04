@@ -40,6 +40,13 @@ class Sensitivity(StrEnum):
     HIGH = "high"
 
 
+class DayNight(StrEnum):
+    """Position of the IR-cut filter of the camera, chosen by the parents."""
+
+    DAY = "day"
+    NIGHT = "night"
+
+
 class NotificationKind(StrEnum):
     """Kind of a push notification: an alert, or an information message for the parents."""
 
