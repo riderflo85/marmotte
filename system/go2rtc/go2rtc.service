@@ -1,0 +1,14 @@
+# Service de go2rtc (image et son du babyphone pour le live), installé par system/prepare-pi.sh.
+[Unit]
+Description=go2rtc, l'image et le son du babyphone Marmotte pour le live
+After=network.target sound.target
+
+[Service]
+User=go2rtc
+WorkingDirectory=/var/lib/go2rtc
+ExecStart=/usr/local/bin/go2rtc -config /var/lib/go2rtc/go2rtc.yaml
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

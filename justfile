@@ -70,3 +70,12 @@ deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     uv run python manage.py migrate
     uv run python -c "from marmotte.__version__ import __version__; print(__version__)"
     EOF
+
+# Arguments dans l'ordre : `just prepare-pi <hôte> <clé ssh>`. Le mot de passe de sudo, s'il est demandé, se tape dans ce terminal.
+# Envoie system/ sur le Pi de dev et y lance le script de préparation (ffmpeg, go2rtc, micro partagé, config.txt) ; relançable sans risque
+prepare-pi host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rsync -a --delete --mkpath -e "ssh -i {{key}}" system/ "{{host}}:marmotte/system/"
+    # -t : un terminal pour sudo et pour la sortie du script.
+    ssh -t -i "{{key}}" "{{host}}" "sudo bash marmotte/system/prepare-pi.sh"
