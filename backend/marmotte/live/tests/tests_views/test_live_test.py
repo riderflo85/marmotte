@@ -69,6 +69,19 @@ class TestLiveTestPage:
         assert html.count("new RTCPeerConnection(") == 1
         assert "negotiate(session, 2)" in html
 
+    def test_page_attaches_only_the_audio_track_without_video(self, client: Client, settings: Settings) -> None:
+        """With an answer without video, the video track is not attached: Safari plays no sound with an empty track."""
+        # GIVEN
+        settings.LIVE_TEST_PAGE = True
+        # WHEN
+        response = client.get("/live-test/")
+        # THEN
+        html = response.content.decode()
+        handler = html[html.index("peer.ontrack = (event) => {") : html.index("peer.onconnectionstatechange = () => {")]
+        assert handler.index('if (!session.hasVideo && event.track.kind === "video") {') < handler.index("addTrack(")
+        # The answer is read before the browser fires the track events, which come with setRemoteDescription.
+        assert html.index("session.hasVideo = answer.video;") < html.index("await peer.setRemoteDescription(")
+
     def test_answers_head_but_refuses_other_methods(self, client: Client, settings: Settings) -> None:
         """The page is read only: HEAD works, POST answers 405."""
         # GIVEN

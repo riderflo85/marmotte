@@ -419,6 +419,13 @@
         session.peer = peer;
         session.hasVideo = true;
         peer.ontrack = (event) => {
+          // Sound only (the answer says video: false): the video track of the answer never carries a frame, because the
+          // camera is down or stuck. Safari plays no sound from a stream that holds such a track, so only the audio
+          // track is attached (a camera that is down is inactive and has no track at all). The app of lot 6 must do
+          // the same. The answer is read before the track events, which come with setRemoteDescription.
+          if (!session.hasVideo && event.track.kind === "video") {
+            return;
+          }
           session.stream.addTrack(event.track);
           session.tracks.push(event.track);
           // The tracks come one by one: asking again is harmless, and a browser that dropped the first ask picks up.
