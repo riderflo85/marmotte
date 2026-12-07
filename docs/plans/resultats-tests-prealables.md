@@ -160,12 +160,13 @@ Mis à jour dans `docs/technique/choix-techniques-et-architecture.md` : § 5, 7.
   - logique jour/nuit et noir et blanc ;
   - vérification sur Brave (iPhone).
   - *Amendé le 2026-12-04 (lot 5)* : fait ou tranché. Source son `#raw=-af pan=mono|c0=c0` retenue (canal gauche seul), gabarit `alsa` et serveur RTSP en `127.0.0.1` ; jour/nuit **à la main** avec un seul interrupteur (D109) et noir et blanc **fait par l'app** (D110), sans relance de `rpicam-vid` ; Brave : pas d'essai (D84). Voir `docs/features/live.md`.
+- **Lot 6** (app) : quand le relais répond `video: false`, ne brancher que la piste son (Safari, section « Lot 5 : live ») ; une nouvelle tentative est une `RTCPeerConnection` neuve, jamais la même offre postée deux fois.
 - **Lot 7** (nom et HTTPS) :
   - sous-domaine `sentinelle` ; enregistrement retrouvé par son nom ;
   - le certificat Let's Encrypt du lot 3 a été obtenu à la main (`certbot`, défi DNS-01 par le plugin d'Infomaniak) : le renouvellement automatique reste à écrire.
 - **Lot 8** (appairage) : F-37 n'est pas garanti avec Apple (section « Lot 3 : notifications (essai sur l'iPhone) ») ; P45, prévenir quand un téléphone destinataire ne s'est pas manifesté depuis longtemps, en s'appuyant sur le renvoi de l'abonnement à chaque ouverture de l'app.
 - **Lot 10** (capteur) : SHT31-D.
-- **Lot 11** (système et mises à jour) : client Mender à installer dans notre image ; la configuration retenue ci-dessous est à reprendre dans le script de préparation.
+- **Lot 11** (système et mises à jour) : client Mender à installer dans notre image ; la configuration retenue ci-dessous est à reprendre dans le script de préparation. *Ajouté le 2026-12-07 (lot 5)* : la trace `CancelledError` du flux SSE à l'arrêt du web.
 - **Lot 14** (boîtier) : fil de commande du filtre IR-Cut.
 
 ## Reste à tester (non bloquant)
@@ -178,6 +179,8 @@ Mis à jour dans `docs/technique/choix-techniques-et-architecture.md` : § 5, 7.
 | Client Mender, mode autonome, retour arrière | Lot 11 |
 | Autres lignes du § 20.1 (portail captif, PWA sur iPhone, partage de connexion de l'iPhone retrouvé, batterie) | Dans leurs lots |
 | Détection avec un vrai bébé, dont un pleur mêlé à une musique ou une berceuse (section « Essai du micro avec des pleurs ») | Par l'auteur, en conditions réelles |
+| Live sur un Android (Chrome) ; niveau du son du live face au lot 0 (section « Lot 5 : live ») | Au lot 6, avec l'app |
+| `rpicam-vid` figé : repart-il seul quand le web remet le préchargement au bout de 30 s ? | Lot 10 (entrée 23 du backlog) |
 
 ## Configuration retenue
 
@@ -369,3 +372,34 @@ Fait le 2 décembre 2026 par l'auteur, sur le PC, d'après la tâche 14 du plan 
 - **Aucun doublon** dans tout le parcours : une notification par événement et par téléphone.
 - **Piège rencontré** : au premier lancement, `camera.status` valait `unknown` (sonde hors simulation) : la ligne `MARMOTTE_SIMULATION=true` n'était pas lue par les services lancés avant de la mettre. Ils lisent `.env` à leur démarrage seulement (`--reload` surveille le code, pas `.env`).
 - **Non vérifié** : la réception sur un vrai téléphone (téléphones factices ici ; chemin d'envoi vérifié au lot 3), l'essai sur le Pi avec le vrai micro (débrancher et rebrancher le micro en Sieste, test avec un bruit et seuil de 12 dB), reporté.
+
+## Lot 5 : live (essai sur le Pi)
+
+Fait par l'auteur les 4 et 7 décembre 2026, d'après la tâche 10 du plan `docs/plans/2026-12-02-lot-5-live.md` et le runbook `docs/runbooks/tester-le-live-sur-le-pi.md`. Matériel : le Pi 4 de dev (caméra `ov5647` avec son filtre IR-Cut sur GPIO 17, micro INMP441), un iPhone avec Safari, et Google Chrome sur un MacBook à la place d'un Android. La page d'essai `/live-test/` est servie en HTTPS sur le port 8443, avec le certificat du lot 3. Avant cela, le 4 décembre sur le PC (Firefox, fausse caméra) : ouverture du live, Jour / Nuit, réouverture en caméra à la demande en 0,32 s, nouvelle tentative du client, son seul pendant plus d'une minute.
+
+| Étape | Résultat |
+|---|---|
+| Préparation du Pi (4 et 7 déc.) | `just prepare-pi` : premier passage complet sans redémarrage (les lignes de `config.txt` y étaient depuis le lot 0), second passage sans changement. go2rtc actif, ports 1984 et 8554 sur `127.0.0.1`, 8555 en TCP et UDP, `/api/config` en 404. La détection lit le micro pendant que go2rtc tourne. Les trois tests `hardware` passent, une fois le test de `pinctrl` corrigé (format réel, voir plus bas) |
+| Ouverture (étape 8) | Image et son sur les deux appareils en même temps ; première image 0,45 s après le toucher sur Safari, 2,12 s sur Chrome |
+| Délai (étape 9) | **0,34 s**, son compris et synchronisé : sur une image filmée, l'horloge du PC affiche 11:56:02,25 et le live 11:56:01,91. F-28 demande moins de 1 s |
+| Son (étape 10) | Clair. Niveau non mesuré (`volumedetect` non lancé) : le gain de 6 dB sur le lot 0 n'est pas chiffré |
+| Jour / Nuit (étape 11) | « Nuit » met le filtre (`pinctrl get 17` : `op -- pn \| lo`) et passe les deux écrans en noir et blanc aussitôt, sans couper le live ; « Jour » remet le filtre (`ip    pn \| hi`) et la couleur |
+| Caméra à la demande (étape 12) | Veille, ouverture, extinction au départ du dernier appareil et réouvertures rapides conformes. Après un « Essai 2 » suivi d'une fermeture, **jamais `failed`** : la première tentative abandonnée ne compte pas comme spectateur (correction `5c49f9c`). Délais d'ouverture et d'extinction non relevés |
+| go2rtc arrêté (13.1) | Conforme, sans écart signalé |
+| Piste coincée (13.2) | `kill -STOP` sur `rpicam-vid` : l'image se fige, le son continue, la caméra passe `failed`. « Rouvrir » : « nouvel essai… », puis « Caméra indisponible, son seul ». **Défaut sur Safari** : pas de son, alors que Chrome le jouait. Corrigé (`1807bfd`) : le nouvel essai sur Safari donne le son |
+| Ports et internet (14) | Depuis le PC : 8555 et 8443 ouverts, 1984 et 8554 fermés. Capture STUN (`udp port 3478 or udp port 19302`) pendant le live : 0 paquet |
+| Première image (15) | Environ 2 s pour 3 ou 4 ouvertures sur une dizaine, moins pour les autres. Jugé acceptable : `--intra 50` est gardé |
+| Pi démarré caméra débranchée (16) | Conforme à l'attendu selon l'auteur, durées non relevées : démarrage, caméra `unknown` puis `failed`, mise en place au bout de 2 minutes avec la caméra `failed`. Le live s'ouvre avec « nouvel essai… », puis « Caméra indisponible, son seul », avec le son |
+
+- **Le délai est sous la seconde** : 0,34 s sur le Pi, F-28 vérifié.
+- **Safari ne joue pas le son d'un flux dont la piste vidéo existe mais ne reçoit aucune image.** C'est le cas de la piste coincée : go2rtc répond `a=sendonly` et n'envoie aucune image. Les compteurs de go2rtc montraient pourtant le son parti vers Safari (les octets audio du consommateur connecté montaient). Quand la réponse dit `video: false`, la page ne branche plus que la piste son. L'app du lot 6 doit faire de même (`docs/features/live.md`). Une caméra absente (`a=inactive`) ne pose pas ce problème.
+- **La première tentative abandonnée** est bien listée par go2rtc sans `remote_addr` (relevé sur le Pi) : elle ne compte pas comme spectateur.
+- **Sans STUN, la connexion s'établit** : les consommateurs relevés étaient connectés par un candidat `prflx`, ou par le nom mDNS du navigateur (`….local`, candidat `host`).
+- **`pinctrl get 17` sur le Pi** : la colonne de commande affiche `--`, pas `dl`. Nuit : `17: op -- pn | lo // GPIO17 = output` ; jour : `17: ip    pn | hi // GPIO17 = input`. Le test `hardware` lit désormais la fonction, le tirage et le niveau.
+- **Le web arrêté avec des pages ouvertes** : passé les 3 s de `--timeout-graceful-shutdown`, Uvicorn annule le flux SSE et écrit une trace `CancelledError` (« Exception in ASGI application »). C'est sans conséquence ; à régler avec les services systemd (lot 11). Le live continue après l'arrêt du web : go2rtc sert les téléphones directement, le web ne fait que négocier l'ouverture.
+- **Non vérifié** :
+  - un vrai Android (essai fait avec Chrome sur un MacBook) ;
+  - le niveau du son ;
+  - `ss` et la capture des adresses publiques de l'étape 14 (seule la capture STUN a été faite) ;
+  - les délais de la caméra à la demande sur le Pi ;
+  - un `rpicam-vid` figé plus de 30 s repart-il seul quand le web remet le préchargement ? Au premier essai, un second « Rouvrir » a ramené l'image et `rpicam-vid`, mais on ne sait pas si un `kill -CONT` avait été lancé avant.

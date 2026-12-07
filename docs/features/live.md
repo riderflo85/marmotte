@@ -1,10 +1,10 @@
 # Fonction : le live (image, son, état de la caméra et Jour / Nuit)
 
-Dernière vérification : 2026-12-07 · 0fe40fb
+Dernière vérification : 2026-12-07 · 1807bfd
 
 ## Résumé
 
-Le live montre et fait entendre le bébé sur le réseau local, avec pour objectif un délai sous 1 seconde (F-28, à confirmer au livrable du lot : pas encore mesuré). Sur le Pi, go2rtc diffuse en WebRTC l'image de `rpicam-vid` (H.264 compressé par la puce, sans recompression) et le son du micro partagé (Opus mono, canal gauche seul). `marmotte-web` ne relaie que la négociation (`POST /api/live/offer`), sait à tout moment si la caméra marche (`CameraStatus`) et commande le filtre infrarouge (Jour / Nuit). Quand la caméra ne donne pas d'image, le live s'ouvre avec le son seul. Tout se développe aussi sur le PC, avec un vrai go2rtc et une fausse caméra.
+Le live montre et fait entendre le bébé sur le réseau local, avec un délai sous 1 seconde (F-28 : 0,34 s mesuré sur le Pi au livrable du lot). Sur le Pi, go2rtc diffuse en WebRTC l'image de `rpicam-vid` (H.264 compressé par la puce, sans recompression) et le son du micro partagé (Opus mono, canal gauche seul). `marmotte-web` ne relaie que la négociation (`POST /api/live/offer`), sait à tout moment si la caméra marche (`CameraStatus`) et commande le filtre infrarouge (Jour / Nuit). Quand la caméra ne donne pas d'image, le live s'ouvre avec le son seul. Tout se développe aussi sur le PC, avec un vrai go2rtc et une fausse caméra.
 
 ## Contexte
 
@@ -69,7 +69,7 @@ go2rtc 1.9.15 (la version de l'essai d'endurance du lot 0), binaire officiel vé
 | `streams.baby` | une source vidéo, une source son | Un seul flux pour l'image et le son |
 | `preload.baby` | `""` | La caméra tourne en permanence (D61) |
 
-La source vidéo est `exec:rpicam-vid -t 0 -n --inline --flush --codec h264 --width 1920 --height 1080 --framerate 25 --bitrate 3000000 --profile baseline --intra 50 -o -#killsignal=2#killtimeout=1` : celle du lot 0, plus `--flush` (chaque image sort dès qu'elle est prête). `#killsignal=2` fait envoyer SIGINT à `rpicam-vid` (sortie propre) ; `#killtimeout=1` est en **secondes** : SIGKILL après 1 s, pour libérer vite la caméra quand le dernier téléphone part. La source son est `ffmpeg:micro#input=alsa#audio=opus#raw=-af pan=mono|c0=c0` : le micro (INMP441, L/R à GND) n'émet que sur son canal gauche, lu en stéréo par ALSA ; `pan=mono|c0=c0` garde ce canal, alors qu'une lecture en mono ferait la moyenne avec le canal muet et perdrait 6 dB (c'est ce qui faisait perdre 6 dB au lot 0 ; le gain est à confirmer à l'oreille au livrable).
+La source vidéo est `exec:rpicam-vid -t 0 -n --inline --flush --codec h264 --width 1920 --height 1080 --framerate 25 --bitrate 3000000 --profile baseline --intra 50 -o -#killsignal=2#killtimeout=1` : celle du lot 0, plus `--flush` (chaque image sort dès qu'elle est prête). `#killsignal=2` fait envoyer SIGINT à `rpicam-vid` (sortie propre) ; `#killtimeout=1` est en **secondes** : SIGKILL après 1 s, pour libérer vite la caméra quand le dernier téléphone part. La source son est `ffmpeg:micro#input=alsa#audio=opus#raw=-af pan=mono|c0=c0` : le micro (INMP441, L/R à GND) n'émet que sur son canal gauche, lu en stéréo par ALSA ; `pan=mono|c0=c0` garde ce canal, alors qu'une lecture en mono ferait la moyenne avec le canal muet et perdrait 6 dB (c'est ce qui faisait perdre 6 dB au lot 0 ; au livrable, le son était clair, mais son niveau n'a pas été mesuré).
 
 go2rtc **réécrit son fichier de configuration** quand le préchargement change par l'API : le fichier vit dans un dossier où l'utilisateur `go2rtc` peut écrire, et le script le remet comme dans le dépôt à chaque passage. Le préchargement du fichier est appliqué environ 1 s après le démarrage de go2rtc.
 
@@ -281,7 +281,7 @@ Limites connues du lot 5 :
 - **`rpicam-vid` figé n'est pas relancé** : go2rtc le lit sans délai d'attente, donc un `rpicam-vid` vivant qui n'écrit plus n'est jamais remplacé. La surveillance l'affiche `failed` (compteur figé) ; la relance attend le lot 10 (entrée 23). `POST /api/restart` de go2rtc peut laisser un `rpicam-vid` orphelin : préférer `systemctl restart go2rtc`.
 - **Le flux brut est rose la nuit** : le gris n'existe que dans nos écrans (CSS). Tout autre lecteur du flux le verrait rose.
 - **Un `pinctrl` qui échoue est réessayé à chaque tour, sans pause** : l'erreur n'est journalisée qu'une fois par minute, mais un `pinctrl` qui se bloque retarde chaque tour de la boucle jusqu'à 2 s (`PINCTRL_TIMEOUT_S`).
-- **Safari et l'iPhone ne sont pas encore essayés** (livrable du lot, runbook). Sans STUN, un navigateur cache ses adresses derrière mDNS ; la connexion passe par les adresses vues en chemin (candidats `prflx`), ce qui marche dans Firefox. À confirmer sur Safari ; sinon, un STUN **local** (celui que go2rtc répond sur son port 8555) ou un candidat fixe, jamais un STUN externe.
+- **Sans STUN**, un navigateur cache ses adresses derrière mDNS ; la connexion passe par les adresses vues en chemin (candidats `prflx`) ou par le nom mDNS du navigateur (`….local`, candidat `host`). C'est le cas dans Firefox, sur Safari (iPhone) et dans Chrome (MacBook) ; un vrai Android n'a pas été essayé. Si un navigateur ne s'y prêtait pas : un STUN **local** (celui que go2rtc répond sur son port 8555) ou un candidat fixe, jamais un STUN externe.
 - **Un client qui reposte la même offre casse le live** : la règle est « une offre, une `RTCPeerConnection` » ; deux sessions de go2rtc aux mêmes identifiants ICE sur le même port se volent l'adresse du navigateur. Une réouverture est toujours une connexion neuve. La première tentative d'une nouvelle tentative du client est, elle, **abandonnée** : go2rtc la garde environ 30 s, sans gravité (identifiants ICE à elle, jamais connectée, donc sans `remote_addr` et pas comptée comme spectateur).
 - **Une caméra qui vient de revenir** peut être signalée coincée pendant un tour (`video: false`) ; la nouvelle tentative du client la rattrape.
 - **Une offre mal formée** donne 500 chez go2rtc, donc 503 `live_unavailable` : on la croirait une panne.
@@ -318,7 +318,7 @@ Les tests `hardware` (sur le Pi) : la caméra est listée par `rpicam-hello --li
 
 Relevés sur le PC pendant la construction (fausse caméra, sondage de `/api/state` toutes les secondes) : `failed` environ 6 s après `simulate camera failed` et `ok` de nouveau 3 s après `simulate camera ok` ; `standby` 3 s après le passage à la caméra à la demande, et, au retour en permanente, `unknown` 2 s puis `ok` 3 s, jamais `failed` ; go2rtc arrêté : `failed` à 5 s, et `ok` 1 s après son redémarrage ; une seconde instance du web (sans le verrou) : `unknown`.
 
-Essais à la main déjà faits sur le PC par l'auteur (Firefox, fausse caméra) : ouverture du live (mire et bip), Nuit en gris aussitôt et Jour en couleur sans coupure, réouverture en caméra à la demande en 0,32 s, nouvelle tentative du client, son seul pendant plus d'une minute en caméra permanente comme à la demande, « Rouvrir ». **Pas encore fait** : le live sur les deux téléphones depuis le Pi, la mesure du délai, la nuit, les pannes et les ports ; le parcours est dans le runbook, ses résultats iront dans `docs/plans/resultats-tests-prealables.md`, section « Lot 5 ».
+Essais à la main déjà faits sur le PC par l'auteur (Firefox, fausse caméra) : ouverture du live (mire et bip), Nuit en gris aussitôt et Jour en couleur sans coupure, réouverture en caméra à la demande en 0,32 s, nouvelle tentative du client, son seul pendant plus d'une minute en caméra permanente comme à la demande, « Rouvrir ». Sur le Pi, le 2026-12-07, par l'auteur (iPhone avec Safari, et Chrome sur un MacBook à la place d'un Android) : tout le parcours du runbook, délai de 0,34 s ; résultats dans `docs/plans/resultats-tests-prealables.md`, section « Lot 5 : live (essai sur le Pi) ».
 
 ## Fichiers clés
 
