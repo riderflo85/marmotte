@@ -9,4 +9,6 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("api/", api.urls),
     # Always mounted: the views answer 404 themselves unless MARMOTTE_PUSH_TEST_PAGE is on.
     path("push-test/", include("marmotte.notifications.push_test_urls")),
+    # Same for the live test page and MARMOTTE_LIVE_TEST_PAGE.
+    path("live-test/", include("marmotte.live.live_test_urls")),
 ]

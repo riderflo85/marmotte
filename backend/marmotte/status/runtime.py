@@ -1,7 +1,8 @@
-"""What the web service holds in memory between two requests: its clocks, its probes, the noise test and the last state.
+"""What the web service holds in memory between two requests: its clocks, its probes, go2rtc and the last state.
 
 One ``WebRuntime`` serves the whole process. The requests and the loop of the web (a thread of the same process) share
-it: the noise test is started by a request and followed by the loop, and the state built by the loop is read by the
+it: the noise test is started by a request and followed by the loop, the camera watcher (a task of the same process)
+keeps the state of the camera that the requests and the loop read, and the state built by the loop is read by the
 requests and by the event stream.
 """
 
@@ -13,33 +14,48 @@ from django.conf import settings
 from marmotte.common.boot import BootClock
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import make_boot_clock
+from marmotte.common.enums import DayNight
 from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import LiveStatus
 from marmotte.common.live_status import fresh_live_status
 from marmotte.common.live_status import read_live_status
+from marmotte.live.utils.camera_watch import CameraWatcher
+from marmotte.live.utils.camera_watch import read_camera_on_demand
+from marmotte.live.utils.go2rtc import Go2rtcApi
+from marmotte.live.utils.go2rtc import Go2rtcClient
+from marmotte.live.utils.ircut import IrCutFilter
+from marmotte.live.utils.ircut import make_ircut_filter
 from marmotte.status.schemas import StateOut
 from marmotte.status.utils.mic_test import MicTester
 from marmotte.status.utils.probes import CameraProbe
 from marmotte.status.utils.probes import NetworkProbe
-from marmotte.status.utils.probes import make_probes
+from marmotte.status.utils.probes import make_network_probe
 
 
 @dataclass
 class WebRuntime:
-    """The clocks, the probes, the noise test and the last state of the web service."""
+    """The clocks, the probes, go2rtc, the noise test and the last state of the web service."""
 
     boot_clock: BootClock
     """Source of the boot readings: the system's, or the simulated one."""
     camera: CameraProbe
-    """Way to know whether the camera works."""
+    """Way to know whether the camera works: the camera watcher, which reads go2rtc."""
     network: NetworkProbe
     """Way to know whether the network works."""
     tester: MicTester
     """The noise test of the micro."""
+    go2rtc: Go2rtcApi
+    """The API of go2rtc, for the relay of the live."""
+    ircut: IrCutFilter
+    """The IR-cut filter of the camera: the one of the board on the Pi, a simulated one on the PC."""
+    camera_watcher: CameraWatcher | None = None
+    """The watcher that the task of the web service runs; ``None`` when nothing watches the camera (some tests)."""
     latest_state: StateOut | None = None
     """The last state built by the loop of the web; ``None`` until it has built one."""
     latest_at_s: float | None = None
     """When ``latest_state`` was built, on ``time.monotonic()`` of this process; ``None`` with it."""
+    applied_day_night: DayNight | None = None
+    """The position the loop of the web last set on the filter; ``None`` until it did, so its first round sets one."""
 
 
 _runtime: WebRuntime | None = None
@@ -49,13 +65,21 @@ _runtime_lock = threading.Lock()
 
 
 def _create_runtime() -> WebRuntime:
-    """Build the runtime of the settings: simulated clock and probes on the PC in simulation, real ones otherwise."""
-    camera, network = make_probes(settings.SIMULATION, settings.RUN_DIR)
+    """Build the runtime of the settings: simulated clock and network on the PC in simulation, real ones otherwise.
+
+    The camera is the same watcher of go2rtc in both cases: on the PC go2rtc runs a fake camera that follows the
+    simulation file. The IR-cut filter is simulated in simulation, and the one of the board otherwise.
+    """
+    go2rtc = Go2rtcClient(settings.GO2RTC_URL)
+    watcher = CameraWatcher(go2rtc, read_camera_on_demand)
     return WebRuntime(
         boot_clock=make_boot_clock(settings.SIMULATION, settings.RUN_DIR),
-        camera=camera,
-        network=network,
+        camera=watcher,
+        network=make_network_probe(settings.SIMULATION, settings.RUN_DIR),
         tester=MicTester(),
+        go2rtc=go2rtc,
+        ircut=make_ircut_filter(settings.SIMULATION),
+        camera_watcher=watcher,
     )
 
 

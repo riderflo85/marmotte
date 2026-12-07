@@ -1,10 +1,10 @@
 # Fonction : modes, état du babyphone et simulation
 
-Dernière vérification : 2026-12-02 · ff85aa9
+Dernière vérification : 2026-12-07 · 0fe40fb
 
 ## Résumé
 
-Le cœur de `marmotte-web` (lot 4) garde le mode du babyphone et le dit à l'app : démarrage, mise en place, compte à rebours, Sieste, Surveillance silencieuse, Maintenance. Il teste le micro (sans personne, puis avec un bruit du parent), signale les pannes du micro et de la caméra, porte les réglages et les destinataires des alertes, et pousse l'état complet vers l'app par SSE. La détection suit le vrai mode et les réglages, et une Sieste en cours continue sans le web. Tout fonctionne en simulation sur le PC, sans caméra ni réseau réels.
+Le cœur de `marmotte-web` (lot 4) garde le mode du babyphone et le dit à l'app : démarrage, mise en place, compte à rebours, Sieste, Surveillance silencieuse, Maintenance. Il teste le micro (sans personne, puis avec un bruit du parent), signale les pannes du micro et de la caméra, porte les réglages et les destinataires des alertes, et pousse l'état complet vers l'app par SSE. La détection suit le vrai mode et les réglages, et une Sieste en cours continue sans le web. Tout fonctionne en simulation sur le PC, sans caméra ni réseau réels (depuis le lot 5, la caméra simulée est la fausse caméra d'un vrai go2rtc : voir `docs/features/live.md`).
 
 ## Contexte
 
@@ -12,7 +12,7 @@ Les parents doivent toujours savoir dans quel mode est le babyphone et s'il peut
 
 Les décisions viennent de la conception du lot (D100 à D108, P74, D88 complété) ; elles sont reportées dans les specs (F-08, F-11 à F-14, F-32 à F-35, F-56 à F-60). Le détail de la conception est dans `docs/plans/2026-11-30-lot-4-web-socle-design.md`.
 
-Ce que le lot 4 ne fait pas : les écrans de l'app (lot 6), la vraie caméra (lot 5), le vrai état du réseau (lots 7 et 9), la relance des services en panne et la notification « IA en panne » (lot 10), les services systemd (lot 11), la protection de l'API par la clé d'appareil (lot 8), l'entrée en Maintenance par une mise à jour (lot 11), le capteur de température (lot 10). Caméra et réseau sont simulés ici.
+Ce que le lot 4 ne fait pas : les écrans de l'app (lot 6), la vraie caméra (faite au lot 5 : `docs/features/live.md`), le vrai état du réseau (lots 7 et 9), la relance des services en panne et la notification « IA en panne » (lot 10), les services systemd (lot 11), la protection de l'API par la clé d'appareil (lot 8), l'entrée en Maintenance par une mise à jour (lot 11), le capteur de température (lot 10). Le réseau est simulé ici ; la caméra l'était au lot 4, et vient de go2rtc depuis le lot 5.
 
 ## Architecture
 
@@ -49,7 +49,8 @@ Le code est réparti ainsi :
 
 - `marmotte/modes/` : `ModeState` (une ligne), `utils/machine.py` (`effective_mode`, sans Django), `utils/actions.py` (lancer, terminer, démarrage, Maintenance), API `/api/modes/…`.
 - `marmotte/preferences/` : `Preferences` (une ligne) et l'API `/api/preferences`.
-- `marmotte/status/` : l'état complet (`StateOut`), le micro (`utils/mic.py`, `mic_test.py`, `mic_incidents.py`), les sondes caméra et réseau (`probes.py`), la boucle du web (`web_loop.py`, `loop_task.py`), le flux SSE (`stream.py`, `views/events.py`) et les routes `/api/state`, `/api/mic-test`, `/api/camera/…`.
+- `marmotte/status/` : l'état complet (`StateOut`), le micro (`utils/mic.py`, `mic_test.py`, `mic_incidents.py`), les sondes caméra et réseau (`probes.py` ; la sonde de caméra est le `CameraWatcher` du module `live`), la boucle du web (`web_loop.py`, `loop_task.py`), le flux SSE (`stream.py`, `views/events.py`) et les routes `/api/state`, `/api/mic-test`, `/api/camera/…`.
+- `marmotte/live/` (lot 5) : la caméra (`CameraStatus`, `CameraWatcher`, go2rtc), le filtre Jour / Nuit et le relais du live : `docs/features/live.md`.
 - `marmotte/phones/` : les règles des destinataires (`utils/recipients.py`) et l'API `/api/phones`.
 - `marmotte/common/` (sans Django) : `boot.py` (horloge du démarrage), `live_status.py` (fichier en direct), `simulation.py`, `files.py`, `log_limit.py`, `enums.py`.
 - `marmotte/detection/mode_reader.py` et `live_writer.py` : le côté détection. `marmotte/base/utils/lifespan.py`, `errors.py` et `marmotte/asgi.py` : le cycle de vie du serveur et les refus ; `marmotte/base/management/commands/simulate.py` : la simulation.
@@ -121,7 +122,7 @@ Le Pi n'a pas d'horloge qui garde l'heure éteint : son heure est fausse jusqu'�
 
 ### Le démarrage
 
-À chaque tour, la boucle du web regarde si le démarrage courant est fait (`ModeState.boot_id` égal à l'identifiant du démarrage). Sinon, elle attend que **le micro, la caméra et le réseau soient `ok`**, ou que **120 s** (`STARTUP_MAX_S`) se soient écoulées depuis l'allumage, puis `start_boot` fait, dans une transaction, selon le service gardé :
+À chaque tour, la boucle du web regarde si le démarrage courant est fait (`ModeState.boot_id` égal à l'identifiant du démarrage). Sinon, elle attend que **le micro, la caméra et le réseau soient `ok`** (une caméra à la demande en veille, `standby`, compte comme prête : elle n'est vérifiée qu'à l'ouverture du live), ou que **120 s** (`STARTUP_MAX_S`) se soient écoulées depuis l'allumage, puis `start_boot` fait, dans une transaction, selon le service gardé :
 
 | Service | Ce qui est fait | Message |
 |---|---|---|
@@ -205,9 +206,12 @@ sequenceDiagram
 
 ### Caméra et réseau
 
-`CameraProbe` et `NetworkProbe` rendent un `ComponentStatus` (`ok`, `failed`, `unknown`). En simulation, `SimulatedCameraProbe` et `SimulatedNetworkProbe` lisent `simulation.json` (`ok` par défaut). Hors simulation, la caméra est `unknown` (jusqu'au lot 5) et le réseau `ok` (jusqu'au lot 9, puisque les parents passent par lui).
+`CameraProbe` rend un `CameraStatus` (`ok`, `failed`, `unknown`, `standby`) et `NetworkProbe` un `ComponentStatus` (`ok`, `failed`, `unknown`).
 
-Une caméra en panne s'affiche et **ne bloque jamais la Sieste** (D104). `POST /api/camera/accept-failure` pose `camera_failure_accepted` (409 `camera_not_failed` si la caméra n'est pas `failed`) ; la boucle du web le remet à faux dès que la caméra redevient `ok`. En caméra à la demande (lot 5), une caméra en veille ne sera pas une panne : le lot 5 ajoutera l'état correspondant.
+- **La caméra** (lot 5) vient du `CameraWatcher`, une tâche du web qui interroge go2rtc chaque seconde, sur le PC comme sur le Pi (`docs/features/live.md`, section « La caméra : états et règles »). `standby` est une caméra à la demande qui dort : **une veille n'est pas une panne**, et elle compte comme prête au démarrage. Sans le verrou de la boucle (une seconde instance du web), la caméra est `unknown`. En simulation, la caméra du PC est une fausse caméra servie par go2rtc, qui suit `simulation.json` : sans `just go2rtc`, elle est `failed` et le démarrage simulé attend ses 2 minutes.
+- **Le réseau** : en simulation, `SimulatedNetworkProbe` lit `simulation.json` (`ok` par défaut) ; hors simulation il est `ok` (jusqu'au lot 9, puisque les parents passent par lui).
+
+Une caméra en panne s'affiche et **ne bloque jamais la Sieste** (D104). `POST /api/camera/accept-failure` pose `camera_failure_accepted` (409 `camera_not_failed` si la caméra n'est pas `failed` : `standby` compris) ; la boucle du web le remet à faux dès que la caméra redevient `ok` (pas sur `standby`).
 
 ### Les réglages
 
@@ -218,10 +222,11 @@ Une caméra en panne s'affiche et **ne bloque jamais la Sieste** (D104). `POST /
 | `sensitivity` | `medium` | `low`, `medium`, `high` | La détection (F-23), à chaud |
 | `anti_burst_pause_s` | 60 | 30 à 600 | La détection (F-21), à chaud |
 | `countdown_s` | 30 | 5 à 300 | Le lancement de la Sieste (F-11) et sa reprise après un redémarrage |
-| `camera_on_demand` | `false` | | Gardé pour le lot 5 (F-31) |
+| `camera_on_demand` | `false` | | Le `CameraWatcher` et go2rtc (F-31) : la caméra ne tourne que quand un téléphone regarde |
+| `day_night` | `day` | `day`, `night` | Le filtre IR-Cut, posé par la boucle du web, et le noir et blanc de l'écran (D109, lot 5) |
 | `temperature_offset_c` | 0,0 | -5,0 à +5,0 | Gardé pour le lot 10 (F-41) |
 
-`GET /api/preferences` rend les cinq champs ; `PATCH /api/preferences` n'écrit que les champs donnés, **refuse `null`** (422, un champ se laisse de côté pour rester tel quel) et refuse une valeur hors bornes ou une sensibilité inconnue (422). Deux PATCH simultanés sur des champs différents ne s'écrasent pas.
+`GET /api/preferences` rend les six champs ; `PATCH /api/preferences` n'écrit que les champs donnés, **refuse `null`** (422, un champ se laisse de côté pour rester tel quel) et refuse une valeur hors bornes, une sensibilité inconnue ou une valeur de `day_night` inconnue (422). Deux PATCH simultanés sur des champs différents ne s'écrasent pas.
 
 ### Les destinataires
 
@@ -237,7 +242,7 @@ Le comptage et le changement se font dans la même transaction `IMMEDIATE` : deu
 
 ### L'API et `StateOut`
 
-L'API n'est pas protégée avant le lot 8. Un refus répond **409** avec `{"detail": "…", "code": "mic_not_ok"}` (le texte est pour un développeur, l'app affiche le sien d'après `code`), sauf `detection_unavailable` et `detection_starting` qui répondent **503**.
+L'API n'est pas protégée avant le lot 8. Un refus répond **409** avec `{"detail": "…", "code": "mic_not_ok"}` (le texte est pour un développeur, l'app affiche le sien d'après `code`), sauf `detection_unavailable`, `detection_starting` et `live_unavailable` qui répondent **503**.
 
 | Route | Réponse | Rôle |
 |---|---|---|
@@ -249,9 +254,10 @@ L'API n'est pas protégée avant le lot 8. Un refus répond **409** avec `{"deta
 | `POST /api/mic-test` | 202 `StateOut`, 409, 503 | Lancer le test avec un bruit |
 | `POST /api/camera/accept-failure` | 200 `StateOut`, 409 | Accepter la panne de caméra |
 | `GET`, `PATCH /api/preferences` | `PreferencesOut`, 422 | Les réglages |
+| `POST /api/live/offer` | 200 `{sdp, video}`, 503, 422 | Le relais de la négociation du live (lot 5, `docs/features/live.md`) |
 | `GET /api/phones`, `PATCH /api/phones/{id}`, `POST /api/phones/{id}/take-alerts` | `PhoneOut`, 404, 409 | Les destinataires |
 
-Les codes d'un 409 : `maintenance`, `mic_not_ok`, `no_recipient`, `no_valid_recipient`, `already_running`, `not_in_service`, `last_recipient`, `test_running`, `camera_not_failed` ; 503 : `detection_unavailable`, `detection_starting`. `sieste_running` n'est rendu que par `enter_maintenance()`, sans route.
+Les codes d'un 409 : `maintenance`, `mic_not_ok`, `no_recipient`, `no_valid_recipient`, `already_running`, `not_in_service`, `last_recipient`, `test_running`, `camera_not_failed` ; 503 : `detection_unavailable`, `detection_starting`, `live_unavailable`. `sieste_running` n'est rendu que par `enter_maintenance()`, sans route.
 
 Exemple de l'état pendant un compte à rebours (les champs et leur ordre sont ceux de la réponse réelle, les valeurs sont choisies) :
 
@@ -263,7 +269,7 @@ Exemple de l'état pendant un compte à rebours (les champs et leur ordre sont c
   "startup_remaining_s": null,
   "mic": {"status": "ok", "level_db": null},
   "mic_test": {"state": "idle", "remaining_s": null},
-  "camera": {"status": "ok", "failure_accepted": false},
+  "camera": {"status": "ok", "failure_accepted": false, "day_night": "day"},
   "network": {"status": "ok"},
   "recipients": [{"id": 1, "name": "iPhone", "receives_alerts": true, "subscription_valid": true}],
   "sieste_blocked_by": ["already_running"],
@@ -286,10 +292,11 @@ Exemple de l'état pendant un compte à rebours (les champs et leur ordre sont c
 1. fait le démarrage s'il ne l'est pas et si tout est prêt (ou après 120 s) ;
 2. termine le test avec un bruit s'il est arrivé à échéance ;
 3. suit le micro (« Micro en panne », « Micro rétabli ») ;
-4. remet `camera_failure_accepted` à faux si la caméra est revenue ;
-5. reconstruit `StateOut` et le range pour le flux.
+4. remet `camera_failure_accepted` à faux si la caméra est revenue (`ok`, pas `standby`) ;
+5. pose le réglage Jour / Nuit sur le filtre IR-Cut s'il diffère de la position posée en dernier (lot 5) ; un filtre qui échoue n'arrête pas le tour ;
+6. reconstruit `StateOut` et le range pour le flux.
 
-Un tour n'écrit que les champs qu'il possède (`mic_test_failed`, `mic_failure_notified`, `camera_failure_accepted`, et ce que `start_boot` écrit dans sa propre transaction), jamais la ligne entière : une action des parents peut avoir changé le mode entre-temps.
+La caméra, elle, est lue telle que le `CameraWatcher` la garde (une autre tâche du même processus, qui suit le même verrou : `docs/features/live.md`). Un tour n'écrit que les champs qu'il possède (`mic_test_failed`, `mic_failure_notified`, `camera_failure_accepted`, et ce que `start_boot` écrit dans sa propre transaction), jamais la ligne entière : une action des parents peut avoir changé le mode entre-temps.
 
 **Cycle de vie.** Django ne gère pas le `lifespan` d'ASGI : `marmotte/asgi.py` enveloppe l'application Django dans `LifespanApp`, qui répond aux messages de démarrage (lance la tâche) et d'arrêt (l'arrête et attend la fin du tour en cours), et passe le reste à Django. **Une seule boucle** : un verrou `fcntl.flock` sur `RUN_DIR/web.lock` ; une seconde instance du web, lancée par erreur, sert l'API **sans boucle**, le journalise (avertissement) et retente le verrou toutes les 5 s ; elle prend la relève si la première s'arrête (le système libère le verrou si le processus meurt). Une erreur dans un tour est journalisée, au plus une fois par minute pour la même erreur, et la boucle continue.
 
@@ -324,7 +331,7 @@ Les actions et les incidents du web écrivent une ligne dans le journal, **aprè
 
 ### La simulation sur le PC
 
-`MARMOTTE_SIMULATION=true` remplace l'horloge du démarrage, la caméra et le réseau par des versions lues dans `RUN_DIR/simulation.json` (identifiant du démarrage, instant du démarrage sur l'horloge monotone du PC, état de la caméra et du réseau). La commande `manage.py simulate` le change :
+`MARMOTTE_SIMULATION=true` remplace l'horloge du démarrage et le réseau par des versions lues dans `RUN_DIR/simulation.json` (identifiant du démarrage, instant du démarrage sur l'horloge monotone du PC, état de la caméra et du réseau). **La caméra, depuis le lot 5, passe par go2rtc** : la fausse caméra de `just go2rtc` lit ce fichier et s'arrête (ou ne démarre pas) quand la caméra y est `failed`, et le web voit l'état à travers go2rtc, comme sur le Pi (`docs/features/live.md`). La commande `manage.py simulate` change le fichier :
 
 ```bash
 uv run python manage.py simulate show            # le démarrage simulé, le temps écoulé, la caméra et le réseau
@@ -333,7 +340,7 @@ uv run python manage.py simulate camera failed   # ou ok
 uv run python manage.py simulate network failed  # ou ok
 ```
 
-Sortie de `show` (essai du 2026-12-02) : `boot: <32 caractères>`, `uptime: 0 s`, `camera: ok`, `network: ok`. La commande prévient si `MARMOTTE_SIMULATION` n'est pas vrai : les services ignorent alors le fichier. Le micro se simule avec la détection lancée sur un fichier au rythme réel : un fichier avec du son donne un micro `ok`, un fichier de silence parfait donne `silent` au bout de 10 s, arrêter la détection donne `unknown`.
+Sortie de `show` (essai du 2026-12-02) : `boot: <32 caractères>`, `uptime: 0 s`, `camera: ok`, `network: ok`. La ligne `camera` est celle **du fichier**, ce que lit la fausse caméra, pas l'état vu à travers go2rtc (celui de `GET /api/state`). Sans `just go2rtc` lancé, la caméra du PC est `failed` et le démarrage simulé attend 2 min. La commande prévient si `MARMOTTE_SIMULATION` n'est pas vrai : les services ignorent alors le fichier. Le micro se simule avec la détection lancée sur un fichier au rythme réel : un fichier avec du son donne un micro `ok`, un fichier de silence parfait donne `silent` au bout de 10 s, arrêter la détection donne `unknown`.
 
 ## Configuration & Utilisation
 
@@ -392,9 +399,10 @@ sf.write(".data/essai/silence.wav", np.zeros(16000 * 30, dtype="float32"), 16000
 EOF
 ```
 
-**Quatre terminaux et le navigateur.** Le port 8000 peut être pris par un autre programme (`curl` attendrait alors sans fin) : dans ce cas, lancer Uvicorn à la main avec `--port` et changer les adresses ci-dessous.
+**Cinq terminaux et le navigateur.** Le port 8000 peut être pris par un autre programme (`curl` attendrait alors sans fin) : dans ce cas, lancer Uvicorn à la main avec `--port` et changer les adresses ci-dessous.
 
 ```bash
+just go2rtc                                                                          # à la racine du dépôt : go2rtc et la fausse caméra (ffmpeg requis), la caméra du PC depuis le lot 5
 just web                                                                             # à la racine du dépôt : l'API, le flux et la boucle du web
 cd backend && uv run python -m marmotte.notifications                                # le service des notifications
 cd backend && uv run python -m marmotte.detection --wav .data/essai/bruit.wav --loop --realtime   # la détection
@@ -403,7 +411,7 @@ curl -N --max-time 600 http://localhost:8000/api/state/events                   
 
 Dans le navigateur, `http://localhost:8000/api/docs` permet de lancer les actions (ou `curl` dans un terminal de plus). Les commandes de chaque pas sont dans `backend/`. **« Relancer la détection »** veut toujours dire : Ctrl+C dans son terminal, puis `uv run python -m marmotte.detection --wav <fichier> --loop --realtime` avec le fichier du pas (`--loop --realtime` à chaque fois : sans `--realtime`, la détection lit le fichier plus vite que le temps réel). À la fin de la mise en route (quelques secondes : le modèle se charge, le micro devient `ok`), le flux montre `"mode": "setup"`.
 
-1. **Démarrage et caméra.** `uv run python manage.py simulate camera failed`, puis `uv run python manage.py simulate reboot` (la détection n'est pas relancée : son fichier en direct repart de zéro avec le nouveau démarrage, comme après un vrai redémarrage). Résultat : `mode` = `starting`, `startup_remaining_s` descend depuis 120 ; le micro est `unknown` pendant les 2 premières secondes d'écoute du nouveau démarrage, puis redevient `ok`, mais la caméra est en panne, donc le démarrage dure jusqu'à 2 min, puis `setup` avec `camera.status` = `failed`. Ensuite `curl --max-time 5 -X POST http://localhost:8000/api/camera/accept-failure` : 200, `failure_accepted` = `true` ; `uv run python manage.py simulate camera ok` : `failure_accepted` repasse à `false`.
+1. **Démarrage et caméra.** `uv run python manage.py simulate camera failed`, puis `uv run python manage.py simulate reboot` (la détection n'est pas relancée : son fichier en direct repart de zéro avec le nouveau démarrage, comme après un vrai redémarrage). Résultat : la fausse caméra s'arrête et, quelques secondes plus tard (5 s sans image), `camera.status` passe à `failed` ; après `simulate reboot`, `mode` = `starting`, `startup_remaining_s` descend depuis 120 ; le micro est `unknown` pendant les 2 premières secondes d'écoute du nouveau démarrage, puis redevient `ok`, mais la caméra est en panne, donc le démarrage dure jusqu'à 2 min, puis `setup` avec `camera.status` = `failed`. Ensuite `curl --max-time 5 -X POST http://localhost:8000/api/camera/accept-failure` : 200, `failure_accepted` = `true` ; `uv run python manage.py simulate camera ok` : go2rtc relance la fausse caméra, `camera.status` redevient `ok` dès que les images arrivent (quelques secondes ; si go2rtc ne la relance pas, le web remet le préchargement au bout de 30 s) et `failure_accepted` repasse à `false`. Le temps de la panne et du retour est celui d'un sondage d'une seconde relevé à la construction du lot 5 : `failed` à environ 6 s, `ok` de nouveau en 3 s.
 2. **Test du micro.** `curl --max-time 5 -X POST http://localhost:8000/api/mic-test` : tant que la détection écoute depuis moins de 30 s, il est refusé (503 `detection_starting`, rien ne change) ; attendre un peu et recommencer : 202, `mic_test.state` = `running`, `mic.level_db` monte et descend avec le son ; 5 s plus tard, `passed`. Relancer la détection sur `.data/essai/calme.wav`, attendre 30 s (avant, le test est refusé), refaire le test : `failed`, `mic.status` = `test_failed`, `sieste_blocked_by` = `["mic_not_ok"]` et `POST /api/modes/sieste` répond 409 `mic_not_ok`. Revenir sur `bruit.wav`, attendre 30 s, refaire le test : `passed`, `mic.status` = `ok`.
 3. **Sieste.** Relancer la détection sur un pleur du banc, `bench/clips/cry-211527.flac`, attendre que `mic.status` soit de nouveau `ok` (quelques secondes), puis `curl --max-time 5 -X POST -H 'Content-Type: application/json' -d '{"countdown_s": 10}' http://localhost:8000/api/modes/sieste` : `mode` = `countdown`, `countdown_remaining_s` descend depuis 10, puis `sieste` ; notification « Sieste lancée » (« Alertes actives à HH:MM », l'heure de la fin du compte à rebours). Une alerte « Bébé pleure » arrive peu après la fin du compte à rebours, aucune avant.
 4. **Surveillance et « Terminer ».** `curl --max-time 5 -X POST http://localhost:8000/api/modes/silent` : `mode` = `silent`, plus d'alerte, notification « Surveillance silencieuse ». Puis `curl --max-time 5 -X POST http://localhost:8000/api/modes/end` : `setup`, « Surveillance terminée ». Un second `end` répond 409 `not_in_service`.
@@ -450,13 +458,13 @@ uv run pytest marmotte/detection/tests/test_mode_reader.py -m model   # la déte
 
 Tout passe dans la CI de base, sans attente réelle (horloges et sondes injectées, aucun test n'attend 2 min, 5 s ou 15 s) : `effective_mode` (tous les modes, démarrage fait ou non, repli de la détection, Maintenance), chaque action et chaque refus, le démarrage (une seule notification même si la boucle tourne deux fois, web qui redémarre dans le même démarrage, web en retard après le repli, y compris quand la durée du lancement n'est pas le réglage, démarrage pendant une Maintenance), les incidents du micro (une seule « Micro en panne » par incident, aucun « Micro rétabli » après un redémarrage de la détection avec un micro mort), le test avec un bruit (réussi, raté, `unavailable`, refusé pendant les 30 premières secondes d'écoute, bruit des premiers instants vu par un tour précoce puis sorti de l'historique), le fichier en direct (dont le redémarrage simulé qui le remet à zéro), les destinataires (dont deux retraits et deux fils concurrents), les réglages, les lignes du journal (aucune pour un refus ni pour un tour sans rien à faire), le flux SSE, le cycle de vie ASGI, le verrou de la boucle, et un vrai Uvicorn qui s'arrête en moins de 6 s avec une connexion SSE ouverte (`marmotte/base/tests/test_uvicorn.py`). Le test marqué `model` fait suivre un mode `silent` à la vraie détection.
 
-Le parcours ci-dessus a été fait en entier par l'auteur le 2026-12-02, en simulation, avec les trois services (`just web`, le service des notifications, la détection) et deux téléphones factices : les huit pas sont conformes, y compris l'attente de 2 min du pas 1 et une alerte de pleur partie pendant l'arrêt du web au pas 7 (détail : `docs/plans/resultats-tests-prealables.md`, section « Lot 4 »). Non vérifiés : la réception sur un vrai téléphone (chemin d'envoi vérifié au lot 3) et l'essai sur le Pi avec le vrai micro, reporté.
+Le parcours ci-dessus a été fait en entier par l'auteur le 2026-12-02, en simulation, avec les trois services (`just web`, le service des notifications, la détection) et deux téléphones factices : les huit pas sont conformes, y compris l'attente de 2 min du pas 1 et une alerte de pleur partie pendant l'arrêt du web au pas 7 (détail : `docs/plans/resultats-tests-prealables.md`, section « Lot 4 »). Non vérifiés : la réception sur un vrai téléphone (chemin d'envoi vérifié au lot 3) et l'essai sur le Pi avec le vrai micro, reporté. Le pas 1 est celui d'avant le lot 5 : la caméra simulée passe depuis par go2rtc (cinquième terminal), et son comportement a été relevé à la construction du lot (panne, retour, démarrage de 2 min jusqu'à `setup` avec la caméra `failed`), pas rejoué dans le parcours complet.
 
 ## Fichiers clés
 
 | Chemin | Rôle |
 |---|---|
-| `backend/marmotte/common/enums.py` | `Mode`, `Service`, `MicStatus`, `MicTestState`, `ComponentStatus`, `RefusalCode`, types de notifications |
+| `backend/marmotte/common/enums.py` | `Mode`, `Service`, `MicStatus`, `MicTestState`, `ComponentStatus`, `CameraStatus`, `DayNight`, `RefusalCode`, types de notifications |
 | `backend/marmotte/common/boot.py`, `simulation.py` | Horloge du démarrage (réelle et simulée), état simulé |
 | `backend/marmotte/common/live_status.py`, `files.py`, `log_limit.py` | Fichier en direct, écriture atomique, limite des journaux répétés |
 | `backend/marmotte/settings/project/runtime.py` | `RUN_DIR`, `SIMULATION` |
@@ -467,7 +475,7 @@ Le parcours ci-dessus a été fait en entier par l'auteur le 2026-12-02, en simu
 | `backend/marmotte/preferences/` | `Preferences`, `/api/preferences` |
 | `backend/marmotte/phones/utils/recipients.py`, `backend/marmotte/phones/views/phone.py` | Règles des destinataires, `/api/phones` |
 | `backend/marmotte/status/utils/mic.py`, `mic_test.py`, `mic_incidents.py` | État du micro, test avec un bruit, incidents |
-| `backend/marmotte/status/utils/probes.py`, `camera.py` | Caméra et réseau (simulés ou non), panne acceptée |
+| `backend/marmotte/status/utils/probes.py`, `camera.py` | Sondes de caméra (le `CameraWatcher` du lot 5) et de réseau (simulée ou non), panne acceptée |
 | `backend/marmotte/status/utils/state.py` | `build_state`, `current_state` |
 | `backend/marmotte/status/schemas/state.py` | `StateOut` |
 | `backend/marmotte/status/runtime.py` | `WebRuntime`, `get_runtime`, `read_live` : la mémoire du web |
@@ -478,10 +486,10 @@ Le parcours ci-dessus a été fait en entier par l'auteur le 2026-12-02, en simu
 | `backend/marmotte/base/utils/errors.py` | `ActionRefused` et son code HTTP |
 | `backend/marmotte/base/management/commands/simulate.py` | `manage.py simulate` |
 | `backend/marmotte/detection/mode_reader.py`, `live_writer.py` | La détection suit le mode et écrit son état |
-| `justfile` | `just web` |
+| `justfile` | `just web`, `just go2rtc` (la caméra du PC) |
 
 ## Références
 
 - Issue #6 (lot 4) ; plan : `docs/plans/2026-11-30-lot-4-web-socle.md`, conception : `docs/plans/2026-11-30-lot-4-web-socle-design.md`.
 - Décisions et propositions : D82, D88, D95, D100 à D108, P63, P74 ; exigences F-08, F-11 à F-14, F-32 à F-35, F-56 à F-60.
-- Voir aussi : `docs/technique/choix-techniques-et-architecture.md` (§ 9), `docs/fonctionnel/specs-fonctionnelles.md`, `docs/features/notifications.md`, `docs/features/detection-des-pleurs.md`, `docs/runbooks/tester-les-notifications-sur-iphone.md`.
+- Voir aussi : `docs/technique/choix-techniques-et-architecture.md` (§ 9), `docs/fonctionnel/specs-fonctionnelles.md`, `docs/features/notifications.md`, `docs/features/detection-des-pleurs.md`, `docs/features/live.md` (la caméra, go2rtc, Jour / Nuit), `docs/runbooks/tester-les-notifications-sur-iphone.md`.

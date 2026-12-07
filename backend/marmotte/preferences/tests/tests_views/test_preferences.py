@@ -5,6 +5,7 @@ import pytest
 from django.test import Client
 
 from marmotte.base.tests.log_lines import log_lines
+from marmotte.common.enums import DayNight
 from marmotte.common.enums import Sensitivity
 from marmotte.preferences.models import Preferences
 
@@ -15,6 +16,7 @@ DEFAULTS = {
     "sensitivity": "medium",
     "anti_burst_pause_s": 60,
     "camera_on_demand": False,
+    "day_night": "day",
     "temperature_offset_c": 0.0,
     "countdown_s": 30,
 }
@@ -24,7 +26,7 @@ DEFAULTS = {
 @pytest.mark.django_db
 class TestPreferencesView:
     def test_get_returns_defaults(self, client: Client) -> None:
-        """GET /api/preferences gives the five settings, at their defaults on a new babyphone."""
+        """GET /api/preferences gives the six settings, at their defaults on a new babyphone."""
         # WHEN
         response = client.get("/api/preferences")
         # THEN
@@ -43,6 +45,7 @@ class TestPreferencesView:
         assert preferences.sensitivity == Sensitivity.MEDIUM
         assert preferences.anti_burst_pause_s == 60
         assert preferences.camera_on_demand is False
+        assert preferences.day_night == DayNight.DAY
         assert preferences.temperature_offset_c == 0.0
 
     def test_patch_logs_the_changed_settings(self, client: Client, caplog: pytest.LogCaptureFixture) -> None:
@@ -132,3 +135,51 @@ class TestPreferencesView:
         # THEN
         assert response.status_code == 200
         assert response.json() == {**DEFAULTS, **body}
+
+
+@pytest.mark.django_db
+class TestPreferencesDayNight:
+    def test_default_is_day(self, client: Client) -> None:
+        """A new babyphone is on ``day``: the filter is in and the image is in colour."""
+        # WHEN
+        response = client.get("/api/preferences")
+        # THEN
+        assert response.status_code == 200
+        assert response.json()["day_night"] == "day"
+
+    def test_patch_night(self, client: Client) -> None:
+        """PATCH ``night`` is saved and given back, and the other settings keep their value."""
+        # WHEN
+        response = client.patch("/api/preferences", {"day_night": "night"}, content_type="application/json")
+        # THEN
+        assert response.status_code == 200
+        assert response.json() == {**DEFAULTS, "day_night": "night"}
+        assert Preferences.load().day_night == DayNight.NIGHT
+        assert client.get("/api/preferences").json()["day_night"] == "night"
+
+    def test_patch_logs_the_new_position(self, client: Client, caplog: pytest.LogCaptureFixture) -> None:
+        """The choice of the parents is one INFO line like the other settings; the same choice again writes none."""
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            client.patch("/api/preferences", {"day_night": "night"}, content_type="application/json")
+            client.patch("/api/preferences", {"day_night": "night"}, content_type="application/json")
+        # THEN
+        assert log_lines(caplog, LOGGER) == [(logging.INFO, "Settings changed: day_night=night")]
+
+    def test_patch_unknown_value_is_422(self, client: Client) -> None:
+        """A position that is not ``day`` or ``night`` (``auto`` is for a later version) is refused, nothing saved."""
+        # WHEN
+        response = client.patch("/api/preferences", {"day_night": "auto"}, content_type="application/json")
+        # THEN
+        assert response.status_code == 422
+        assert client.get("/api/preferences").json() == DEFAULTS
+
+    def test_patch_null_is_422(self, client: Client) -> None:
+        """A ``null`` is refused: the column accepts none, leaving the field out keeps its value."""
+        # GIVEN
+        client.patch("/api/preferences", {"day_night": "night"}, content_type="application/json")
+        # WHEN
+        response = client.patch("/api/preferences", {"day_night": None}, content_type="application/json")
+        # THEN
+        assert response.status_code == 422
+        assert client.get("/api/preferences").json()["day_night"] == "night"

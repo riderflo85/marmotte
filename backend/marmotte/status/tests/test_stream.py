@@ -2,7 +2,9 @@ import asyncio
 
 import pytest
 
+from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import DayNight
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
 from marmotte.common.enums import Mode
@@ -27,7 +29,7 @@ def _state(**changes: object) -> StateOut:
         startup_remaining_s=None,
         mic=MicOut(status=MicStatus.OK, level_db=None),
         mic_test=MicTestOut(state=MicTestState.IDLE, remaining_s=None),
-        camera=CameraOut(status=ComponentStatus.OK, failure_accepted=False),
+        camera=CameraOut(status=CameraStatus.OK, failure_accepted=False, day_night=DayNight.DAY),
         network=NetworkOut(status=ComponentStatus.OK),
         recipients=[],
         sieste_blocked_by=[],
@@ -110,13 +112,15 @@ class TestComparable:
         assert compared["mic_test"] == {"state": MicTestState.IDLE}
 
     def test_differs_when_something_else_changes(self) -> None:
-        """A change of the mode, of the micro or of the test, even a small one, makes a different state."""
+        """A change of the mode, of the micro, of the test or of the day and night makes a different state."""
         # GIVEN
         state = _state()
         # THEN
         assert comparable(state) != comparable(_state(mode=Mode.SILENT))
         assert comparable(state) != comparable(_state(mic=MicOut(status=MicStatus.OK, level_db=-30.0)))
         assert comparable(state) != comparable(_state(mic_test=MicTestOut(state=MicTestState.PASSED, remaining_s=None)))
+        night = CameraOut(status=CameraStatus.OK, failure_accepted=False, day_night=DayNight.NIGHT)
+        assert comparable(state) != comparable(_state(camera=night))
 
 
 class TestStateStream:

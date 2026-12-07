@@ -40,6 +40,13 @@ class Sensitivity(StrEnum):
     HIGH = "high"
 
 
+class DayNight(StrEnum):
+    """Position of the IR-cut filter of the camera, chosen by the parents."""
+
+    DAY = "day"
+    NIGHT = "night"
+
+
 class NotificationKind(StrEnum):
     """Kind of a push notification: an alert, or an information message for the parents."""
 
@@ -71,6 +78,15 @@ class ComponentStatus(StrEnum):
     OK = "ok"
     FAILED = "failed"
     UNKNOWN = "unknown"
+
+
+class CameraStatus(StrEnum):
+    """State of the camera as the web service works it out from go2rtc."""
+
+    OK = "ok"
+    FAILED = "failed"
+    UNKNOWN = "unknown"
+    STANDBY = "standby"
 
 
 class MicStatus(StrEnum):
@@ -107,3 +123,4 @@ class RefusalCode(StrEnum):
     DETECTION_UNAVAILABLE = "detection_unavailable"
     DETECTION_STARTING = "detection_starting"
     CAMERA_NOT_FAILED = "camera_not_failed"
+    LIVE_UNAVAILABLE = "live_unavailable"

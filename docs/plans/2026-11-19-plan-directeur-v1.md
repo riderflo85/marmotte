@@ -113,7 +113,8 @@ Le délai de la V1 est serré (§ 18.1 des specs techniques). Le calendrier suit
 | 2 | `docs/plans/2026-11-19-lot-2-detection.md` | Écrit |
 | 3 | `docs/plans/2026-11-26-lot-3-notifications.md` (design : `docs/plans/2026-11-26-lot-3-notifications-design.md`) | Écrit |
 | 4 | `docs/plans/2026-11-30-lot-4-web-socle.md` (design : `docs/plans/2026-11-30-lot-4-web-socle-design.md`) | Écrit |
-| 5 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
+| 5 | `docs/plans/2026-12-02-lot-5-live.md` (design : `docs/plans/2026-12-02-lot-5-live-design.md`) | Écrit |
+| 6 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
 
 ---
 

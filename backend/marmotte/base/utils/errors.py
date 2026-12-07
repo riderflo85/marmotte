@@ -2,6 +2,11 @@
 
 from marmotte.common.enums import RefusalCode
 
+UNAVAILABLE_CODES = frozenset(
+    {RefusalCode.DETECTION_UNAVAILABLE, RefusalCode.DETECTION_STARTING, RefusalCode.LIVE_UNAVAILABLE}
+)
+"""The refusals that the API answers with 503: a service the action needs does not answer (yet)."""
+
 
 # A refusal is an answer, not a fault: the name says what happened, so it does not end with "Error".
 class ActionRefused(Exception):  # noqa: N818
@@ -19,9 +24,10 @@ class ActionRefused(Exception):  # noqa: N818
 
 
 def refusal_status(refusal: ActionRefused) -> int:
-    """Return the HTTP status that answers ``refusal``: 503 when the detection is not running or not ready, else 409.
+    """Return the HTTP status that answers ``refusal``: 503 when a service it needs does not answer, else 409.
 
-    A refused action is a conflict with the state of the babyphone (409). Only the lack of the detection, or a
-    detection that has just started, is a service that does not answer (yet), which the app tells apart to try again.
+    A refused action is a conflict with the state of the babyphone (409). Only the lack of the detection, a detection
+    that has just started, or a go2rtc that does not answer the live is a service that does not answer (yet), which the
+    app tells apart to try again.
     """
-    return 503 if refusal.code in (RefusalCode.DETECTION_UNAVAILABLE, RefusalCode.DETECTION_STARTING) else 409
+    return 503 if refusal.code in UNAVAILABLE_CODES else 409

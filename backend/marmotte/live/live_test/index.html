@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1f2937" />
+    <title>Marmotte — test du live</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 40rem;
+        padding: 1.5rem 1rem 3rem;
+        line-height: 1.45;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 0 0 0.5rem;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 1.5rem 0 0.5rem;
+      }
+      p {
+        margin: 0.5rem 0;
+      }
+      video {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        background: #000;
+        border-radius: 0.5rem;
+        object-fit: contain;
+      }
+      /* The black and white of the night: the choice of the parents, read from the state, never a change of stream. */
+      video.night {
+        filter: grayscale(1);
+      }
+      button {
+        box-sizing: border-box;
+        padding: 0.8rem 1rem;
+        font-size: 1rem;
+        font-weight: 600;
+        border: 0;
+        border-radius: 0.5rem;
+        background: #2563eb;
+        color: #fff;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      button.secondary {
+        background: #6b7280;
+      }
+      button[aria-pressed="true"] {
+        background: #111827;
+        outline: 2px solid #2563eb;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 0.75rem 0;
+      }
+      .row button {
+        flex: 1 1 auto;
+      }
+      .box {
+        padding: 0.75rem;
+        border-radius: 0.5rem;
+        background: rgba(128, 128, 128, 0.15);
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      .box.error {
+        background: rgba(220, 38, 38, 0.18);
+      }
+      .box.warning {
+        background: rgba(217, 119, 6, 0.22);
+        font-weight: 600;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 0.25rem 1rem;
+        margin: 0;
+      }
+      dt {
+        font-weight: 600;
+      }
+      dd {
+        margin: 0;
+      }
+      label.switch {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-weight: 600;
+      }
+      label.switch input {
+        width: 1.4rem;
+        height: 1.4rem;
+      }
+      details {
+        margin-top: 1.5rem;
+      }
+      summary {
+        font-weight: 600;
+      }
+      pre {
+        margin: 0.5rem 0 0;
+        padding: 0.75rem;
+        border-radius: 0.5rem;
+        background: rgba(128, 128, 128, 0.15);
+        font-size: 0.8rem;
+        overflow-x: auto;
+      }
+      .hint {
+        font-size: 0.9rem;
+        opacity: 0.75;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Test du live</h1>
+    <p class="hint">
+      Page de diagnostic : elle ouvre l'image et le son du babyphone dans ce navigateur, mesure le temps jusqu'à la
+      première image et suit l'état. Elle tient lieu d'écran du live jusqu'à l'app. Sur iPhone, ouvrez-la dans Safari :
+      le son ne démarre qu'au toucher du bouton.
+    </p>
+
+    <video id="video" playsinline autoplay></video>
+    <p id="notice" class="box warning" role="status" hidden>Caméra indisponible, son seul</p>
+    <p id="playback-hint" class="box warning" role="status" hidden>
+      Le navigateur bloque la lecture : touchez la vidéo pour la lancer.
+    </p>
+    <p id="live-status" class="box" role="status" aria-live="polite">Touchez « Ouvrir le live » pour commencer.</p>
+    <p id="timing" class="hint">Première image : pas encore mesurée.</p>
+
+    <div class="row">
+      <button id="open" type="button">Ouvrir le live</button>
+      <button id="close" type="button" class="secondary" disabled>Fermer</button>
+    </div>
+
+    <h2>État du babyphone</h2>
+    <dl>
+      <dt>Flux d'état</dt>
+      <dd id="stream-state">connexion…</dd>
+      <dt>Mode</dt>
+      <dd id="mode">—</dd>
+      <dt>Caméra</dt>
+      <dd id="camera">—</dd>
+      <dt>Image</dt>
+      <dd id="day-night">—</dd>
+    </dl>
+
+    <h2>Réglages</h2>
+    <div class="row" role="group" aria-label="Jour ou nuit">
+      <button id="day" type="button" aria-pressed="false">Jour</button>
+      <button id="night" type="button" aria-pressed="false">Nuit</button>
+    </div>
+    <label class="switch"><input id="on-demand" type="checkbox" /> Caméra à la demande</label>
+    <p id="settings-status" class="hint" role="status" aria-live="polite"></p>
+
+    <details>
+      <summary>Dernière réponse SDP</summary>
+      <p id="negotiation" class="hint">Aucune ouverture pour l'instant.</p>
+      <pre id="answer"></pre>
+    </details>
+
+    <script>
+      "use strict";
+
+      const OFFER_URL = "/api/live/offer";
+      const EVENTS_URL = "/api/state/events";
+      const PREFERENCES_URL = "/api/preferences";
+
+      // The offer goes whole to the relay, which does not trickle candidates: ICE gathering gets this long to end.
+      // With no ICE server it ends at once (host candidates only); the cap keeps a stuck browser from waiting forever.
+      const ICE_GATHERING_CAP_MS = 2000;
+
+      // The relay posts each offer to go2rtc once, so the retry is the job of the client. An answer without video may
+      // only mean that the camera is not free yet (a camera on demand that a viewer has just left): the connection
+      // that got it is closed, then, after this pause, a fresh one (new RTCPeerConnection, new offer) is opened, once.
+      // Never the same offer twice: go2rtc would hold two sessions with the same ICE credentials. If the second answer
+      // has no video either, the camera does not work and the sound goes on alone. The app of lot 6 follows this rule.
+      const NO_VIDEO_RETRY_DELAY_MS = 1500;
+
+      const MODE_TEXTS = {
+        starting: "Démarrage",
+        setup: "Mise en place",
+        countdown: "Compte à rebours de la Sieste",
+        sieste: "Sieste",
+        silent: "Surveillance silencieuse",
+        maintenance: "Maintenance",
+      };
+      const CAMERA_TEXTS = {
+        ok: "En marche",
+        failed: "En panne",
+        unknown: "Inconnue (pas encore vérifiée)",
+        standby: "En veille (caméra à la demande)",
+      };
+      const DAY_NIGHT_TEXTS = {
+        day: "Jour : en couleur",
+        night: "Nuit : en noir et blanc",
+      };
+      // What the relay refuses with, in plain words (ErrorOut.code).
+      const REFUSAL_TEXTS = {
+        live_unavailable:
+          "Le live est indisponible : le serveur vidéo (go2rtc) ne répond pas, ou trop lentement. " +
+          "Vérifiez qu'il tourne, puis touchez « Rouvrir ».",
+      };
+
+      const video = document.getElementById("video");
+      const notice = document.getElementById("notice");
+      const playbackHint = document.getElementById("playback-hint");
+      const liveStatus = document.getElementById("live-status");
+      const timing = document.getElementById("timing");
+      const openButton = document.getElementById("open");
+      const closeButton = document.getElementById("close");
+      const streamStateText = document.getElementById("stream-state");
+      const modeText = document.getElementById("mode");
+      const cameraText = document.getElementById("camera");
+      const dayNightText = document.getElementById("day-night");
+      const dayButton = document.getElementById("day");
+      const nightButton = document.getElementById("night");
+      const onDemandInput = document.getElementById("on-demand");
+      const settingsStatus = document.getElementById("settings-status");
+      const negotiationText = document.getElementById("negotiation");
+      const answerText = document.getElementById("answer");
+
+      function describe(error) {
+        return error && error.message ? error.message : String(error);
+      }
+
+      function setLiveStatus(text, isError) {
+        liveStatus.textContent = text;
+        liveStatus.classList.toggle("error", Boolean(isError));
+      }
+
+      function formatSeconds(milliseconds) {
+        return (milliseconds / 1000).toFixed(2).replace(".", ",") + " s";
+      }
+
+      // ---------------------------------------------------------------------------------------------------------
+      // The live
+
+      // The live in progress (from one tap to the next), or null. It holds the stream of the video, the peer connection
+      // of the current attempt and the handles to undo what the opening set up. An attempt that finds another value in
+      // this variable after an await was replaced or closed: it drops its late answer.
+      let live = null;
+      // Whether a live was opened once: the button then reads « Rouvrir », also after a close or a failure.
+      let openedOnce = false;
+
+      // A failure of the opening whose message is already worded for the screen; any other error gets a prefix.
+      class LiveError extends Error {}
+
+      function updateButtons() {
+        openButton.textContent = openedOnce ? "Rouvrir" : "Ouvrir le live";
+        closeButton.disabled = live === null;
+      }
+
+      // Closes the peer connection of the current attempt, if any, and takes its tracks out of the stream.
+      function closePeer(session) {
+        if (session.peer === null) {
+          return;
+        }
+        session.peer.ontrack = null;
+        session.peer.onconnectionstatechange = null;
+        session.peer.close();
+        session.peer = null;
+        for (const track of session.tracks) {
+          session.stream.removeTrack(track);
+        }
+        session.tracks = [];
+      }
+
+      // Closes the live in progress, if any, and empties the video. Always before an opening.
+      function closeLive() {
+        if (live === null) {
+          return;
+        }
+        const closing = live;
+        live = null;
+        clearTimeout(closing.retryTimer);
+        if (closing.frameCallback !== null && video.cancelVideoFrameCallback) {
+          video.cancelVideoFrameCallback(closing.frameCallback);
+        }
+        if (closing.onImage !== null) {
+          video.removeEventListener("loadeddata", closing.onImage);
+          video.removeEventListener("resize", closing.onImage);
+        }
+        closePeer(closing);
+        video.srcObject = null;
+        playbackHint.hidden = true;
+      }
+
+      // Asks the browser to play. A refusal for lack of a gesture shows the hint, which stays until the video plays
+      // (the status line never hides it); any other refusal (a stream replaced by a new one, say) is ignored.
+      function startPlayback() {
+        const playing = video.play();
+        if (playing !== undefined) {
+          playing.catch((error) => {
+            if (error && error.name === "NotAllowedError") {
+              playbackHint.hidden = false;
+            }
+          });
+        }
+      }
+      video.addEventListener("playing", () => {
+        playbackHint.hidden = true;
+      });
+
+      // The time between the tap and the first image: requestVideoFrameCallback tells the frame is shown. Without it,
+      // loadeddata (or resize, when the image comes after the sound) tells the video has a size, which the sound alone
+      // does not give.
+      function watchFirstImage(session, tapAt) {
+        const report = () => {
+          if (live !== session) {
+            return;
+          }
+          timing.textContent = "Première image : " + formatSeconds(performance.now() - tapAt) + " après le toucher.";
+        };
+        if (typeof video.requestVideoFrameCallback === "function") {
+          session.frameCallback = video.requestVideoFrameCallback(report);
+          return;
+        }
+        const onImage = () => {
+          if (video.videoWidth === 0) {
+            return;
+          }
+          video.removeEventListener("loadeddata", onImage);
+          video.removeEventListener("resize", onImage);
+          report();
+        };
+        session.onImage = onImage;
+        video.addEventListener("loadeddata", onImage);
+        video.addEventListener("resize", onImage);
+      }
+
+      function waitForIceGathering(peer) {
+        if (peer.iceGatheringState === "complete") {
+          return Promise.resolve(true);
+        }
+        return new Promise((resolve) => {
+          let timer = null;
+          const onChange = () => {
+            if (peer.iceGatheringState === "complete") {
+              finish(true);
+            }
+          };
+          const finish = (complete) => {
+            clearTimeout(timer);
+            peer.removeEventListener("icegatheringstatechange", onChange);
+            resolve(complete);
+          };
+          timer = setTimeout(() => finish(false), ICE_GATHERING_CAP_MS);
+          peer.addEventListener("icegatheringstatechange", onChange);
+        });
+      }
+
+      // The answer of the relay on a refusal is {"detail": "...", "code": "..."}; a 422 has another shape.
+      async function refusalFrom(response) {
+        let code = "";
+        try {
+          const body = await response.json();
+          if (body && typeof body.code === "string") {
+            code = body.code;
+          }
+        } catch (error) {
+          // The answer is not JSON: only the status is known.
+        }
+        const text =
+          REFUSAL_TEXTS[code] ||
+          (response.status === 422
+            ? "Le serveur a refusé la demande d'ouverture (offre invalide)."
+            : "Le serveur a refusé d'ouvrir le live (HTTP " + response.status + ").");
+        return text + (code ? " (code : " + code + ")" : "");
+      }
+
+      // Posts the offer to the relay and returns its answer, {sdp, video}. Each kind of failure has its own words: only
+      // a fetch that fails is the babyphone not answering.
+      async function postOffer(offer) {
+        let response;
+        try {
+          response = await fetch(OFFER_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sdp: offer }),
+          });
+        } catch (error) {
+          throw new LiveError("Le babyphone ne répond pas (" + describe(error) + "). Touchez « Rouvrir ».");
+        }
+        if (!response.ok) {
+          throw new LiveError(await refusalFrom(response));
+        }
+        let answer = null;
+        try {
+          answer = await response.json();
+        } catch (error) {
+          // Not JSON: told below, with the other answers that are not the relay's.
+        }
+        if (answer === null || typeof answer.sdp !== "string" || typeof answer.video !== "boolean") {
+          throw new LiveError("La réponse du serveur est illisible : ce n'est pas celle du relais du live.");
+        }
+        return answer;
+      }
+
+      // One attempt: a new peer connection, a complete offer, the answer of the relay applied. The first attempt that
+      // gets no video is closed and tried again once after NO_VIDEO_RETRY_DELAY_MS (see its comment).
+      async function negotiate(session, attempt) {
+        const peer = new RTCPeerConnection({ iceServers: [] });
+        session.peer = peer;
+        session.hasVideo = true;
+        peer.ontrack = (event) => {
+          // Sound only (the answer says video: false): the video track of the answer never carries a frame, because the
+          // camera is down or stuck. Safari plays no sound from a stream that holds such a track, so only the audio
+          // track is attached (a camera that is down is inactive and has no track at all). The app of lot 6 must do
+          // the same. The answer is read before the track events, which come with setRemoteDescription.
+          if (!session.hasVideo && event.track.kind === "video") {
+            return;
+          }
+          session.stream.addTrack(event.track);
+          session.tracks.push(event.track);
+          // The tracks come one by one: asking again is harmless, and a browser that dropped the first ask picks up.
+          startPlayback();
+        };
+        peer.onconnectionstatechange = () => {
+          if (peer.connectionState === "failed") {
+            setLiveStatus("La connexion du live a été perdue. Touchez « Rouvrir ».", true);
+          } else if (peer.connectionState === "disconnected") {
+            setLiveStatus("La connexion du live est interrompue…", true);
+          } else if (peer.connectionState === "connected") {
+            setLiveStatus(session.hasVideo ? "Live ouvert : image et son." : "Live ouvert : son seul.");
+          }
+        };
+
+        try {
+          peer.addTransceiver("video", { direction: "recvonly" });
+          peer.addTransceiver("audio", { direction: "recvonly" });
+          await peer.setLocalDescription(await peer.createOffer());
+          const gathered = await waitForIceGathering(peer);
+          if (live !== session) {
+            return;
+          }
+          const offer = peer.localDescription.sdp;
+          const candidates = (offer.match(/^a=candidate:/gm) || []).length;
+          const answer = await postOffer(offer);
+          if (live !== session) {
+            return;
+          }
+          const retrying = !answer.video && attempt === 1;
+          answerText.textContent = answer.sdp;
+          negotiationText.textContent =
+            "Essai " +
+            attempt +
+            " : offre de " +
+            candidates +
+            " candidat(s) ICE, collecte " +
+            (gathered ? "terminée" : "interrompue au bout de " + ICE_GATHERING_CAP_MS / 1000 + " s") +
+            " ; réponse " +
+            (answer.video ? "avec" : "sans") +
+            " vidéo" +
+            (retrying ? ", nouvel essai dans " + formatSeconds(NO_VIDEO_RETRY_DELAY_MS) : "") +
+            ".";
+          if (retrying) {
+            closePeer(session);
+            setLiveStatus("Caméra pas encore prête, nouvel essai…");
+            timing.textContent = "Première image : en attente du nouvel essai…";
+            session.retryTimer = setTimeout(() => {
+              session.retryTimer = null;
+              negotiate(session, 2);
+            }, NO_VIDEO_RETRY_DELAY_MS);
+            return;
+          }
+          session.hasVideo = answer.video;
+          await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+          if (live !== session) {
+            return;
+          }
+          if (answer.video) {
+            setLiveStatus("Live ouvert, connexion en cours…");
+          } else {
+            notice.hidden = false;
+            timing.textContent = "Première image : aucune, la caméra ne fournit pas d'image.";
+            setLiveStatus("Live ouvert : son seul.");
+          }
+        } catch (error) {
+          if (live !== session) {
+            return;
+          }
+          closeLive();
+          updateButtons();
+          timing.textContent = "Première image : pas de live.";
+          negotiationText.textContent = "Essai " + attempt + " : ouverture échouée.";
+          setLiveStatus(
+            error instanceof LiveError ? error.message : "Échec de l'ouverture du live : " + describe(error),
+            true,
+          );
+        }
+      }
+
+      // The tap. Everything up to the first await of the first attempt runs in the gesture: the video gets its stream
+      // and is asked to play, sound on, which is what lets iOS play the sound (a later play() would not count as the
+      // tap). The stream stays the same for the second attempt, which only changes its tracks.
+      function openLive() {
+        const tapAt = performance.now();
+        closeLive();
+        openedOnce = true;
+        const session = {
+          stream: new MediaStream(),
+          peer: null,
+          tracks: [],
+          hasVideo: true,
+          retryTimer: null,
+          frameCallback: null,
+          onImage: null,
+        };
+        live = session;
+        updateButtons();
+        notice.hidden = true;
+        playbackHint.hidden = true;
+        answerText.textContent = "";
+        negotiationText.textContent = "Ouverture en cours…";
+        timing.textContent = "Première image : en attente…";
+        setLiveStatus("Ouverture du live…");
+
+        video.muted = false;
+        video.srcObject = session.stream;
+        startPlayback();
+        watchFirstImage(session, tapAt);
+        negotiate(session, 1);
+      }
+
+      function closeLiveByHand() {
+        // Closing empties the variable live: the answer of an attempt still under way is dropped.
+        closeLive();
+        notice.hidden = true;
+        timing.textContent = "Première image : pas encore mesurée.";
+        setLiveStatus("Live fermé. Touchez « Rouvrir » pour le rouvrir.");
+        updateButtons();
+      }
+
+      openButton.addEventListener("click", openLive);
+      closeButton.addEventListener("click", closeLiveByHand);
+      // A browser that refused the sound at the opening plays at the next touch of the image.
+      video.addEventListener("click", () => {
+        if (live !== null && video.paused) {
+          video.muted = false;
+          startPlayback();
+        }
+      });
+
+      // ---------------------------------------------------------------------------------------------------------
+      // The state, from the event stream
+
+      function showState(state) {
+        const camera = state.camera || {};
+        modeText.textContent = MODE_TEXTS[state.mode] || String(state.mode);
+        cameraText.textContent = CAMERA_TEXTS[camera.status] || String(camera.status);
+        dayNightText.textContent = DAY_NIGHT_TEXTS[camera.day_night] || String(camera.day_night);
+        // The image goes grey from the state, without touching the stream: the live is not reopened.
+        video.classList.toggle("night", camera.day_night === "night");
+        dayButton.setAttribute("aria-pressed", String(camera.day_night === "day"));
+        nightButton.setAttribute("aria-pressed", String(camera.day_night === "night"));
+      }
+
+      // Each event is "data: <the whole state as JSON>"; the browser reconnects by itself after a break.
+      function followState() {
+        const events = new EventSource(EVENTS_URL);
+        events.onopen = () => {
+          streamStateText.textContent = "connecté";
+        };
+        events.onmessage = (event) => {
+          streamStateText.textContent = "connecté";
+          try {
+            showState(JSON.parse(event.data));
+          } catch (error) {
+            streamStateText.textContent = "événement illisible : " + describe(error);
+          }
+        };
+        // A break is retried by the browser; a refused request (HTTP error) closes the stream for good.
+        events.onerror = () => {
+          streamStateText.textContent =
+            events.readyState === EventSource.CLOSED
+              ? "fermé par le serveur (réponse en erreur) : rechargez la page."
+              : "interrompu, reconnexion…";
+        };
+      }
+
+      // ---------------------------------------------------------------------------------------------------------
+      // The settings
+
+      async function failureDetail(response) {
+        try {
+          const body = await response.json();
+          if (body && typeof body.detail === "string") {
+            return body.detail;
+          }
+          if (body && Array.isArray(body.detail)) {
+            return body.detail.map((item) => item.msg || JSON.stringify(item)).join(" ; ");
+          }
+        } catch (error) {
+          // The answer is not JSON: only the status is known.
+        }
+        return "HTTP " + response.status;
+      }
+
+      async function sendPreference(change) {
+        const response = await fetch(PREFERENCES_URL, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(change),
+        });
+        if (!response.ok) {
+          throw new Error(await failureDetail(response));
+        }
+        return response.json();
+      }
+
+      // The toggle Jour / Nuit shows what the state says (the event stream), not what was asked: if the stream is
+      // broken, the buttons do not move, which is what this page is there to show.
+      async function chooseDayNight(value) {
+        settingsStatus.textContent = "Envoi du réglage…";
+        try {
+          await sendPreference({ day_night: value });
+          settingsStatus.textContent = "Réglage envoyé : " + DAY_NIGHT_TEXTS[value] + ".";
+        } catch (error) {
+          settingsStatus.textContent = "Échec du réglage : " + describe(error);
+        }
+      }
+
+      async function chooseOnDemand() {
+        const wanted = onDemandInput.checked;
+        settingsStatus.textContent = "Envoi du réglage…";
+        try {
+          const preferences = await sendPreference({ camera_on_demand: wanted });
+          onDemandInput.checked = preferences.camera_on_demand;
+          settingsStatus.textContent =
+            "Caméra à la demande " + (preferences.camera_on_demand ? "activée" : "désactivée") + ".";
+        } catch (error) {
+          onDemandInput.checked = !wanted;
+          settingsStatus.textContent = "Échec du réglage : " + describe(error);
+        }
+      }
+
+      async function loadPreferences() {
+        try {
+          const response = await fetch(PREFERENCES_URL);
+          if (!response.ok) {
+            throw new Error(await failureDetail(response));
+          }
+          onDemandInput.checked = (await response.json()).camera_on_demand;
+        } catch (error) {
+          settingsStatus.textContent = "Réglages illisibles : " + describe(error);
+        }
+      }
+
+      dayButton.addEventListener("click", () => chooseDayNight("day"));
+      nightButton.addEventListener("click", () => chooseDayNight("night"));
+      onDemandInput.addEventListener("change", chooseOnDemand);
+
+      // ---------------------------------------------------------------------------------------------------------
+
+      updateButtons();
+      if (!("RTCPeerConnection" in window)) {
+        setLiveStatus("Ce navigateur ne sait pas ouvrir un live (WebRTC absent).", true);
+        openButton.disabled = true;
+      }
+      followState();
+      loadPreferences();
+    </script>
+  </body>
+</html>

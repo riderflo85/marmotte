@@ -1,0 +1,30 @@
+# Configuration de go2rtc pour le Pi (copiée dans /var/lib/go2rtc/ par system/prepare-pi.sh, à chaque passage).
+# go2rtc réécrit ce fichier quand le web change le préchargement par son API : il vit donc dans un dossier où
+# l'utilisateur go2rtc peut écrire. Les clés de sécurité sont les mêmes que celles de go2rtc.dev.yaml (PC) ; seules les
+# sources diffèrent (rpicam-vid et le micro au lieu de la fausse caméra et d'un bip).
+app:
+  modules: [api, exec, ffmpeg, rtsp, webrtc] # ni interface web, ni srtp (port 8443), ni le reste
+api:
+  listen: "127.0.0.1:1984"
+  allow_paths: [/api/webrtc, /api/streams, /api/preload]
+rtsp:
+  listen: "127.0.0.1:8554" # nécessaire : la source ffmpeg du son publie par lui
+webrtc:
+  listen: ":8555"
+  ice_servers: [] # aucun STUN : rien ne sort du réseau local, réponse sans attente
+exec:
+  # Le nom du programme tel qu'écrit dans la commande (pas son chemin). `ffmpeg` : go2rtc lance la source `ffmpeg:` par
+  # `exec:ffmpeg …`, et le refuserait sinon.
+  allow_paths: [rpicam-vid, ffmpeg]
+ffmpeg:
+  alsa: "-f alsa -i {input}" # gabarit nommé : `{input}` écrit dans la source ferait un gabarit à l'adresse vide
+streams:
+  baby:
+    # `--flush` : une image sort dès qu'elle est prête. `#killsignal=2` : SIGINT, `rpicam-vid` sort proprement ;
+    # `#killtimeout=1` : SIGKILL après 1 s (en secondes), pour libérer vite la caméra à un téléphone qui arrive.
+    - "exec:rpicam-vid -t 0 -n --inline --flush --codec h264 --width 1920 --height 1080 --framerate 25 --bitrate 3000000 --profile baseline --intra 50 -o -#killsignal=2#killtimeout=1"
+    # Le micro n'émet que sur son canal gauche (L/R à GND) : lu en stéréo par ALSA (`micro`, voir system/alsa), on ne
+    # garde que ce canal ; une lecture en mono ferait la moyenne des deux et perdrait 6 dB.
+    - "ffmpeg:micro#input=alsa#audio=opus#raw=-af pan=mono|c0=c0"
+preload:
+  baby: ""

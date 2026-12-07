@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable
 
 from marmotte.__version__ import __version__
+from marmotte.common.enums import DayNight
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import Mode
 from marmotte.common.enums import RefusalCode
@@ -14,6 +15,7 @@ from marmotte.modes.utils.machine import startup_remaining_s
 from marmotte.phones.models import Phone
 from marmotte.phones.schemas import phones_out
 from marmotte.phones.utils.recipients import launch_refusal
+from marmotte.preferences.models import Preferences
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.runtime import read_live
 from marmotte.status.schemas import CameraOut
@@ -63,10 +65,10 @@ def silent_blocked_by(mode: Mode, recipient_refusal: RefusalCode | None) -> list
 def build_state(runtime: WebRuntime) -> StateOut:
     """Read everything and give the state of the babyphone now; it only reads, and writes no file.
 
-    The one exception is ``ModeState.load()``, which would create the row if it were missing (the migration normally
-    creates it). The boot clock is read once, so that the mode and the durations agree. The state of the camera and of
-    the network comes from the probes; the simulated ones may create the simulation file of the run folder, if it is
-    missing.
+    The exceptions are ``ModeState.load()`` and ``Preferences.load()``, which would create their row if it were
+    missing (the migration normally creates them). The boot clock is read once, so that the mode and the durations
+    agree. The state of the camera and of the network comes from the probes; the simulated ones may create the
+    simulation file of the run folder, if it is missing.
     """
     boot = runtime.boot_clock.read()
     live = read_live(runtime, boot)
@@ -82,7 +84,11 @@ def build_state(runtime: WebRuntime) -> StateOut:
         startup_remaining_s=startup_remaining_s(snapshot, boot),
         mic=MicOut(status=mic, level_db=runtime.tester.level_db(live)),
         mic_test=MicTestOut(state=runtime.tester.state, remaining_s=runtime.tester.remaining_s(boot)),
-        camera=CameraOut(status=runtime.camera.status(), failure_accepted=row.camera_failure_accepted),
+        camera=CameraOut(
+            status=runtime.camera.status(),
+            failure_accepted=row.camera_failure_accepted,
+            day_night=DayNight(Preferences.load().day_night),
+        ),
         network=NetworkOut(status=runtime.network.status()),
         recipients=phones_out(list(Phone.objects.order_by("id"))),
         sieste_blocked_by=sieste_blocked_by(mode, mic, recipient_refusal),

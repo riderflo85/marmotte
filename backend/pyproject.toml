@@ -19,6 +19,7 @@ dependencies = [
     "requests>=2.34.2",
     "py-vapid>=1.9.6",
     "urllib3>=2.8.0",
+    "httpx>=0.29.0",
 ]
 
 [tool.uv]
@@ -34,6 +35,7 @@ dev = [
     "pytest-env>=1.1",
     "django-stubs>=6.0",
     "http-ece>=1.2.1",
+    "pyyaml>=6.0.4",
 ]
 
 [build-system]
@@ -61,6 +63,8 @@ env = [
     "DJANGO_SECRET_KEY=test-only-secret-key",
     "DJANGO_ALLOWED_HOSTS=testserver,localhost",
     "MARMOTTE_APP_URL=https://marmotte.example",
+    "MARMOTTE_GO2RTC_URL=http://127.0.0.1:9",
+    "MARMOTTE_LIVE_TEST_PAGE=false",
     "MARMOTTE_PUSH_TEST_PAGE=false",
     "MARMOTTE_VAPID_SUBJECT=",
     "MARMOTTE_RUN_DIR=",

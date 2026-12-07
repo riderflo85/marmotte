@@ -26,6 +26,12 @@ repos:
         # Les tsconfig contiennent des commentaires (JSONC), refusés par check-json.
         exclude: ^frontend/tsconfig.*\.json$
 
+  # Scripts shell (system/prepare-pi.sh) : shellcheck, dans une version fixée.
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+
   # ruff et pyright viennent de l'environnement du back (backend/uv.lock) : une seule version.
   - repo: local
     hooks:

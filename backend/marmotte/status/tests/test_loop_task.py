@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Callable
@@ -7,6 +8,10 @@ from pathlib import Path
 import pytest
 from pytest_django import Settings
 
+from marmotte.live.tests.fakes import FakeGo2rtc
+from marmotte.live.utils.camera_watch import CameraWatcher
+from marmotte.live.utils.camera_watch import read_camera_on_demand
+from marmotte.live.utils.go2rtc import StreamInfo
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.schemas import StateOut
 from marmotte.status.tests.fakes import install_runtime
@@ -21,6 +26,32 @@ WAIT_TIMEOUT_S = 15.0
 """Longest wait for the loop to do something, in seconds: a failing test does not hang."""
 EVERY_S = 0.01
 """Pause between two rounds in the tests: short, so that a test does not wait."""
+
+
+class ClosingGo2rtc(FakeGo2rtc):
+    """A fake go2rtc that notes what ran when it was closed, and the calls it got after."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.running_at_close: set[str] | None = None
+        """The names of the tasks still running at the first call to ``aclose``; ``None`` before."""
+        self.queries_after_close = 0
+        """Calls to ``stream`` and ``preloaded`` made once closed."""
+
+    async def stream(self) -> StreamInfo:
+        if self.closed:
+            self.queries_after_close += 1
+        return await super().stream()
+
+    async def preloaded(self) -> bool:
+        if self.closed:
+            self.queries_after_close += 1
+        return await super().preloaded()
+
+    async def aclose(self) -> None:
+        if self.running_at_close is None:
+            self.running_at_close = {task.get_name() for task in asyncio.all_tasks()}  # the tasks not over
+        await super().aclose()
 
 
 class CountingLoop(WebLoop):
@@ -92,6 +123,24 @@ class TestLoopLock:
         # THEN
         assert taken is True
         second.release()
+
+    def test_held_follows_the_lock(self, tmp_path: Path) -> None:
+        """``held`` is true from the moment this lock holds the file to its release, and not while another one does."""
+        # GIVEN
+        path = tmp_path / "web.lock"
+        first = LoopLock(path)
+        second = LoopLock(path)
+        # WHEN
+        before = first.held
+        first.acquire()
+        second.acquire()
+        while_held = (first.held, second.held)
+        first.release()
+        after = first.held
+        # THEN
+        assert before is False
+        assert while_held == (True, False)
+        assert after is False
 
     def test_lock_held_is_kept_by_a_second_call(self, tmp_path: Path) -> None:
         """A lock that already holds the file says so again, and a release of a lock that holds nothing is harmless."""
@@ -291,3 +340,70 @@ class TestStartAndStopWebLoop:
         assert after.acquire() is True
         after.release()
         asyncio.run(stop_web_loop())
+
+    def test_start_and_stop_run_both_tasks_and_close_the_client(self) -> None:
+        """With a watcher, the loop and the watcher run together; a stop ends both, then closes the client of go2rtc."""
+        # GIVEN
+        go2rtc = ClosingGo2rtc()
+        runtime = install_runtime(go2rtc=go2rtc)
+        runtime.camera_watcher = CameraWatcher(go2rtc, read_camera_on_demand)
+
+        async def scenario() -> tuple[bool, set[str], set[str]]:
+            await start_web_loop()
+            try:
+                asked = await _wait_until(lambda: go2rtc.queries > 0)
+                running = {task.get_name() for task in asyncio.all_tasks()}
+            finally:
+                await stop_web_loop()
+            return asked, running, {task.get_name() for task in asyncio.all_tasks()}
+
+        # WHEN
+        asked, running, remaining = asyncio.run(scenario())
+        # THEN
+        assert asked is True
+        assert {"web-loop", "camera-watcher"} <= running
+        assert remaining.isdisjoint({"web-loop", "camera-watcher"})
+        assert go2rtc.closed is True
+        assert go2rtc.running_at_close is not None
+        assert go2rtc.running_at_close.isdisjoint({"web-loop", "camera-watcher"})
+        assert go2rtc.queries_after_close == 0
+
+    def test_client_is_closed_when_the_stop_is_cancelled(self) -> None:
+        """A stop cancelled while it waits for the tasks still closes the client of go2rtc."""
+        # GIVEN
+        go2rtc = ClosingGo2rtc()
+        runtime = install_runtime(go2rtc=go2rtc)
+        runtime.camera_watcher = CameraWatcher(go2rtc, read_camera_on_demand)
+
+        async def scenario() -> None:
+            await start_web_loop()
+            await _wait_until(lambda: go2rtc.queries > 0)
+            stopping = asyncio.create_task(stop_web_loop())
+            await asyncio.sleep(0)  # the stop is under way: it waits for the tasks
+            stopping.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await stopping
+
+        # WHEN
+        asyncio.run(scenario())
+        # THEN
+        assert go2rtc.closed is True
+
+    def test_without_a_watcher_only_the_loop_runs(self) -> None:
+        """A runtime with no camera watcher gets the loop of the web alone."""
+        # GIVEN
+        runtime = install_runtime()
+
+        async def scenario() -> set[str]:
+            await start_web_loop()
+            try:
+                await _wait_until(lambda: runtime.latest_state is not None)
+                return {task.get_name() for task in asyncio.all_tasks()}
+            finally:
+                await stop_web_loop()
+
+        # WHEN
+        running = asyncio.run(scenario())
+        # THEN
+        assert "web-loop" in running
+        assert "camera-watcher" not in running

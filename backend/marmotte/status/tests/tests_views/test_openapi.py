@@ -49,5 +49,22 @@ class TestStatusOpenApi:
         }
         assert set(schemas["MicOut"]["properties"]) == {"status", "level_db"}
         assert set(schemas["MicTestOut"]["properties"]) == {"state", "remaining_s"}
-        assert set(schemas["CameraOut"]["properties"]) == {"status", "failure_accepted"}
+        assert set(schemas["CameraOut"]["properties"]) == {"status", "failure_accepted", "day_night"}
         assert set(schemas["NetworkOut"]["properties"]) == {"status"}
+
+
+class TestLiveOpenApi:
+    def test_documents_the_offer(self, client: Client) -> None:
+        """The OpenAPI schema lists the route of the offer, with the offer as input and the answer or the error."""
+        # WHEN
+        response = client.get("/api/openapi.json")
+        # THEN
+        offer = response.json()["paths"]["/api/live/offer"]["post"]
+        body = offer["requestBody"]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
+        schemas = response.json()["components"]["schemas"]
+        assert offer["tags"] == ["live"]
+        assert body == "LiveOfferIn"
+        assert [_schema_name(offer, status) for status in ("200", "503")] == ["LiveOfferOut", "ErrorOut"]
+        assert set(schemas["LiveOfferIn"]["properties"]) == {"sdp"}
+        assert schemas["LiveOfferIn"]["properties"]["sdp"]["minLength"] == 1
+        assert set(schemas["LiveOfferOut"]["properties"]) == {"sdp", "video"}

@@ -191,6 +191,7 @@ Seuls les **téléphones appairés** voient le live, et seulement depuis **le m�
 
 **F-28 Qualité du live** (D45)
 Délai **inférieur à 1 seconde** ; **1080p à 25-30 images/s** si le Pi et le Wi-Fi suivent, sinon **720p** ; **noir et blanc la nuit** (infrarouge) ; **son mono** en qualité voix.
+*Amendé le 2026-12-04 (conception du lot 5, D109, D110)* : le jour et la nuit se choisissent **à la main** dans l'app, avec **un seul interrupteur Jour / Nuit** : la nuit, le filtre infrarouge est retiré et c'est l'**app** qui affiche l'image en noir et blanc (le flux reste en couleur) ; le choix est gardé après un redémarrage, et passer de l'un à l'autre ne coupe pas le live. La bascule automatique est reportée en **V2**.
 *Critère* : délai mesuré (chronomètre filmé) sous 1 seconde ; image et son nets et synchronisés.
 
 **F-29 Zoom au doigt** (D45)
@@ -290,6 +291,7 @@ Si le babyphone ne reconnaît plus le téléphone, l'app affiche « **Ce télép
 
 **F-60 Caméra en panne** (D104)
 Si la caméra ne répond pas, au démarrage ou en cours de route, l'app affiche un **avertissement**. La Sieste continue : les alertes ne dépendent pas de la caméra. Un parent peut **accepter la panne** : l'avertissement devient un petit indicateur jusqu'au retour de la caméra. Accepter n'est jamais nécessaire pour lancer ou garder la Sieste (après un redémarrage la nuit, personne ne serait là pour le faire). En caméra à la demande (F-31), une caméra en veille n'est pas une panne.
+*Amendé le 2026-12-04 (conception du lot 5, D111)* : caméra en panne et micro qui marche, le live s'ouvre **avec le son seul**, et l'app affiche « Caméra indisponible, son seul ».
 *Critère* : caméra débranchée, l'avertissement s'affiche et les alertes continuent ; accepté, il devient un indicateur ; caméra rebranchée, l'indicateur disparaît.
 
 ---
