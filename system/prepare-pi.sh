@@ -184,7 +184,11 @@ for line in "${BOOT_LINES[@]}"; do
         if [ -n "$(tail -c 1 "$BOOT_CONFIG")" ]; then
             printf '\n' >>"$BOOT_CONFIG"
         fi
-        printf '# Marmotte : micro I2S et filtre IR-Cut (system/prepare-pi.sh)\n' >>"$BOOT_CONFIG"
+        # Un fichier qui finit par un filtre de modèle (`[cm5]`, `[pi5]`…) réserverait à ce modèle les lignes ajoutées
+        # derrière lui : `[all]` les rend valables pour tous, le Pi 4 compris. Écrit une seule fois, et seulement
+        # quand une ligne est ajoutée : un second passage, qui n'ajoute rien, ne touche pas au fichier.
+        printf '[all]\n# Marmotte : micro I2S et filtre IR-Cut (system/prepare-pi.sh)\n' >>"$BOOT_CONFIG"
+        say "[all] écrite avant les lignes de Marmotte : elles valent pour tous les modèles"
         comment_written=1
     fi
     printf '%s\n' "$line" >>"$BOOT_CONFIG"
