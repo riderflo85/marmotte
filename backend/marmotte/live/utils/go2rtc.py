@@ -57,7 +57,8 @@ class StreamInfo:
     stays frozen: it is the watcher that notices it does not grow. A new source starts again from a small value."""
 
     viewers: int
-    """Consumers of the stream other than the preload: the phones that watch."""
+    """Consumers of the stream other than the preload whose connection is up: the phones that watch. A session that
+    never connected (see ``parse_stream``) is not one."""
 
 
 ABSENT_STREAM = StreamInfo(exists=False, video_running=False, video_bytes=0, viewers=0)
@@ -80,18 +81,28 @@ def _is_video_producer(producer: dict[str, Any]) -> bool:
     return isinstance(medias, list) and any(isinstance(media, str) and media.startswith("video") for media in medias)
 
 
+def _is_viewer(consumer: dict[str, Any]) -> bool:
+    """Whether ``consumer`` is a phone that watches: not the preload, and a connection that is up (``remote_addr``)."""
+    remote_addr = consumer.get("remote_addr")
+    return consumer.get("format_name") != PRELOAD_CONSUMER and isinstance(remote_addr, str) and bool(remote_addr)
+
+
 def parse_stream(data: object) -> StreamInfo:
     """Read the answer of ``GET /api/streams?src=baby`` (the decoded JSON).
 
     Anything that does not describe a stream (go2rtc answers 404 and no JSON for an unknown one) is a stream that does
-    not exist. The preload is a consumer of the stream, not a viewer.
+    not exist. The preload is a consumer of the stream, not a viewer, and neither is a session that never connected:
+    go2rtc lists a WebRTC session from the moment it answers the offer, and keeps it, for about 30 s, until its ICE
+    times out, even if the phone abandoned it (the live of the test page closes its first attempt, the one without
+    video, before the browser ever connects it). Such a session has no ``remote_addr``, which go2rtc writes as soon as
+    its ICE is up, over UDP as over TCP (checked on go2rtc 1.9.15).
     """
     if not isinstance(data, dict) or "producers" not in data:
         return ABSENT_STREAM
     video = next((producer for producer in _entries(data["producers"]) if _is_video_producer(producer)), None)
     bytes_received = video.get("bytes_recv") if video is not None else None
     consumers = _entries(data.get("consumers"))
-    viewers = [consumer for consumer in consumers if consumer.get("format_name") != PRELOAD_CONSUMER]
+    viewers = [consumer for consumer in consumers if _is_viewer(consumer)]
     return StreamInfo(
         exists=True,
         video_running=video is not None,

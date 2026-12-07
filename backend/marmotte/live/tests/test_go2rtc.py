@@ -140,6 +140,62 @@ class TestParseStream:
         )
         assert alone.viewers == 1
 
+    def test_connected_viewer_has_an_address(self) -> None:
+        """The viewer of the capture has its ICE up: go2rtc lists the address it answers from (``remote_addr``)."""
+        # GIVEN
+        data = _capture("streams_viewer")
+        viewer = next(consumer for consumer in data["consumers"] if consumer["format_name"] == "webrtc/json")
+        # THEN
+        assert viewer["remote_addr"]
+        assert viewer["protocol"] == "http+udp"
+
+    def test_unconnected_session_is_not_a_viewer(self) -> None:
+        """A session that never connected is listed by go2rtc (for about 30 s) but nobody watches through it.
+
+        The capture is an offer that was answered and never applied, as the test page does when it abandons its first
+        attempt (no video): the consumer has no ``remote_addr`` and its protocol is ``http`` only.
+        """
+        # GIVEN
+        data = _capture("streams_unconnected")
+        offers = [consumer for consumer in data["consumers"] if consumer["format_name"] == "webrtc/json"]
+        assert len(offers) == 1
+        assert "remote_addr" not in offers[0]
+        assert offers[0]["protocol"] == "http"
+        alone = {**data, "consumers": offers}
+        # WHEN
+        beside_preload = parse_stream(data)
+        without_preload = parse_stream(alone)
+        # THEN
+        assert beside_preload.viewers == 0
+        assert without_preload.viewers == 0
+        assert beside_preload.video_running
+        assert beside_preload.video_bytes == data["producers"][0]["bytes_recv"]
+
+    def test_unconnected_session_next_to_a_connected_viewer_counts_one(self) -> None:
+        """Only the connected viewer is counted when an abandoned session is listed beside it."""
+        # GIVEN
+        connected = _capture("streams_viewer")
+        unconnected = _capture("streams_unconnected")
+        orphan = next(consumer for consumer in unconnected["consumers"] if consumer["format_name"] == "webrtc/json")
+        data = {**connected, "consumers": [*connected["consumers"], orphan]}
+        # WHEN
+        info = parse_stream(data)
+        # THEN
+        assert info.viewers == 1
+
+    def test_empty_address_is_not_connected(self) -> None:
+        """An address that is empty (or not a text) is no address: the session is not connected."""
+        # GIVEN
+        consumers = [
+            {"format_name": "webrtc/json", "remote_addr": ""},
+            {"format_name": "webrtc/json", "remote_addr": None},
+            {"format_name": "webrtc/json", "remote_addr": 0},
+        ]
+        # WHEN
+        info = parse_stream({"producers": [], "consumers": consumers})
+        # THEN
+        assert info.viewers == 0
+
     def test_consumers_can_be_null(self) -> None:
         """On a fresh start go2rtc writes ``null`` instead of an empty list of consumers."""
         # WHEN

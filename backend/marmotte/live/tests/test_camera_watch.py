@@ -1,5 +1,8 @@
 import asyncio
+import json
 import logging
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,10 +17,14 @@ from marmotte.live.utils.camera_watch import read_camera_on_demand
 from marmotte.live.utils.go2rtc import ABSENT_STREAM
 from marmotte.live.utils.go2rtc import Go2rtcRefused
 from marmotte.live.utils.go2rtc import StreamInfo
+from marmotte.live.utils.go2rtc import parse_stream
 from marmotte.preferences.models import Preferences
 
 WATCH_LOGGER = "marmotte.live.utils.camera_watch"
 """The logger of the watcher, whose lines the tests read."""
+
+FIXTURES = Path(__file__).parent / "fixtures" / "go2rtc"
+"""The answers of go2rtc 1.9.15 captured with the fake camera (addresses anonymised)."""
 
 
 class FakeClock:
@@ -33,6 +40,27 @@ class FakeClock:
 def _stream(video_bytes: int = 0, viewers: int = 0) -> StreamInfo:
     """A stream that has received ``video_bytes`` (0: its video source does not run), watched by ``viewers``."""
     return StreamInfo(exists=True, video_running=video_bytes > 0, video_bytes=video_bytes, viewers=viewers)
+
+
+def _captured_stream(video_bytes: int = 0, *, connected: int = 0, unconnected: int = 0) -> StreamInfo:
+    """What the watcher reads from a real answer of go2rtc: the captures, with the given video and sessions.
+
+    The stream has received ``video_bytes`` (0: its video source does not run), and lists next to its preload
+    ``connected`` viewers whose ICE is up (the capture of a browser) and ``unconnected`` sessions that never connected
+    (the capture of an offer whose answer was never applied). It goes through ``parse_stream``, as the real answer does.
+    """
+    watched: dict[str, Any] = json.loads((FIXTURES / "streams_viewer.json").read_text(encoding="utf-8"))
+    abandoned: dict[str, Any] = json.loads((FIXTURES / "streams_unconnected.json").read_text(encoding="utf-8"))
+    preload, viewer = watched["consumers"]
+    orphan = next(consumer for consumer in abandoned["consumers"] if consumer["format_name"] == "webrtc/json")
+    video = watched["producers"][0]
+    video = {**video, "bytes_recv": video_bytes} if video_bytes else {"url": video["source"]}
+    return parse_stream(
+        {
+            "producers": [video, *watched["producers"][1:]],
+            "consumers": [preload, *[viewer] * connected, *[orphan] * unconnected],
+        }
+    )
 
 
 class Bench:
@@ -56,6 +84,13 @@ class Bench:
     def round(self, at: float, *, video_bytes: int = 0, viewers: int = 0) -> CameraStatus:
         """Run a round at ``at`` seconds with the video source at ``video_bytes`` bytes, and return the state."""
         self.go2rtc.info = _stream(video_bytes, viewers)
+        return self.tick(at)
+
+    def captured_round(
+        self, at: float, *, video_bytes: int = 0, connected: int = 0, unconnected: int = 0
+    ) -> CameraStatus:
+        """Run a round at ``at`` seconds on the captured answers of go2rtc (see ``_captured_stream``)."""
+        self.go2rtc.info = _captured_stream(video_bytes, connected=connected, unconnected=unconnected)
         return self.tick(at)
 
 
@@ -226,6 +261,51 @@ class TestOnDemand:
         assert (stale, gone, later) == (CameraStatus.FAILED, CameraStatus.FAILED, CameraStatus.FAILED)
         assert image == CameraStatus.OK
 
+    def test_connected_viewer_without_image_is_failed(self) -> None:
+        """On the real answers of go2rtc, a viewer whose ICE is up and who waits 5 s without an image is a failure."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        # WHEN
+        waiting = [bench.captured_round(0, connected=1), bench.captured_round(4.9, connected=1)]
+        stale = bench.captured_round(5, connected=1)
+        # THEN
+        assert waiting == [CameraStatus.STANDBY, CameraStatus.STANDBY]
+        assert stale == CameraStatus.FAILED
+
+    def test_abandoned_first_attempt_is_not_a_viewer(self) -> None:
+        """A fast reopen that abandons its first attempt never ends failed: that session is not a viewer.
+
+        The live of the test page closes the first connection (no video yet) before it is ever connected and opens a
+        second one, but go2rtc lists the first as a consumer for about 30 s. When the second viewer leaves, the first
+        one is still listed, and it must not look like a viewer who waits for an image.
+        """
+        # GIVEN
+        bench = Bench(on_demand=True)
+        statuses = [bench.captured_round(at, video_bytes=1000 * (at + 1), connected=1) for at in range(10)]  # A watches
+        # WHEN
+        # A leaves at 10 s and the source stops; at 10.5 s the page reopens, its first attempt (no video) is abandoned
+        statuses.append(bench.captured_round(10))
+        statuses.append(bench.captured_round(10.5, unconnected=1))
+        # at 12 s the second attempt gets video and B watches, the abandoned session is still listed
+        statuses += [
+            bench.captured_round(at, video_bytes=1000 * (at - 11), connected=1, unconnected=1) for at in range(12, 21)
+        ]
+        # B leaves at 21 s, the abandoned session is listed until about 40 s, then gone
+        statuses += [bench.captured_round(at, video_bytes=9000, unconnected=1) for at in (21, 23, 26, 27, 30, 35, 40)]
+        statuses += [bench.captured_round(at) for at in (41, 60)]
+        # THEN
+        assert CameraStatus.FAILED not in statuses
+        assert statuses[-1] == CameraStatus.STANDBY
+
+    def test_unconnected_session_alone_is_standby(self) -> None:
+        """A session that never connected, with nobody else, leaves the camera in standby while it is listed."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        # WHEN
+        statuses = [bench.captured_round(at, unconnected=1) for at in (0, 5, 10, 30)]
+        # THEN
+        assert statuses == [CameraStatus.STANDBY] * 4
+
     def test_viewer_leaving_before_stale_proves_nothing(self) -> None:
         """A parent who leaves after 3 s without an image, and another one who comes, do not make a failure."""
         # GIVEN
@@ -265,8 +345,8 @@ class TestOnDemand:
         assert lingering == CameraStatus.OK
         assert frozen == CameraStatus.STANDBY
 
-    def test_unreachable_go2rtc_is_never_standby(self) -> None:
-        """With go2rtc out of reach, the camera on demand is judged like a permanent one: nothing arrives."""
+    def test_go2rtc_out_of_reach_from_the_start_is_never_standby(self) -> None:
+        """With go2rtc never read, the camera on demand is judged like a permanent one: nothing arrives."""
         # GIVEN
         bench = Bench(on_demand=True)
         bench.go2rtc.reachable = False
@@ -274,6 +354,105 @@ class TestOnDemand:
         statuses = [bench.tick(0), bench.tick(14), bench.tick(16)]
         # THEN
         assert statuses == [CameraStatus.UNKNOWN, CameraStatus.UNKNOWN, CameraStatus.FAILED]
+
+    def test_short_outage_of_go2rtc_keeps_standby(self) -> None:
+        """A go2rtc that restarts for a few seconds does not turn the camera that sleeps into a failure."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0)
+        bench.round(20)
+        bench.go2rtc.reachable = False
+        # WHEN
+        during = [bench.tick(21), bench.tick(22), bench.tick(24), bench.tick(25)]
+        too_long = bench.tick(25.5)
+        # THEN
+        assert during == [CameraStatus.STANDBY] * 4
+        assert too_long == CameraStatus.FAILED
+
+    def test_a_new_reading_renews_the_standby_kept_through_an_outage(self) -> None:
+        """The 5 s that standby is kept count from the last reading of go2rtc, not from the first outage."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0)
+        bench.round(20)
+        bench.go2rtc.reachable = False
+        bench.tick(24)
+        # WHEN
+        bench.go2rtc.reachable = True
+        bench.round(26)
+        bench.go2rtc.reachable = False
+        later = [bench.tick(29), bench.tick(31)]
+        too_long = bench.tick(31.5)
+        # THEN
+        assert later == [CameraStatus.STANDBY, CameraStatus.STANDBY]
+        assert too_long == CameraStatus.FAILED
+
+    def test_outage_during_the_grace_gives_unknown_after_5_s(self) -> None:
+        """Past the 5 s, the rules of a camera that gives no image apply: unknown during the grace, failed after."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0)
+        bench.go2rtc.reachable = False
+        # WHEN
+        kept = bench.tick(3)
+        statuses = [bench.tick(6), bench.tick(15), bench.tick(16)]
+        # THEN
+        assert kept == CameraStatus.STANDBY
+        assert statuses == [CameraStatus.UNKNOWN, CameraStatus.UNKNOWN, CameraStatus.FAILED]
+
+    def test_absent_stream_keeps_standby_too(self) -> None:
+        """A go2rtc that restarts and has not its stream yet is read like one that does not answer."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0)
+        bench.round(20)
+        bench.go2rtc.info = ABSENT_STREAM
+        # WHEN
+        during = [bench.tick(21), bench.tick(24)]
+        too_long = bench.tick(25.5)
+        # THEN
+        assert during == [CameraStatus.STANDBY, CameraStatus.STANDBY]
+        assert too_long == CameraStatus.FAILED
+
+    def test_standby_is_not_kept_for_a_camera_that_became_permanent(self) -> None:
+        """Standby belongs to the camera on demand: once the setting is permanent, an outage never gives it."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0)
+        bench.round(20)
+        bench.on_demand = False
+        bench.go2rtc.reachable = False
+        # WHEN
+        status = bench.tick(21)
+        # THEN
+        assert status == CameraStatus.UNKNOWN
+
+    def test_failed_stays_failed_through_an_outage(self) -> None:
+        """A failure read from go2rtc is not softened by the next rounds that get no answer."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0)
+        bench.round(20, viewers=1)  # the grace is over
+        failed = bench.round(25, viewers=1)
+        bench.go2rtc.reachable = False
+        # WHEN
+        status = bench.tick(26)
+        # THEN
+        assert failed == CameraStatus.FAILED
+        assert status == CameraStatus.FAILED
+
+    def test_forget_drops_the_standby_kept_for_an_outage(self) -> None:
+        """What was read before ``forget`` is no longer true: an outage right after it keeps nothing."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0)
+        bench.round(20)
+        bench.watcher.forget()
+        bench.go2rtc.reachable = False
+        # WHEN
+        status = bench.tick(21)
+        # THEN
+        assert status == CameraStatus.UNKNOWN
 
 
 class TestVideoStuck:

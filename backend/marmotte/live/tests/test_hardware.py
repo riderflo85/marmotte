@@ -1,9 +1,12 @@
 """Tests of the real Pi: the camera, the pin of the IR-cut filter and the go2rtc of ``system/prepare-pi.sh``.
 
 They run on the Pi only (``uv run pytest -m hardware marmotte/live``), once ``just prepare-pi`` has set go2rtc up.
+Stop the web first, or leave the camera permanent: with the camera on demand, the watcher of the web removes the
+preload that ``test_go2rtc_receives_video`` puts, and the camera can stop under the test.
 """
 
 import asyncio
+import contextlib
 import subprocess
 
 import pytest
@@ -11,6 +14,7 @@ import pytest
 from marmotte.live.tests.pinctrl_state import PinState
 from marmotte.live.tests.pinctrl_state import parse_pinctrl_line
 from marmotte.live.utils.go2rtc import Go2rtcClient
+from marmotte.live.utils.go2rtc import Go2rtcRefused
 from marmotte.live.utils.go2rtc import StreamInfo
 from marmotte.live.utils.ircut import DAY_COMMAND
 from marmotte.live.utils.ircut import IRCUT_GPIO
@@ -49,7 +53,8 @@ async def _wait_for_video(client: Go2rtcClient) -> StreamInfo:
 async def _video_bytes_two_seconds_apart() -> tuple[int, int]:
     """Preload the stream if it is not, wait for the camera, and read the bytes received twice, 2 s apart.
 
-    The preload is put back as found, so the test leaves go2rtc in the state the web chose.
+    The preload is put back as found, so the test leaves go2rtc in the state the web chose (a web that runs with the
+    camera on demand may have removed it already: see the docstring of the module).
     """
     client = Go2rtcClient(GO2RTC_URL)
     was_preloaded = await client.preloaded()
@@ -61,7 +66,10 @@ async def _video_bytes_two_seconds_apart() -> tuple[int, int]:
         second = (await client.stream()).video_bytes
     finally:
         if not was_preloaded:
-            await client.set_preload(False)
+            # go2rtc refuses (500, "preload not found") to remove a preload that is not there: the watcher of a web that
+            # runs with the camera on demand removed it first. The state is the one wanted: nothing to restore.
+            with contextlib.suppress(Go2rtcRefused):
+                await client.set_preload(False)
         await client.aclose()
     return first, second
 

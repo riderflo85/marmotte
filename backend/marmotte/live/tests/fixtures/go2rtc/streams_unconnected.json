@@ -1,0 +1,130 @@
+{
+  "producers": [
+    {
+      "id": 2,
+      "format_name": "h264",
+      "protocol": "pipe",
+      "source": "exec:uv run --directory \"/home/user/marmotte/backend\" python -m marmotte.live.fake_camera --run-dir \"/run/user/1000/marmotte\"",
+      "medias": [
+        "video, recvonly, H264"
+      ],
+      "receivers": [
+        {
+          "id": 6,
+          "codec": {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "level": 31,
+            "profile": "Baseline"
+          },
+          "childs": [
+            7,
+            10
+          ],
+          "bytes": 4391729,
+          "packets": 132
+        }
+      ],
+      "bytes_recv": 4425880
+    },
+    {
+      "id": 3,
+      "format_name": "rtsp",
+      "protocol": "rtsp+tcp",
+      "remote_addr": "127.0.0.1:37682",
+      "source": "exec:ffmpeg -hide_banner -v error -readrate_initial_burst 0.001 -re -f lavfi -i sine=frequency=440:beep_factor=4 -c:a libopus -application:a lowdelay -min_comp 0 -vn -user_agent ffmpeg/go2rtc -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/ef9a78792ea1b04d3305f4b91acc20a4",
+      "sdp": "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=No Name\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=tool:libavformat 62.3.100\r\nm=audio 0 RTP/AVP 96\r\nb=AS:64\r\na=rtpmap:96 opus/48000/2\r\na=control:streamid=0\r\n",
+      "user_agent": "ffmpeg/go2rtc",
+      "medias": [
+        "audio, recvonly, OPUS/48000/2"
+      ],
+      "receivers": [
+        {
+          "id": 4,
+          "codec": {
+            "channels": 2,
+            "codec_name": "opus",
+            "codec_type": "audio",
+            "sample_rate": 48000
+          },
+          "childs": [
+            5,
+            11
+          ],
+          "bytes": 47627,
+          "packets": 246
+        }
+      ],
+      "bytes_recv": 50607
+    }
+  ],
+  "consumers": [
+    {
+      "id": 1,
+      "format_name": "preload",
+      "medias": [
+        "audio, sendonly, ANY",
+        "video, sendonly, ANY"
+      ],
+      "senders": [
+        {
+          "id": 5,
+          "codec": {
+            "channels": 2,
+            "codec_name": "opus",
+            "codec_type": "audio",
+            "sample_rate": 48000
+          },
+          "parent": 4,
+          "bytes": 47627,
+          "packets": 246
+        },
+        {
+          "id": 7,
+          "codec": {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "level": 31,
+            "profile": "Baseline"
+          },
+          "parent": 6,
+          "bytes": 4391729,
+          "packets": 132
+        }
+      ],
+      "bytes_send": 4439356
+    },
+    {
+      "id": 9,
+      "format_name": "webrtc/json",
+      "protocol": "http",
+      "user_agent": "Python-urllib/3.13",
+      "medias": [
+        "video, sendonly, VP8, H264",
+        "audio, sendonly, OPUS/48000/2, PCMU/8000, PCMA/8000, L16, PCML"
+      ],
+      "senders": [
+        {
+          "id": 10,
+          "codec": {
+            "codec_name": "h264",
+            "codec_type": "video"
+          },
+          "parent": 6
+        },
+        {
+          "id": 11,
+          "codec": {
+            "channels": 2,
+            "codec_name": "opus",
+            "codec_type": "audio",
+            "sample_rate": 48000
+          },
+          "parent": 4,
+          "bytes": 402,
+          "packets": 2
+        }
+      ]
+    }
+  ]
+}

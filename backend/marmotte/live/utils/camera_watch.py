@@ -6,7 +6,8 @@ of go2rtc if it does not match the setting. The views and the loop of the web re
 asks nothing. The rules are in the design of lot 5 (« La caméra »).
 
 Only the video counts: the source is judged by its byte counter, which grows when images arrive. go2rtc that cannot be
-asked, or that has no stream, gives no image, as a camera that sends nothing does.
+asked, or that has no stream, gives no image, as a camera that sends nothing does; but a go2rtc that restarts for a few
+seconds does not change the state read just before (``CAMERA_STALE_S``).
 """
 
 import logging
@@ -33,7 +34,7 @@ CAMERA_POLL_S = 1.0
 
 CAMERA_STALE_S = 5.0
 """Seconds after which the last image is no longer recent, and a parent who waits for one without success has seen a
-failure."""
+failure. Also how long the state read from go2rtc is kept when it cannot be asked (a restart, a stream not back yet)."""
 
 CAMERA_GRACE_S = 15.0
 """Seconds, from the first round, during which a camera that gave no image is unknown and not yet failed: the Pi starts
@@ -111,6 +112,10 @@ class CameraWatcher:
         """Since when a viewer is there without a break, on demand only."""
         self._last_kick_at: float | None = None
         """When the preload was last put again."""
+        self._read_status: CameraStatus | None = None
+        """The state of the last round that read go2rtc, if it was ``OK`` or ``STANDBY``; ``None`` otherwise."""
+        self._read_at: float | None = None
+        """When ``_read_status`` was judged."""
 
     def status(self) -> CameraStatus:
         """Return the state of the camera as of the last round; ``UNKNOWN`` before the first. No call to go2rtc."""
@@ -151,6 +156,7 @@ class CameraWatcher:
         self._look_at_images(now, reading)
         self._look_at_viewer(now, on_demand, reading)
         status, reason = self._judge(now, on_demand, reading)
+        self._remember_reading(now, status, reading)
         self._set_status(status, reason, now)
         if reading is not None:
             await self._correct_preload(now, on_demand, reading.preloaded)
@@ -206,14 +212,40 @@ class CameraWatcher:
         return self._grace_from is not None and now - self._grace_from <= CAMERA_GRACE_S
 
     def _judge(self, now: float, on_demand: bool, reading: _Reading | None) -> tuple[CameraStatus, str]:
-        """Return the state and, when it is a failure, why; go2rtc that gave no reading is judged on images alone."""
+        """Return the state and, when it is a failure, why.
+
+        go2rtc that gave no reading keeps the state of the last one for ``CAMERA_STALE_S`` seconds (``ok`` or
+        ``standby``: that is a restart, not a failure); after that it is judged on images alone.
+        """
         if reading is None:
+            kept = self._kept_status(now, on_demand)
+            if kept is not None:
+                return kept, ""
             return self._judge_by_images(now, FAILED_UNASKED)
         if not on_demand:
             return self._judge_by_images(now, FAILED_NO_IMAGE)
         if reading.info.viewers > 0:
             return self._judge_on_demand_with_viewer(now)
         return self._judge_on_demand_alone(now, reading.info)
+
+    def _remember_reading(self, now: float, status: CameraStatus, reading: _Reading | None) -> None:
+        """Keep the state of a round that read go2rtc when it is ``ok`` or ``standby``; forget it for any other."""
+        if reading is None:
+            return  # no reading: the one kept stays, and ages
+        kept = status in (CameraStatus.OK, CameraStatus.STANDBY)
+        self._read_status = status if kept else None
+        self._read_at = now if kept else None
+
+    def _kept_status(self, now: float, on_demand: bool) -> CameraStatus | None:
+        """Return the state read at most ``CAMERA_STALE_S`` seconds ago, or ``None`` if there is none to keep.
+
+        ``standby`` belongs to the camera on demand: it is not kept once the setting is permanent.
+        """
+        if self._read_status is None or self._read_at is None or now - self._read_at > CAMERA_STALE_S:
+            return None
+        if self._read_status == CameraStatus.STANDBY and not on_demand:
+            return None
+        return self._read_status
 
     def _judge_by_images(self, now: float, failure: str) -> tuple[CameraStatus, str]:
         """A camera that should run: ok with a recent image, else unknown during the grace and failed after it."""
