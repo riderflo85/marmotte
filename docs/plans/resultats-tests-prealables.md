@@ -61,7 +61,7 @@ La règle d'arrêt n'a jamais été déclenchée.
   - go2rtc et rpicam-vid à 18 % d'un cœur chacun ;
   - Pi inactif à 91,7 %.
 - **Endurance** : 30 min sur les téléphones (32,6 °C, `throttled=0x0`), puis **2 h** fluides sur deux PC, son compris. Le type d'écran ne change pas la charge du Pi : go2rtc transmet le H.264 sans le recompresser.
-- **Profil H.264** : Safari accepte `baseline`. L'iPhone cible utilise **Brave** (D84). Sur iOS, Brave s'appuie sur le même moteur WebKit que Safari, donc le comportement devrait être le même ; à confirmer au lot 5.
+- **Profil H.264** : Safari accepte `baseline`. L'iPhone cible utilise **Brave** (D84). Sur iOS, Brave s'appuie sur le même moteur WebKit que Safari, donc le comportement devrait être le même ; à confirmer au lot 5. *Amendé le 2026-12-04 (lot 5, D84)* : pas d'essai sur Brave ; l'app installée sur l'iPhone tourne dans le moteur de Safari (installation depuis Safari), et c'est Safari que le livrable du lot 5 essaie.
 
 ## Tâche 5 : micro et `dsnoop`
 
@@ -159,6 +159,7 @@ Mis à jour dans `docs/technique/choix-techniques-et-architecture.md` : § 5, 7.
   - à essayer : remplacer `#raw=-ac 1`, qui fait aussi la moyenne avec le canal muet (-6 dB), par `#raw=-af pan=mono|c0=c0`, qui ne garde que le canal gauche. Autre piste, au niveau d'ALSA : un module `route` qui ne garde que le gauche pour tous les lecteurs ;
   - logique jour/nuit et noir et blanc ;
   - vérification sur Brave (iPhone).
+  - *Amendé le 2026-12-04 (lot 5)* : fait ou tranché. Source son `#raw=-af pan=mono|c0=c0` retenue (canal gauche seul), gabarit `alsa` et serveur RTSP en `127.0.0.1` ; jour/nuit **à la main** avec un seul interrupteur (D109) et noir et blanc **fait par l'app** (D110), sans relance de `rpicam-vid` ; Brave : pas d'essai (D84). Voir `docs/features/live.md`.
 - **Lot 7** (nom et HTTPS) :
   - sous-domaine `sentinelle` ; enregistrement retrouvé par son nom ;
   - le certificat Let's Encrypt du lot 3 a été obtenu à la main (`certbot`, défi DNS-01 par le plugin d'Infomaniak) : le renouvellement automatique reste à écrire.
@@ -172,7 +173,7 @@ Mis à jour dans `docs/technique/choix-techniques-et-architecture.md` : § 5, 7.
 | Test | Quand |
 |---|---|
 | Nom du babyphone sur le Wi-Fi d'un autre lieu et sur les partages de connexion des deux téléphones | Par l'auteur, quand l'app saura donner un Wi-Fi au Pi (lot 9), ou plus tôt avec `nmcli` |
-| Live sur Brave (iPhone) | Lot 5 |
+| Live sur Brave (iPhone) | **Clos** : pas d'essai sur Brave, l'app installée tourne dans le moteur de Safari (D84, décision de l'auteur du 2026-12-02, mention du 2026-12-04) ; le live s'essaie sur Safari (`docs/runbooks/tester-le-live-sur-le-pi.md`) |
 | iCloud Private Relay | Avec un téléphone qui a iCloud+ |
 | Client Mender, mode autonome, retour arrière | Lot 11 |
 | Autres lignes du § 20.1 (portail captif, PWA sur iPhone, partage de connexion de l'iPhone retrouvé, batterie) | Dans leurs lots |

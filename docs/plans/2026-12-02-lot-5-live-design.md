@@ -127,9 +127,11 @@ preload:
   baby: ""
 ```
 
+> **Amendé le 2026-12-04** (construction) : `exec.allow_paths` est `[rpicam-vid, ffmpeg]` (go2rtc lance une source `ffmpeg:` par `exec:ffmpeg` et la refuse sinon, vérifié) ; la source vidéo porte `#killsignal=2#killtimeout=1` (en secondes) ; la configuration réelle est `system/go2rtc/go2rtc.yaml`.
+
 - **Flux `baby`** (identifiant en anglais ; « sentinelle » pendant les essais du lot 0).
 - **Son** : `pan=mono|c0=c0` ne garde que le canal gauche ; à vérifier à l'oreille. Repli : un module ALSA `route` dans `asound.conf`.
-- `#killsignal=2` : `rpicam-vid` reçoit SIGINT (sortie propre) au lieu de SIGKILL. Le délai avant SIGKILL (`#killtimeout`) reste court (environ 1 s) : pendant ce délai, un téléphone qui arrive en caméra à la demande lance un second `rpicam-vid` alors que la caméra est encore prise ; cette source-là est sautée et le live s'ouvre sans image (go2rtc ne la réessaie pas pour ce téléphone). Le relais redemande une fois dans ce cas (voir « Le relais »).
+- `#killsignal=2` : `rpicam-vid` reçoit SIGINT (sortie propre) au lieu de SIGKILL. Le délai avant SIGKILL (`#killtimeout`) reste court (environ 1 s) : pendant ce délai, un téléphone qui arrive en caméra à la demande lance un second `rpicam-vid` alors que la caméra est encore prise ; cette source-là est sautée et le live s'ouvre sans image (go2rtc ne la réessaie pas pour ce téléphone). Le relais redemande une fois dans ce cas (voir « Le relais »). *Amendé le 2026-12-04 : le relais ne redemande plus ; la nouvelle tentative est celle du client (voir « Le relais »).*
 - La configuration est **réécrite par go2rtc** quand le web change le préchargement par l'API : le fichier vit dans un dossier où go2rtc peut écrire (voir le script). Le script la remet à chaque passage ; le web rétablit ensuite le préchargement voulu.
 
 ### Ce que le web demande à go2rtc
@@ -161,6 +163,8 @@ Règles :
 - **À la demande** : sans spectateur et sans source lancée, `standby` ; avec un spectateur, `ok` si les octets de la source vidéo augmentent. Une **ouverture sans image** met `failed` : le relais a rendu une réponse sans vidéo (après sa seconde demande), ou un spectateur est resté `CAMERA_STALE_S` sans qu'aucun octet vidéo n'arrive. Ce `failed` **reste après la fermeture du live**, jusqu'à la prochaine image reçue. Un spectateur parti avant `CAMERA_STALE_S` sans image ne prouve rien : la caméra reste `standby`. Ainsi une panne vue à l'ouverture reste affichée, mais une veille normale ou une réouverture rapide n'est jamais une panne (F-31, F-60).
 - Le passage d'un réglage à l'autre est suivi au tour suivant.
 - Seule la source vidéo compte. Le son du live suit le micro, déjà surveillé par la détection.
+
+> **Amendé le 2026-12-04** (construction) : ce qui compte comme « ouverture sans image » change avec le relais (voir « Le relais ») : le relais n'en note aucune, seule la règle du spectateur présent `CAMERA_STALE_S` sans image récente la note, et elle reste jusqu'à la prochaine image. go2rtc injoignable ou sans le flux = « aucune image ce tour » : `ok` tant que la dernière image a moins de `CAMERA_STALE_S`, puis `unknown` pendant la grâce, puis `failed`, jamais `standby`. La grâce repart quand le réglage passe de « à la demande » à « permanente ».
 
 ### Préchargement et sa relance
 
@@ -208,6 +212,10 @@ Valeurs de départ, à ajuster sur le Pi : `CAMERA_POLL_S` = 1 s, `CAMERA_STALE_
 - Erreurs (codes lisibles par l'app, `ErrorOut`) : 503 `live_unavailable` (go2rtc injoignable, trop lent, ou aucune piste, ni image ni son) ; 422 pour un corps invalide.
 - Ouvert dans tous les modes. **Sans protection jusqu'au lot 8**, comme le reste de l'API.
 - Le relais ne voit que la négociation ; l'image et le son vont directement de go2rtc au téléphone.
+
+> **Amendé le 2026-12-04** (décision de l'auteur, après un essai dans Firefox) : ce qui précède sur la seconde demande du relais est remplacé. Le relais n'envoie **chaque offre à go2rtc qu'une seule fois** (`LIVE_RETRY_DELAY_S` disparaît). Raison, vérifiée avec les journaux de go2rtc et de pion : poster deux fois la même offre fait tenir à go2rtc 1.9.15 deux sessions WebRTC avec les mêmes identifiants ICE du navigateur sur le même port UDP (8555) ; la session que personne ne répond résout le candidat mDNS du navigateur et prend son adresse dans la table de pion/ice (le dernier arrivé l'emporte), les vérifications de consentement du navigateur sont rejetées et le live meurt vers +30 s.
+>
+> **La nouvelle tentative est l'affaire du client** : quand `video` est faux au premier essai, la page d'essai (et l'app du lot 6) ferme sa `RTCPeerConnection`, attend 1,5 s (plus que `#killtimeout`) et en ouvre une neuve, **une seule fois** ; un second `video: false` donne « Caméra indisponible, son seul », avec le son. Le relais ne note plus aucun échec (`note_opening` disparaît) : une ouverture ratée n'est notée que par la règle du surveillant (un spectateur présent depuis `CAMERA_STALE_S` sans image récente), si bien qu'une réouverture rapide en caméra à la demande, quand la caméra n'est pas encore libérée, ne montre jamais de panne. Cas nouveau, la **piste vidéo coincée** : quand la caméra tombe alors que go2rtc fait tourner encore sa source vidéo (caméra permanente, ou un autre spectateur présent), go2rtc garde le producteur mort dans sa boucle de reconnexion et répond quand même par une piste vidéo `sendonly` ; le surveillant (`video_stuck()` : source qui tourne et caméra `failed`) fait alors répondre `video: false` au relais. Voir `docs/features/live.md`.
 
 ## Page d'essai (`/live-test/`)
 
@@ -266,7 +274,7 @@ INFO à chaque changement d'état de la caméra (`Camera ok`, `Camera failed: no
 ## Tests automatiques
 
 - **Surveillance** : table de cas avec un go2rtc simulé (`httpx.MockTransport`) et une horloge injectée : permanente (octets qui montent, figés, go2rtc injoignable, période de grâce), à la demande (veille, spectateur avec ou sans images, spectateur parti avant 5 s, ouverture sans image qui reste `failed` après la fermeture puis image reçue), correction et relance du préchargement (rythme compris), instance sans verrou.
-- **Relais** : réponse avec vidéo transmise ; réponse sans vidéo puis avec vidéo à la seconde demande ; deux réponses sans vidéo (`"video": false`, et `failed` à la demande) ; go2rtc injoignable, trop lent, en erreur ; corps invalide.
+- **Relais** : réponse avec vidéo transmise ; réponse sans vidéo puis avec vidéo à la seconde demande ; deux réponses sans vidéo (`"video": false`, et `failed` à la demande) ; go2rtc injoignable, trop lent, en erreur ; corps invalide. *Amendé le 2026-12-04 : une seule offre envoyée par appel ; plus de seconde demande ; piste coincée (`video: false`) ; plus de `failed` noté par le relais.*
 - **Filtre** : seules les deux commandes permises sont lancées (jamais `op dh`) ; la boucle n'applique qu'en cas d'écart, applique au premier tour, retente après un échec.
 - **Réglages et état** : `day_night` (PATCH, valeur refusée), `StateOut.camera`, `is_ready` avec `standby`, panne acceptée effacée sur `ok` seulement.
 - **Page d'essai** : 404 sans le réglage, 200 avec.
@@ -313,7 +321,7 @@ Procédure dans un runbook (`docs/runbooks/tester-le-live-sur-le-pi.md`), résul
 - **Changement d'IP en pleine sieste** (lu dans le code de go2rtc, non reproduit) : avec `listen: ":8555"`, les sockets UDP sont ouverts une fois par adresse au démarrage de go2rtc ; après un changement d'IP, l'UDP ne marche plus jusqu'à une relance (TCP continue). Pistes pour le lot 7 : `":8555/tcp"` et des ports UDP aléatoires bornés, ou une relance de go2rtc à chaque changement d'adresse. Nouvelle entrée du backlog.
 - **`rpicam-vid` figé** : go2rtc ne le voit pas (lecture sans délai d'attente) ; la surveillance l'affiche `failed`, la relance attend le lot 10. Nouvelle entrée du backlog.
 - **ICE sans STUN** : le téléphone, côté Safari, masque ses propres adresses ; la connexion doit passer par les adresses du Pi (candidats découverts en chemin). À confirmer au livrable ; sinon, un STUN **local** (celui que go2rtc répond sur son port 8555) ou un candidat fixe, jamais un STUN externe.
-- **Session abandonnée** : quand le relais redemande (réponse sans vidéo), la première session reste chez go2rtc jusqu'à l'expiration de sa connexion jamais établie ; en caméra à la demande, elle garde le son allumé quelques secondes de plus. Sans gravité ; à observer au livrable.
+- **Session abandonnée** : quand le relais redemande (réponse sans vidéo), la première session reste chez go2rtc jusqu'à l'expiration de sa connexion jamais établie ; en caméra à la demande, elle garde le son allumé quelques secondes de plus. Sans gravité ; à observer au livrable. *Amendé le 2026-12-04 : sans objet, le relais n'envoie plus chaque offre qu'une fois (voir « Le relais »), aucune session n'est abandonnée.*
 - **`dsnoop` entre deux utilisateurs** : sans `ipc_gid` et `ipc_perm`, le second lecteur échoue. Vérifié au livrable.
 - **go2rtc 1.10.0** (sortie le 2026-11-29, gros changements du WebRTC) : passage à évaluer plus tard, avec un nouvel essai d'endurance.
 - **La nuit, le flux brut est rose** : tout autre lecteur que nos écrans (aucun prévu) le verrait ainsi.

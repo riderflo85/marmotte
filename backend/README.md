@@ -1,6 +1,6 @@
 # Marmotte : le back
 
-Les services Python de Marmotte, qui tournent sur le Raspberry Pi : le **service web** (Django et django-ninja, servis par Uvicorn : `GET /api/health`, le mode du babyphone et son état complet par SSE, les réglages, les destinataires des alertes, l'API des abonnements aux notifications et leur page de test), le service de **détection des pleurs** et le service des **notifications** Web Push. Ils partagent une base SQLite. Le reste de l'API arrive avec les lots suivants (`docs/plans/`).
+Les services Python de Marmotte, qui tournent sur le Raspberry Pi : le **service web** (Django et django-ninja, servis par Uvicorn : `GET /api/health`, le mode du babyphone et son état complet par SSE, les réglages, les destinataires des alertes, l'API des abonnements aux notifications et leur page de test, le relais du live et l'état de la caméra), le service de **détection des pleurs** et le service des **notifications** Web Push. Ils partagent une base SQLite. Le reste de l'API arrive avec les lots suivants (`docs/plans/`).
 
 ## Prérequis
 
@@ -38,6 +38,8 @@ uv run python -c "from django.core.management.utils import get_random_secret_key
 | `MARMOTTE_APP_URL` | Adresse de l'app, sans « / » final, port compris (obligatoire) : base des liens ouverts par les notifications | `https://marmotte.example` (`.env.example`), ou `http://localhost:8000` pour essayer la page de test |
 | `MARMOTTE_VAPID_SUBJECT` | Contact des jetons VAPID (facultatif) ; py_vapid refuse une adresse en `http` : sur le PC avec `http://localhost:8000`, y mettre une adresse https | `MARMOTTE_APP_URL` par défaut |
 | `MARMOTTE_PUSH_TEST_PAGE` | Sert la page de test des notifications sous `/push-test/` (facultatif) | `false` par défaut |
+| `MARMOTTE_GO2RTC_URL` | API de go2rtc, qui diffuse l'image et le son du live (facultatif) | `http://127.0.0.1:1984` par défaut |
+| `MARMOTTE_LIVE_TEST_PAGE` | Sert la page d'essai du live sous `/live-test/` (facultatif) | `false` par défaut |
 | `MARMOTTE_RUN_DIR` | Dossier d'exécution, en mémoire vive : état en direct de la détection, verrou du web, fichier de simulation (facultatif) | `$XDG_RUNTIME_DIR/marmotte`, sinon `.data/run` |
 | `MARMOTTE_SIMULATION` | Simule l'horloge du démarrage, la caméra et le réseau (facultatif ; PC seulement) | `false` par défaut ; `true` pour essayer les modes |
 
@@ -96,7 +98,7 @@ Fonctionnement, réglages et limites : `docs/features/detection-des-pleurs.md`.
 
 ## Modes, état et simulation
 
-Le web garde le mode du babyphone (démarrage, mise en place, compte à rebours, Sieste, Surveillance silencieuse, Maintenance), teste le micro, signale les pannes du micro et de la caméra, et pousse l'état complet à l'app par SSE. Sur le PC, `MARMOTTE_SIMULATION=true` simule l'horloge du démarrage, la caméra et le réseau ; la détection lancée avec `--loop --realtime` sur un fichier donne un micro `ok`.
+Le web garde le mode du babyphone (démarrage, mise en place, compte à rebours, Sieste, Surveillance silencieuse, Maintenance), teste le micro, signale les pannes du micro et de la caméra, et pousse l'état complet à l'app par SSE. Sur le PC, `MARMOTTE_SIMULATION=true` simule l'horloge du démarrage, la caméra (la fausse caméra de go2rtc : `just go2rtc`, voir « Live ») et le réseau ; la détection lancée avec `--loop --realtime` sur un fichier donne un micro `ok`.
 
 ```bash
 uv run python manage.py simulate show            # le démarrage simulé, la caméra et le réseau
@@ -106,6 +108,18 @@ curl --max-time 5 -X POST -H 'Content-Type: application/json' -d '{"countdown_s"
 ```
 
 L'API n'est pas protégée avant le lot 8. Fonctionnement, routes, réglages, parcours complet en simulation et limites : `docs/features/modes-et-etat.md`.
+
+## Live
+
+Le live montre et fait entendre le bébé en moins d'une seconde, sur le réseau local : go2rtc diffuse l'image de la caméra et le son du micro, `marmotte-web` relaie la négociation WebRTC (`POST /api/live/offer`), suit l'état de la caméra (`ok`, `failed`, `unknown`, `standby`) et commande le filtre infrarouge (Jour / Nuit, `PATCH /api/preferences`). Sur le PC, un vrai go2rtc sert une fausse caméra (**ffmpeg** avec libx264 et libopus requis) :
+
+```bash
+just go2rtc    # à la racine du dépôt : go2rtc 1.9.15 (téléchargé au premier lancement) et la fausse caméra
+just web       # dans un autre terminal ; avec MARMOTTE_LIVE_TEST_PAGE=true, la page d'essai est sur /live-test/
+uv run python manage.py simulate camera failed   # la fausse caméra s'arrête ; ok la relance (MARMOTTE_SIMULATION=true)
+```
+
+Sur le Pi, `just prepare-pi` installe go2rtc, le micro partagé et le reste de ce qu'il faut (relançable sans risque), et le runbook déroule le livrable : `docs/runbooks/tester-le-live-sur-le-pi.md`. L'API du live n'est pas protégée avant le lot 8. Fonctionnement, réglages et limites : `docs/features/live.md`.
 
 ## Notifications
 
@@ -147,6 +161,8 @@ backend/
     preferences/      les réglages de l'app (modèle Preferences, API /api/preferences)
     status/           l'état complet (StateOut), le micro et ses tests, la boucle du web, le flux SSE ;
                       API /api/state, /api/mic-test, /api/camera
+    live/             le live : client de go2rtc, état de la caméra (CameraWatcher), filtre Jour / Nuit,
+                      relais de la négociation (API /api/live/offer), page d'essai (live_test/), fausse caméra du PC
     phones/           les téléphones des parents (modèle Phone), règles et API des destinataires (/api/phones)
     notifications/    file d'envoi (modèles, migrations), service (python -m marmotte.notifications), API des
                       abonnements, page de test (push_test/) ; utils/ : file, envoi, textes, clé VAPID
