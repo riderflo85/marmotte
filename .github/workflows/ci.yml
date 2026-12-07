@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # setup-uv ne publie pas d'étiquette de version majeure : version exacte.
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           working-directory: backend
           enable-cache: true
@@ -83,7 +83,7 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.changes.outputs.run == 'true'
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           working-directory: backend
           enable-cache: true
@@ -128,7 +128,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           working-directory: backend
           enable-cache: true
