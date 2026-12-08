@@ -647,6 +647,8 @@ Le délai de la V1 est **serré**. L'ordre ci-dessous construit d'abord ce qui f
 Ces points sont des détails d'implémentation, à trancher pendant la construction sans revenir vers l'auteur, tant qu'ils respectent ce document :
 
 - Qui sert le HTTPS sur le Pi : Uvicorn directement, ou un proxy (ex. Caddy) devant Django et go2rtc ; comment les fichiers de l'app sont servis.
+
+  *Amendé le 2026-12-08 (construction du lot 6)* : en attendant, des vues Django servent l'app construite (module `webapp`). Le choix entre nginx et Caddy est à trancher avec l'auteur au lot 7, pour le Pi comme pour le PC, et le module `webapp` sera retiré si le serveur choisi le rend inutile (plan directeur, § 1).
 - Les canaux locaux entre les services (socket Unix, requêtes HTTP locales, base SQLite…), dans le respect de la file d'envoi et du filet du § 8.3.
 - L'endroit où vit la logique réseau et le service qui surveille le bouton de réinitialisation, en suivant la préférence de l'auteur pour des services séparés (D82).
 - Les valeurs exactes des seuils de détection (bruit de fond, filet, taille de la fenêtre glissante, pause anti-rafale par défaut), à régler avec le banc d'essai.

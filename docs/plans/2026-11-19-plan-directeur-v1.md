@@ -59,6 +59,12 @@ Les cinq situations que la spec implique sans qu'aucun lot ne les teste naturell
 
 *Amendé le 2026-11-30 (conception du lot 4, D100 à D108)* : le démarrage passe par une **mise en place** guidée dans l'app (cadrage, test du micro, choix du mode) et le parent lance la Sieste ; la Sieste et la Surveillance silencieuse sont deux modes séparés, la Surveillance n'a plus de durée ; deux tests du micro, micro en panne, caméra en panne, bouton « Terminer », reprise du mode en service après un redémarrage, au moins un destinataire en service (F-08, F-11 à F-14 et F-32 amendées, F-56 à F-60). Les lots 4, 5, 6 et 10 ci-dessus en tiennent compte.
 
+*Amendé le 2026-12-08 (construction du lot 6)* : au lot 6, `marmotte-web` sert lui-même l'app construite (module `backend/marmotte/webapp/`), faute de serveur web sur le Pi : Uvicorn y sert le HTTPS directement (lot 3). **Le lot 7 remet le sujet sur la table** (§ 21 des specs techniques, « qui sert le HTTPS sur le Pi ») :
+
+- choisir le serveur web placé devant Django et go2rtc : **nginx ou Caddy**. Présenter d'abord Caddy, que l'auteur ne connaît pas, avec ses pour et ses contre face à nginx (HTTPS et certificats, configuration, fichiers statiques, mémoire sur le Pi, licence, paquet Debian) ;
+- vérifier que le serveur choisi sert aussi bien **la production sur le Pi** que **le développement sur le PC** ;
+- si c'est le cas, **retirer le module `webapp` du back**, pour ne pas garder de code mort, avec son réglage `MARMOTTE_FRONTEND_DIR`.
+
 ```mermaid
 flowchart LR
     L0["0. Préparation"] --> L5["5. Live"]
