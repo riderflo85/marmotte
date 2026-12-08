@@ -21,6 +21,11 @@ test:
 web:
     cd backend && uv run uvicorn marmotte.asgi:application --reload --timeout-graceful-shutdown 3
 
+# Exporte le schéma OpenAPI du back dans frontend/openapi.json, puis en génère le client typé de l'app (frontend/src/api/generated/)
+api:
+    cd backend && uv run python manage.py export_api_schema
+    cd frontend && npm run api:generate
+
 # Lance go2rtc 1.9.15 pour le live sur le PC, avec la fausse caméra et un bip (ffmpeg requis) ; le télécharge au premier lancement
 go2rtc:
     #!/usr/bin/env bash

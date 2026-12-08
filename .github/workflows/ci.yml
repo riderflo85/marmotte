@@ -50,6 +50,19 @@ jobs:
           DJANGO_ALLOWED_HOSTS: localhost
           MARMOTTE_APP_URL: https://marmotte.example
           MARMOTTE_DATA_DIR: ${{ runner.temp }}/marmotte-data
+      # Le client de l'app est généré depuis frontend/openapi.json : une API modifiée sans son schéma réexporté
+      # (`just api`) échoue ici. Mêmes variables que l'étape des migrations.
+      - name: Le schéma de l'API est à jour
+        run: |
+          uv run python manage.py export_api_schema
+          git diff --exit-code ../frontend/openapi.json
+        env:
+          MARMOTTE_ENV_FILE: ""
+          DJANGO_SETTINGS_MODULE: marmotte.settings.dev
+          DJANGO_SECRET_KEY: ci-only-secret-key
+          DJANGO_ALLOWED_HOSTS: localhost
+          MARMOTTE_APP_URL: https://marmotte.example
+          MARMOTTE_DATA_DIR: ${{ runner.temp }}/marmotte-data
       - run: uv run pytest -m "not hardware and not model and not bench"
 
   # Banc de la détection avec le vrai modèle YAMNet (D81, P67) : un échec bloque la fusion.
