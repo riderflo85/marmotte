@@ -6,8 +6,9 @@ import tseslint from "typescript-eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
-  // Generated code (`npm run api:generate`) is never edited by hand: its generator's format is the reference.
-  globalIgnores(["dist", "src/api/generated"]),
+  // Generated code (`npm run api:generate`, the TanStack Router plugin) is never edited by hand: its generator's
+  // format is the reference.
+  globalIgnores(["dist", "src/api/generated", "src/routeTree.gen.ts"]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [

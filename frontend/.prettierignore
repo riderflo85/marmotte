@@ -3,3 +3,6 @@
 openapi.json
 # Client de l'API généré par hey-api (`npm run api:generate`) : la CI compare ses octets à ceux du générateur.
 src/api/generated
+# Arbre des routes écrit par le plugin de TanStack Router (`npm run dev`, `npm run build`) : la CI compare ses octets
+# à ceux du plugin.
+src/routeTree.gen.ts

@@ -8,3 +8,7 @@ import { afterEach } from "vitest";
 afterEach(() => {
   cleanup();
 });
+
+// jsdom does not implement `scrollTo` and prints an error when it is called: the router calls it after each navigation.
+// https://developer.mozilla.org/en-US/docs/Web/API/Window/scrollTo
+window.scrollTo = () => {};

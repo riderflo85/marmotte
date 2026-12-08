@@ -147,6 +147,17 @@ jobs:
       - run: npm run format:check
       - run: npx vitest --run
       - run: npm run build
+      # Le plugin de TanStack Router réécrit src/routeTree.gen.ts pendant le build (tsc lit d'abord la version
+      # versionnée) : un arbre modifié à la main, ou pas régénéré après une route ajoutée, échoue ici. Comme pour le
+      # client de l'API, `git status` liste le fichier s'il n'est pas suivi.
+      - name: L'arbre des routes est à jour
+        run: |
+          git diff --exit-code src/routeTree.gen.ts
+          changes=$(git status --porcelain -- src/routeTree.gen.ts)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            exit 1
+          fi
 
   hooks:
     name: hooks
