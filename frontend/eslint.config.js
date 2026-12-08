@@ -6,7 +6,8 @@ import tseslint from "typescript-eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
-  globalIgnores(["dist"]),
+  // Generated code (`npm run api:generate`) is never edited by hand: its generator's format is the reference.
+  globalIgnores(["dist", "src/api/generated"]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [

@@ -1,3 +1,5 @@
 # Fichiers produits par une commande (jamais retouchés à la main) : le format de leur générateur fait foi.
 # Schéma exporté du back (`just api`) : la CI compare ses octets à ceux de la commande.
 openapi.json
+# Client de l'API généré par hey-api (`npm run api:generate`) : la CI compare ses octets à ceux du générateur.
+src/api/generated

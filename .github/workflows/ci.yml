@@ -130,6 +130,18 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       # npm ci : échoue si package-lock.json ne correspond plus à package.json.
       - run: npm ci
+      # Le client de l'API est généré depuis frontend/openapi.json : un client modifié à la main, ou pas régénéré
+      # après un nouveau schéma (`just api`), échoue ici. `git diff` ne voit pas un fichier généré en plus (non suivi) :
+      # `git status` le liste.
+      - name: Le client de l'API est à jour
+        run: |
+          npm run api:generate
+          git diff --exit-code src/api/generated
+          changes=$(git status --porcelain -- src/api/generated)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            exit 1
+          fi
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run format:check
