@@ -917,7 +917,7 @@
     },
     "/api/notifications/test": {
       "post": {
-        "description": "Queue a test notification for every recipient, to check that the phones receive it.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Queue a test notification for every phone with a valid subscription, recipient of the alerts or not.\n\nA tablet that skipped the alerts can still check that its notifications work. Not authenticated yet: the device key\nof the paired phones arrives with lot 8.",
         "operationId": "queue_test_notification",
         "parameters": [],
         "responses": {
