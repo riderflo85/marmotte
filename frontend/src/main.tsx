@@ -4,9 +4,11 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
 import { configureApiClient } from "./api/client.ts";
+import { startConnectionMonitor } from "./connection/monitor.ts";
+import { installAudioUnlock } from "./connection/webAudioAlarm.ts";
 import { registerAppServiceWorker } from "./pwa/update.ts";
 import { createAppRouter } from "./router.tsx";
-import { queryClient, stateStream } from "./services.ts";
+import { alarm, alarmPlayer, queryClient, stateStream } from "./services.ts";
 import "./styles/variables.css";
 import "./styles/base.css";
 
@@ -29,6 +31,12 @@ registerAppServiceWorker();
 
 // The state of the babyphone arrives by a stream that writes each state into the cache of the answers.
 stateStream.start();
+
+// The alarm rings when the babyphone has said nothing for 2 min while in service. The browser allows sound only after a
+// touch of the parent: the first touch unlocks it. The monitor feeds the alarm every second, and restarts the silence
+// clock of the stream when the app comes back to the front: it starts after the stream.
+installAudioUnlock(alarmPlayer);
+startConnectionMonitor({ stream: stateStream, alarm, queryClient });
 
 const router = createAppRouter(queryClient);
 
