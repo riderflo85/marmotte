@@ -1,0 +1,65 @@
+import type { PhoneOut, StateOut } from "../api/generated";
+
+/**
+ * `T` with every field optional, down to the fields of the objects inside it. An array is given whole: its elements are
+ * not made partial (a list of recipients is replaced, not merged).
+ */
+export type DeepPartial<T> = T extends readonly unknown[]
+  ? T
+  : T extends object
+    ? { [Key in keyof T]?: DeepPartial<T[Key]> }
+    : T;
+
+/** A state of the babyphone in the setup, with a working camera and microphone, in service for nobody. */
+function setupState(): StateOut {
+  return {
+    mode: "setup",
+    service: "none",
+    countdown_remaining_s: null,
+    startup_remaining_s: null,
+    camera: { status: "ok", day_night: "day", failure_accepted: false },
+    mic: { status: "ok", level_db: -50 },
+    mic_test: { state: "idle", remaining_s: null },
+    network: { status: "ok" },
+    recipients: [],
+    sieste_blocked_by: [],
+    silent_blocked_by: [],
+    version: "0.0.0-test",
+  };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** `overrides` laid over `base`: the objects are merged field by field, anything else (array, `null`) is replaced. */
+function merge<T>(base: T, overrides: DeepPartial<T> | undefined): T {
+  if (overrides === undefined) {
+    return base;
+  }
+  if (!isPlainObject(base) || !isPlainObject(overrides)) {
+    return overrides as T;
+  }
+  const result: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) {
+      result[key] = merge(base[key], value);
+    }
+  }
+  return result as T;
+}
+
+/**
+ * A complete state of the babyphone for a test: by default the setup, nothing launched. `overrides` changes what the
+ * test needs, field by field (`makeState({ mode: "sieste", service: "sieste", camera: { status: "failed" } })`).
+ *
+ * The default is a `StateOut`: a field added to the API is missing here, and `tsc` says so.
+ */
+export function makeState(overrides: DeepPartial<StateOut> = {}): StateOut {
+  return merge<StateOut>(setupState(), overrides);
+}
+
+/** A phone of the list of recipients: it receives the alerts, with a valid subscription, unless `overrides` says not. */
+export function makePhone(overrides: Partial<PhoneOut> = {}): PhoneOut {
+  return { id: 1, name: "Téléphone", receives_alerts: true, subscription_valid: true, ...overrides };
+}

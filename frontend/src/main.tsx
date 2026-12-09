@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { configureApiClient } from "./api/client.ts";
 import { registerAppServiceWorker } from "./pwa/update.ts";
 import { createAppRouter } from "./router.tsx";
-import { queryClient } from "./services.ts";
+import { queryClient, stateStream } from "./services.ts";
 import "./styles/variables.css";
 import "./styles/base.css";
 
@@ -26,6 +26,9 @@ configureApiClient();
 // The service worker keeps the app for a start without a network, and shows the notifications.
 // https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API
 registerAppServiceWorker();
+
+// The state of the babyphone arrives by a stream that writes each state into the cache of the answers.
+stateStream.start();
 
 const router = createAppRouter(queryClient);
 
