@@ -4,12 +4,12 @@
 }
 
 /* A phone turned sideways (low and wide): the live takes the whole screen, over the shell. A message of the shell that
-   must be seen (the alarm) has to sit above it. */
+   must be seen (the alarm, `--layer-alarm`) has to sit above it. */
 @media (orientation: landscape) and (max-height: 599px) {
   .phoneLive {
     position: fixed;
     inset: 0;
-    z-index: 5;
+    z-index: var(--layer-live);
     height: auto;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: #000;

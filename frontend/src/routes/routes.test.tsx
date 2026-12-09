@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import type { StateOut } from "../api/generated";
 import { WIDE_QUERY } from "../components/useMediaQuery.ts";
+import type { FakeRoute } from "../test/fakeApi.ts";
+import { provideOpening } from "../services.ts";
 import { stubLive } from "../test/fakeLive.ts";
 import { stubMatchMedia } from "../test/fakeMatchMedia.ts";
 import { stubDocumentVisibility } from "../test/fakePage.ts";
@@ -18,13 +20,17 @@ const IN_SERVICE = makeState({ mode: "sieste", service: "sieste" });
  * Renders the app on `path`, on a screen that is narrow (a phone) unless `wide` says it is a tablet or a PC, with the
  * state in the cache as the stream would have written it (the setup, nothing launched, unless `state` says otherwise).
  * The live connects to nothing: `live` lists its connections, and `play()` of the video does nothing (jsdom plays no
- * video). `screen` moves the size of the screen in the middle of the test.
+ * video). `screen` moves the size of the screen in the middle of the test. `routes` is what the babyphone answers
+ * besides the live.
  */
-async function renderAt(path: string, options: { wide?: boolean; state?: StateOut } = {}) {
+async function renderAt(
+  path: string,
+  options: { wide?: boolean; state?: StateOut; routes?: Record<string, FakeRoute> } = {},
+) {
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   const screenSize = stubMatchMedia({ [WIDE_QUERY]: options.wide ?? false });
   // The fake live comes first: it sets the address of the client, which is part of the key of the state in the cache.
-  const live = stubLive();
+  const live = stubLive(options.routes);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(getStateQueryKey(), options.state ?? makeState());
   const { router } = await renderApp(path, { queryClient });
@@ -130,23 +136,54 @@ describe("the welcome screen", () => {
     expect(screen.getByText("Marmotte")).toBeInTheDocument();
   });
 
-  it("has the nav bar back once the flow is over", async () => {
-    // GIVEN the first launch
-    const { router } = await renderAt("/welcome");
+  /** The parent goes through the first launch: no installation, the proposed name, "Plus tard". */
+  async function finishWelcome(): Promise<void> {
     await screen.findByRole("heading", { level: 1, name: "Bienvenue" });
-
-    // WHEN the parent goes through it: no installation, the proposed name, "Plus tard"
     fireEvent.click(screen.getByRole("button", { name: "Continuer sans installer" }));
     fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Plus tard" }));
     });
+  }
+
+  it("has the nav bar back once the flow is over", async () => {
+    // GIVEN the first launch, with a babyphone that has nothing launched
+    const { router } = await renderAt("/welcome", { routes: { "GET /api/state": { body: makeState() } } });
+
+    // WHEN the parent goes through it
+    await finishWelcome();
 
     // THEN the app is on the state screen, with its nav bar, and the first launch is remembered
     expect(await screen.findByRole("heading", { level: 1, name: "État" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/");
     expect(screen.getByRole("navigation")).toBeInTheDocument();
     expect(localStorage.getItem("marmotte.welcomeDone")).toBe("true");
+  });
+
+  it("an opening that fails at the end of the flow is logged", async () => {
+    // GIVEN the first launch, and an opening that fails (the router could not move)
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderAt("/welcome");
+    provideOpening({ open: () => Promise.reject(new Error("router down")) });
+
+    // WHEN the parent goes through it
+    await finishWelcome();
+
+    // THEN the failure is logged, and the welcome did not break
+    expect(error).toHaveBeenCalledWith("The opening of the app failed.", expect.any(Error));
+  });
+
+  it("the end of the flow applies the opening: the live when the babyphone is in service", async () => {
+    // GIVEN the first launch, with a babyphone in the sieste
+    const { router } = await renderAt("/welcome", { routes: { "GET /api/state": { body: IN_SERVICE } } });
+
+    // WHEN the parent goes through it
+    await finishWelcome();
+
+    // THEN the app is on the live, and Back does not return to the welcome
+    expect(await screen.findByRole("heading", { level: 1, name: "Live" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/live");
+    expect(router.history.canGoBack()).toBe(false);
   });
 });
 

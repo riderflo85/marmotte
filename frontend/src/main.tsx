@@ -6,10 +6,15 @@ import { createRoot } from "react-dom/client";
 import { configureApiClient } from "./api/client.ts";
 import { startConnectionMonitor } from "./connection/monitor.ts";
 import { installAudioUnlock } from "./connection/webAudioAlarm.ts";
+import { getDeviceName } from "./device/identity.ts";
 import { captureInstallPrompt } from "./device/install.ts";
-import { registerAppServiceWorker } from "./pwa/update.ts";
+import { resendSubscription } from "./device/notifications.ts";
+import { defaultDeviceName, detectCurrentPlatform } from "./device/platform.ts";
+import { deviceStorage } from "./device/storage.ts";
+import { appUpdate, registerAppServiceWorker } from "./pwa/update.ts";
 import { createAppRouter } from "./router.tsx";
-import { alarm, alarmPlayer, queryClient, stateStream } from "./services.ts";
+import { alarm, alarmPlayer, provideOpening, queryClient, stateStream } from "./services.ts";
+import { OpeningController } from "./state/opening.ts";
 import "./styles/variables.css";
 import "./styles/base.css";
 
@@ -45,6 +50,22 @@ startConnectionMonitor({ stream: stateStream, alarm, queryClient });
 
 const router = createAppRouter(queryClient);
 
+// The opening of the app: a new version that waits is applied, the subscription of this device is sent again, then the
+// app goes to the live if the babyphone is in service (or to the welcome, the first time). It needs the router, so it
+// is built here and handed to the screens that apply it too (the end of the first launch).
+const storage = deviceStorage();
+const opening = new OpeningController({
+  router,
+  queryClient,
+  appUpdate,
+  resend: () =>
+    resendSubscription(
+      (storage === null ? null : getDeviceName(storage)) ?? defaultDeviceName(detectCurrentPlatform().kind),
+    ),
+  storage,
+});
+provideOpening(opening);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Gives every component the cache of the answers. */}
@@ -60,3 +81,14 @@ createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+// The launch is an opening, and so is a return to the front after more than a minute in the background (an installed
+// app often resumes where it was left, but for a parent, touching the icon is opening the app).
+// https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event
+// https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilityState
+opening.open().catch((error: unknown) => {
+  console.error("The opening of the app failed.", error);
+});
+document.addEventListener("visibilitychange", () => {
+  opening.onVisibilityChange(document.visibilityState === "visible");
+});

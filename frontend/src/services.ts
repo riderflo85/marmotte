@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { AlarmController } from "./connection/alarm.ts";
 import { WebAudioAlarmPlayer } from "./connection/webAudioAlarm.ts";
+import type { OpeningController } from "./state/opening.ts";
 import { StateStream } from "./state/stateStream.ts";
 
 /**
@@ -31,3 +32,27 @@ export const alarmPlayer = new WebAudioAlarmPlayer();
  * feeds it; the screens read it with `useAlarm`.
  */
 export const alarm = new AlarmController(alarmPlayer, () => Date.now());
+
+/** The opening of the app, once `main.tsx` has built it (it needs the router, which is built after this module). */
+let appOpening: Pick<OpeningController, "open"> | null = null;
+
+/**
+ * Hands the opening of the app to the screens: `main.tsx` gives it once the router exists, and a test gives its own
+ * (`null` takes it away).
+ */
+export function provideOpening(opening: Pick<OpeningController, "open"> | null): void {
+  appOpening = opening;
+}
+
+/**
+ * Applies the rules of the opening now: the first launch calls it when it ends (the parent goes where the app opens
+ * when the babyphone is in service). Before `provideOpening` there is nothing to apply: that is a wiring mistake, said
+ * in the console, and the parent stays where they are.
+ */
+export function openApp(): Promise<void> {
+  if (appOpening === null) {
+    console.warn("The opening of the app is not wired: nothing was done (`provideOpening` was not called).");
+    return Promise.resolve();
+  }
+  return appOpening.open();
+}

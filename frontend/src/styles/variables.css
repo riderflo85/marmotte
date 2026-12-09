@@ -30,6 +30,13 @@
   --text-xl: 1.75rem;
   --text-xxl: 2.5rem;
 
+  /*
+   * Stacking levels. The live of a phone turned sideways covers the whole screen over the shell (`position: fixed`),
+   * and the alarm must still be seen and stopped there: keep the alarm above the live.
+   */
+  --layer-live: 5;
+  --layer-alarm: 10;
+
   /* Shapes and sizes */
   --radius: 0.5rem;
   --tap-size: 3rem;

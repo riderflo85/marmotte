@@ -1,13 +1,16 @@
-import { useNavigate } from "@tanstack/react-router";
-
+import { openApp } from "../services.ts";
 import { WelcomeFlow } from "./WelcomeFlow.tsx";
 
 /**
- * The screen of the first launch (`/welcome`). When the flow is over the parent goes to the state screen; the rule of
- * the opening (the live when the babyphone is in service) is applied there, not here.
+ * The screen of the first launch (`/welcome`). When the flow is over, the rule of the opening applies (`openApp`): the
+ * live when the babyphone is in service, the state otherwise, and Back does not return to the welcome.
  */
 export function WelcomeScreen() {
-  // https://tanstack.com/router/latest/docs/framework/react/api/router/useNavigateHook
-  const navigate = useNavigate();
-  return <WelcomeFlow onDone={() => void navigate({ to: "/" })} />;
+  const finish = (): void => {
+    // The opening does not throw by itself; a failure of the router would otherwise be lost in a promise nobody reads.
+    openApp().catch((error: unknown) => {
+      console.error("The opening of the app failed.", error);
+    });
+  };
+  return <WelcomeFlow onDone={finish} />;
 }

@@ -10,6 +10,7 @@ import { modeTitle, remainingSeconds } from "../state/babyphone.ts";
 import { useBabyphoneState, useNow } from "../state/hooks.ts";
 import { DayNightToggle } from "./DayNightToggle.tsx";
 import styles from "./LiveView.module.css";
+import { useRegisterLiveView } from "./liveViews.ts";
 import { ProblemBanner } from "./ProblemBanner.tsx";
 import { SoundButton } from "./SoundButton.tsx";
 
@@ -71,8 +72,12 @@ type LiveViewProps = {
  * pour le son", whose touch puts the sound on. The state of the button (on, muted for this live, muted and kept by the
  * device) starts from what the device kept. Unmuting happens inside the touch of the parent, which is what a browser
  * waits for.
+ *
+ * The live says why it is cut over its image (`ProblemBanner`): it tells the banners of the app that it is on the
+ * screen (`useRegisterLiveView`), so that they do not say it a second time.
  */
 export function LiveView({ session }: LiveViewProps) {
+  useRegisterLiveView();
   const { status, stream, trouble, troubleSince } = useLiveSnapshot(session);
   const { state, receivedAt } = useBabyphoneState();
   const now = useNow();

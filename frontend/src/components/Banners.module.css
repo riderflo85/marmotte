@@ -1,0 +1,92 @@
+/*
+ * The alarm: over the whole app, even over the live of a phone turned sideways, which is `position: fixed` at
+ * `--layer-live` (`WatchLayout.module.css`). Its level, `--layer-alarm`, must stay above that one (`variables.css`).
+ */
+.alarm {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: var(--layer-alarm);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  padding-top: calc(var(--space-4) + env(safe-area-inset-top));
+  padding-left: calc(var(--space-4) + env(safe-area-inset-left));
+  padding-right: calc(var(--space-4) + env(safe-area-inset-right));
+  background: var(--color-danger);
+  color: var(--color-danger-text);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.5);
+}
+
+.alarm p {
+  margin: 0;
+}
+
+.alarmTitle {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.alarmStop {
+  min-height: var(--tap-size);
+  padding: 0 var(--space-6);
+  border: 2px solid var(--color-danger-text);
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.alarmStop:focus-visible {
+  outline: 3px solid var(--color-danger-text);
+  outline-offset: 3px;
+}
+
+/* A line of news that does not call for anything: a change of the mode made elsewhere. */
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.bannerText {
+  margin: 0;
+  font-weight: 600;
+}
+
+.dismiss {
+  min-height: var(--tap-size);
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.dismiss:focus-visible,
+.update:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* A new version waits: the whole banner is the button. */
+.update {
+  min-height: var(--tap-size);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}

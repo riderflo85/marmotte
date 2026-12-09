@@ -1,6 +1,7 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { WELCOME_PATH } from "../state/opening.ts";
 import styles from "./AppShell.module.css";
 import { NavBar } from "./NavBar.tsx";
 
@@ -8,9 +9,6 @@ type AppShellProps = {
   /** The banners of the app (connection, alarm, mode change…), shown under the header on every screen. */
   banners?: ReactNode;
 };
-
-/** The path of the first launch: a guided flow with its own way out ("Plus tard"), so no nav bar there. */
-const WELCOME_PATH = "/welcome";
 
 /** The frame of every screen: the header, the banners, the screen of the current route and the nav bar. */
 export function AppShell({ banners }: AppShellProps) {
@@ -28,6 +26,7 @@ export function AppShell({ banners }: AppShellProps) {
         {/* https://tanstack.com/router/latest/docs/framework/react/api/router/outletComponent */}
         <Outlet />
       </main>
+      {/* The first launch is a guided flow with its own way out ("Plus tard"): no nav bar there. */}
       {pathname !== WELCOME_PATH && <NavBar />}
     </div>
   );
