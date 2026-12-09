@@ -5,6 +5,7 @@ import { useScreenWakeLock } from "../connection/hooks.ts";
 import { deviceStorage } from "../device/storage.ts";
 import { loadSoundState, nextSoundState, saveSoundState, type SoundState } from "../live/sound.ts";
 import { type LiveSource, useLiveSnapshot } from "../live/useLiveSession.ts";
+import { usePinchZoom } from "../live/usePinchZoom.ts";
 import { modeTitle, remainingSeconds } from "../state/babyphone.ts";
 import { useBabyphoneState, useNow } from "../state/hooks.ts";
 import { DayNightToggle } from "./DayNightToggle.tsx";
@@ -62,6 +63,10 @@ type LiveViewProps = {
  * if it is, "Caméra indisponible, son seul" when only the sound arrives, the button of the sound and the switch of the
  * day and the night. It keeps the screen on for as long as the live is open.
  *
+ * The zoom (`usePinchZoom`): the zone of the live is the whole screen of it, and the fingers magnify the image from 1 to
+ * 4 times, drag it, and bring it back to its size with a double touch. Only the video is magnified: the title, the
+ * messages and the buttons stay where they are, and a finger that goes down on a button is the button's.
+ *
  * The sound: the live tries to start with it. When the browser refuses, the image starts muted with a large "Toucher
  * pour le son", whose touch puts the sound on. The state of the button (on, muted for this live, muted and kept by the
  * device) starts from what the device kept. Unmuting happens inside the touch of the parent, which is what a browser
@@ -72,6 +77,8 @@ export function LiveView({ session }: LiveViewProps) {
   const { state, receivedAt } = useBabyphoneState();
   const now = useNow();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const zoneRef = useRef<HTMLDivElement>(null);
+  const zoom = usePinchZoom(zoneRef);
   const [sound, setSound] = useState<SoundState>(() => {
     const storage = deviceStorage();
     return storage === null ? "on" : loadSoundState(storage);
@@ -126,6 +133,12 @@ export function LiveView({ session }: LiveViewProps) {
       stale = true;
     };
   }, [receiving, stream]);
+
+  // A new stream (a new try of the live) starts unzoomed.
+  const resetZoom = zoom.reset;
+  useEffect(() => {
+    resetZoom();
+  }, [stream, resetZoom]);
 
   // Open, whatever it plays: connecting, playing, sound alone, or trying again.
   useScreenWakeLock(status !== "idle" && status !== "closed");
@@ -183,15 +196,17 @@ export function LiveView({ session }: LiveViewProps) {
         );
 
   return (
-    <div className={styles.live}>
+    <div ref={zoneRef} className={styles.live}>
       <div className={styles.stage}>
         {/* `playsInline`: on an iPhone, the video plays in the page and not in full screen. The sound is handled
             above (`muted` is a property of the element, React sets it). */}
         {/* https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/video#playsinline */}
         {/* https://developer.mozilla.org/en-US/docs/Web/CSS/filter-function/grayscale */}
+        {/* `style`: the zoom, on the video alone. */}
         <video
           ref={videoRef}
           className={night ? `${styles.video} ${styles.night}` : styles.video}
+          style={zoom.style}
           playsInline
           autoPlay
           muted={muted}

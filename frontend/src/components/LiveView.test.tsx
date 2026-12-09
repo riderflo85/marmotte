@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import type { StateOut } from "../api/generated";
 import { DURABLE_CUT_MS } from "../connection/diagnosis.ts";
 import { SOUND_KEPT_MUTED_KEY } from "../live/sound.ts";
+import { DOUBLE_TAP_MS } from "../live/usePinchZoom.ts";
 import { fakeLiveSource, type FakeLiveSource, fakeStream } from "../test/fakeLiveSource.ts";
 import { makeState } from "../test/stateFixture.ts";
 import { LiveView } from "./LiveView.tsx";
@@ -39,13 +40,108 @@ function renderLive(options: { source?: FakeLiveSource; state?: StateOut } = {})
   const source = options.source ?? fakeLiveSource();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(getStateQueryKey(), options.state ?? makeState({ mode: "sieste", service: "sieste" }));
-  const { container } = render(
+  const { container, unmount } = render(
     <QueryClientProvider client={queryClient}>
       <LiveView session={source} />
     </QueryClientProvider>,
   );
   const video = (): HTMLVideoElement => container.querySelector("video")!;
-  return { source, queryClient, video };
+  // The zone of the zoom is the root of the live. jsdom measures nothing: it is given 400 by 300 pixels at the top left.
+  const zone = container.firstElementChild as HTMLElement;
+  vi.spyOn(zone, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    width: 400,
+    height: 300,
+    right: 400,
+    bottom: 300,
+    toJSON: () => ({}),
+  });
+  return { source, queryClient, video, zone, unmount };
+}
+
+/**
+ * A finger on the screen, for the tests of the zoom. The page of the zoom takes a finger that goes down on the image
+ * with `setPointerCapture`, so its next events come to the zone; a finger that goes down on a button is not captured,
+ * and its next events stay on the button.
+ *
+ * https://developer.mozilla.org/en-US/docs/Web/API/Element/setPointerCapture
+ */
+function finger(zone: HTMLElement, video: HTMLElement, pointerId: number) {
+  let target: Element = zone;
+  const init = (x: number, y: number) => ({ pointerId, pointerType: "touch", clientX: x, clientY: y, button: 0 });
+  let at = { x: 0, y: 0 };
+  return {
+    /** Puts the finger down; `false` when the page called `preventDefault` on it. */
+    down(x: number, y: number, on: Element = video): boolean {
+      target = on === video ? zone : on;
+      at = { x, y };
+      return fireEvent.pointerDown(on, init(x, y));
+    },
+    move(x: number, y: number): void {
+      at = { x, y };
+      fireEvent.pointerMove(target, init(x, y));
+    },
+    up(): void {
+      fireEvent.pointerUp(target, init(at.x, at.y));
+      this.lostCapture();
+    },
+    cancel(): void {
+      fireEvent.pointerCancel(target, init(at.x, at.y));
+      this.lostCapture();
+    },
+    /** The browser lets go of the capture of a finger that lifts or is cancelled; a test can also make it happen alone. */
+    lostCapture(): void {
+      if (target === zone) {
+        fireEvent.lostPointerCapture(zone, init(at.x, at.y));
+      }
+    },
+  };
+}
+
+/** Gives the elements a `setPointerCapture` (jsdom has none), and counts its calls. */
+function stubPointerCapture(): Mock<(pointerId: number) => void> {
+  const setPointerCapture = vi.fn<(pointerId: number) => void>();
+  Object.defineProperty(Element.prototype, "setPointerCapture", { configurable: true, value: setPointerCapture });
+  onTestFinished(() => {
+    Reflect.deleteProperty(Element.prototype, "setPointerCapture");
+  });
+  return setPointerCapture;
+}
+
+/**
+ * Gives the page a `ResizeObserver` that the test drives, for the rest of the current test (jsdom has none): `report`
+ * tells the size of the zone, as the browser does (once when the observer starts, then at each change).
+ *
+ * https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver
+ */
+function stubResizeObserver() {
+  let callback: ResizeObserverCallback = () => {};
+  const observe = vi.fn<(target: Element) => void>();
+  const disconnect = vi.fn<() => void>();
+  class FakeResizeObserver {
+    constructor(onResize: ResizeObserverCallback) {
+      callback = onResize;
+    }
+    observe = observe;
+    unobserve = vi.fn();
+    disconnect = disconnect;
+  }
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return {
+    observe,
+    disconnect,
+    report(width: number, height: number): void {
+      act(() => {
+        callback([{ contentRect: { width, height } } as ResizeObserverEntry], {} as ResizeObserver);
+      });
+    },
+  };
 }
 
 /** Lets the promises settle (the rejection of a `play()` comes a moment after the call). */
@@ -577,6 +673,516 @@ describe("LiveView", () => {
 
       // THEN no lock is asked for
       expect(wakeLock.requested()).toBe(0);
+    });
+  });
+
+  describe("the zoom", () => {
+    /** What the image is shown with: `""` when it is not magnified. */
+    const transformOf = (video: HTMLVideoElement): string => video.style.transform;
+
+    beforeEach(() => {
+      // The double touch is a delay, and the tests do not wait for it.
+      vi.useFakeTimers();
+      stubPointerCapture();
+      stubPlay({ allowSound: true });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Two fingers spread on the middle of the image to 2 times their distance, then lifted: the image is 2x. */
+    function zoomTwice(zone: HTMLElement, video: HTMLElement): void {
+      const first = finger(zone, video, 1);
+      const second = finger(zone, video, 2);
+      first.down(150, 150);
+      second.down(250, 150);
+      first.move(100, 150);
+      second.move(300, 150);
+      first.up();
+      second.up();
+    }
+
+    /** A quick touch of the image with one finger. */
+    function tap(zone: HTMLElement, video: HTMLElement, x = 200, y = 150): void {
+      const one = finger(zone, video, 1);
+      one.down(x, y);
+      one.up();
+    }
+
+    it("two fingers magnify the image around the middle of the fingers", () => {
+      // GIVEN a live
+      const { zone, video } = renderLive();
+      expect(transformOf(video())).toBe("");
+      const first = finger(zone, video(), 1);
+      const second = finger(zone, video(), 2);
+
+      // WHEN two fingers 100 px apart spread to 200 px, around the middle of the image
+      first.down(150, 150);
+      second.down(250, 150);
+      first.move(100, 150);
+      second.move(300, 150);
+
+      // THEN the image is magnified 2 times, and the point under the fingers (the middle) has not moved
+      expect(transformOf(video())).toBe("translate(-200px, -150px) scale(2)");
+      // AND it is magnified from the top left corner of the zone, the origin the move is counted from
+      expect(video().style.transformOrigin).toBe("0px 0px");
+    });
+
+    it("scale stops at 4", () => {
+      // GIVEN two fingers close together
+      const { zone, video } = renderLive();
+      const first = finger(zone, video(), 1);
+      const second = finger(zone, video(), 2);
+      first.down(190, 150);
+      second.down(210, 150);
+
+      // WHEN they spread to ten times their distance
+      second.move(400, 150);
+
+      // THEN the image is magnified 4 times, and no more
+      expect(transformOf(video())).toContain("scale(4)");
+    });
+
+    it("the fingers that go together drag the image while they pinch", () => {
+      // GIVEN two fingers 100 px apart, around the middle
+      const { zone, video } = renderLive();
+      const first = finger(zone, video(), 1);
+      const second = finger(zone, video(), 2);
+      first.down(150, 150);
+      second.down(250, 150);
+
+      // WHEN they spread to 200 px and the middle of the two moves 20 px to the left
+      first.move(80, 150);
+      second.move(280, 150);
+
+      // THEN the image is magnified, and moved with them (the first point under the fingers follows them)
+      expect(transformOf(video())).toBe("translate(-220px, -150px) scale(2)");
+    });
+
+    it("one finger drags the magnified image, and it stops at the edges", () => {
+      // GIVEN an image magnified 2 times: it is moved by (-200, -150), the middle of its extent
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+      expect(transformOf(video())).toBe("translate(-200px, -150px) scale(2)");
+
+      // WHEN one finger drags it 50 px to the right
+      const one = finger(zone, video(), 3);
+      one.down(100, 100);
+      one.move(150, 100);
+
+      // THEN the image follows the finger
+      expect(transformOf(video())).toBe("translate(-150px, -150px) scale(2)");
+
+      // WHEN the finger goes far on, past the edge of the image
+      one.move(900, 100);
+
+      // THEN the image stops at its left edge: the zone stays covered
+      expect(transformOf(video())).toBe("translate(0px, -150px) scale(2)");
+    });
+
+    it("lifting one finger of a pinch leaves the other to drag, with no jump", () => {
+      // GIVEN two fingers that magnified the image 2 times and are still down
+      const { zone, video } = renderLive();
+      const first = finger(zone, video(), 1);
+      const second = finger(zone, video(), 2);
+      first.down(150, 150);
+      second.down(250, 150);
+      first.move(100, 150);
+      second.move(300, 150);
+
+      // WHEN the first is lifted, and the second drags 10 px to the left
+      first.up();
+      second.move(290, 150);
+
+      // THEN the image is still 2 times, moved by those 10 px only
+      expect(transformOf(video())).toBe("translate(-210px, -150px) scale(2)");
+    });
+
+    it("a third finger changes nothing", () => {
+      // GIVEN two fingers that magnified the image 2 times and are still down
+      const { zone, video } = renderLive();
+      const first = finger(zone, video(), 1);
+      const second = finger(zone, video(), 2);
+      first.down(150, 150);
+      second.down(250, 150);
+      first.move(100, 150);
+      second.move(300, 150);
+      const setPointerCapture = Element.prototype.setPointerCapture as unknown as Mock<(pointerId: number) => void>;
+      setPointerCapture.mockClear();
+
+      // WHEN a third finger goes down, moves far, and lifts
+      const third = finger(zone, video(), 3);
+      third.down(10, 10);
+      third.move(390, 290);
+      third.up();
+
+      // THEN the zoom is the same, and the zone did not capture it
+      expect(transformOf(video())).toBe("translate(-200px, -150px) scale(2)");
+      expect(setPointerCapture).not.toHaveBeenCalled();
+
+      // AND the two first fingers go on pinching: spread to 300 px, the image is magnified 3 times
+      first.move(50, 150);
+      second.move(350, 150);
+      expect(transformOf(video())).toBe("translate(-400px, -300px) scale(3)");
+    });
+
+    it("a finger cancelled in the middle of a pinch ends it, and the other drags with no jump", () => {
+      // GIVEN two fingers that magnified the image 2 times and are still down
+      const { zone, video } = renderLive();
+      const first = finger(zone, video(), 1);
+      const second = finger(zone, video(), 2);
+      first.down(150, 150);
+      second.down(250, 150);
+      first.move(100, 150);
+      second.move(300, 150);
+
+      // WHEN the browser cancels the first finger, and the second drags 10 px to the left
+      first.cancel();
+      second.move(290, 150);
+
+      // THEN the image is still 2 times, moved by those 10 px only
+      expect(transformOf(video())).toBe("translate(-210px, -150px) scale(2)");
+    });
+
+    it("a finger that loses its capture is let go", () => {
+      // GIVEN two fingers that magnified the image 2 times and are still down
+      const { zone, video } = renderLive();
+      const first = finger(zone, video(), 1);
+      const second = finger(zone, video(), 2);
+      first.down(150, 150);
+      second.down(250, 150);
+      first.move(100, 150);
+      second.move(300, 150);
+
+      // WHEN the second finger loses its capture with no end (the page took it, the zone left the document)
+      second.lostCapture();
+      first.move(110, 150);
+
+      // THEN only the first finger is followed: it drags the image by its 10 px, it does not pinch
+      expect(transformOf(video())).toBe("translate(-190px, -150px) scale(2)");
+    });
+
+    it("a finger whose capture fails is not followed", () => {
+      // GIVEN an image magnified, and a browser that refuses to capture the pointer 2 (it is no longer active)
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+      const setPointerCapture = Element.prototype.setPointerCapture as unknown as Mock<(pointerId: number) => void>;
+      setPointerCapture.mockImplementation((pointerId) => {
+        if (pointerId === 2) {
+          throw new DOMException("No active pointer with that id.", "NotFoundError");
+        }
+      });
+
+      // WHEN a finger goes down and drags, and the refused one goes down and moves far
+      const first = finger(zone, video(), 1);
+      const second = finger(zone, video(), 2);
+      first.down(100, 100);
+      second.down(300, 100);
+      second.move(390, 100);
+      first.move(130, 100);
+
+      // THEN the refused finger is left out: the first one drags the image alone, it does not pinch
+      expect(transformOf(video())).toBe("translate(-170px, -150px) scale(2)");
+    });
+
+    it("no panning at scale 1", () => {
+      // GIVEN a live that is not magnified
+      const { zone, video } = renderLive();
+
+      // WHEN one finger drags the image
+      const one = finger(zone, video(), 1);
+      one.down(100, 100);
+      one.move(300, 250);
+      one.up();
+
+      // THEN nothing moves
+      expect(transformOf(video())).toBe("");
+    });
+
+    it("double tap resets the zoom", () => {
+      // GIVEN an image magnified
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+      expect(transformOf(video())).toContain("scale(2)");
+
+      // WHEN the parent touches it twice, 100 ms apart
+      tap(zone, video());
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      tap(zone, video());
+
+      // THEN the image is back to its size
+      expect(transformOf(video())).toBe("");
+    });
+
+    it("a double tap is two touches in less than 300 ms", () => {
+      // GIVEN an image magnified
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+
+      // WHEN two touches come a little more than 300 ms apart
+      tap(zone, video());
+      act(() => {
+        vi.advanceTimersByTime(DOUBLE_TAP_MS + 1);
+      });
+      tap(zone, video());
+
+      // THEN they are two single touches: the image stays magnified
+      expect(DOUBLE_TAP_MS).toBe(300);
+      expect(transformOf(video())).toContain("scale(2)");
+
+      // WHEN a third touch comes just after the second
+      act(() => {
+        vi.advanceTimersByTime(DOUBLE_TAP_MS - 1);
+      });
+      tap(zone, video());
+
+      // THEN the second and the third make a double touch
+      expect(transformOf(video())).toBe("");
+    });
+
+    it("a single tap changes nothing, whatever the zoom", () => {
+      // GIVEN a live that is not magnified, then one that is
+      const { zone, video } = renderLive();
+      tap(zone, video());
+      expect(transformOf(video())).toBe("");
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      zoomTwice(zone, video());
+
+      // WHEN one touch comes, and nothing follows
+      tap(zone, video());
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+
+      // THEN the zoom is the same
+      expect(transformOf(video())).toBe("translate(-200px, -150px) scale(2)");
+    });
+
+    it("a drag is not a touch: two drags in a row do not reset", () => {
+      // GIVEN an image magnified
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+
+      // WHEN the parent drags it twice, 100 ms apart
+      for (const x of [100, 130]) {
+        const one = finger(zone, video(), 1);
+        one.down(x, 100);
+        one.move(x + 50, 100);
+        one.up();
+        act(() => {
+          vi.advanceTimersByTime(100);
+        });
+      }
+
+      // THEN it is still magnified
+      expect(transformOf(video())).toContain("scale(2)");
+    });
+
+    it("a touch that is cancelled is not a touch", () => {
+      // GIVEN an image magnified
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+
+      // WHEN a finger goes down and the browser cancels it (it keeps the touch for itself), then a touch comes
+      const cancelled = finger(zone, video(), 1);
+      cancelled.down(200, 150);
+      cancelled.cancel();
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      tap(zone, video());
+
+      // THEN only one touch counted: the image stays magnified
+      expect(transformOf(video())).toContain("scale(2)");
+    });
+
+    it("the two touches of a pinch do not make a double touch", () => {
+      // GIVEN an image magnified by a pinch, whose two fingers were lifted one after the other
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+
+      // WHEN a touch follows at once
+      tap(zone, video());
+
+      // THEN the pinch counted for no touch: this one is the first, and the image stays magnified
+      expect(transformOf(video())).toContain("scale(2)");
+    });
+
+    it("takes the fingers of the image by pointer capture", () => {
+      // GIVEN a live, and a browser that has pointer capture
+      const { zone, video } = renderLive();
+      const setPointerCapture = Element.prototype.setPointerCapture as unknown as Mock<(pointerId: number) => void>;
+
+      // WHEN a finger goes down on the image
+      finger(zone, video(), 7).down(100, 100);
+
+      // THEN the zone captures it, so that its moves are followed outside the zone too
+      expect(setPointerCapture).toHaveBeenCalledWith(7);
+    });
+
+    it("a new stream starts unzoomed", () => {
+      // GIVEN an image magnified
+      const { source, zone, video } = renderLive();
+      zoomTwice(zone, video());
+      expect(transformOf(video())).toContain("scale(2)");
+
+      // WHEN the live opens a new stream (a new try)
+      act(() => {
+        source.set({ stream: fakeStream() });
+      });
+
+      // THEN the image is back to its size
+      expect(transformOf(video())).toBe("");
+    });
+
+    it("leaves the zoom to the video only, not to what is shown over it", () => {
+      // GIVEN an image magnified
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+
+      // THEN the video carries the zoom, and nothing else in the zone has a style of its own (title, buttons, banners)
+      expect(transformOf(video())).toContain("scale(2)");
+      expect([...zone.querySelectorAll("[style]")]).toEqual([video()]);
+    });
+
+    it("the sound button still works, and its touches are the button's own", async () => {
+      // GIVEN an image magnified
+      const setPointerCapture = Element.prototype.setPointerCapture as unknown as Mock<(pointerId: number) => void>;
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+      setPointerCapture.mockClear();
+      const button = screen.getByRole("button", { name: "Son : activé" });
+
+      // WHEN a finger touches the button (down, up, click), twice in a row, and drags on it
+      const one = finger(zone, video(), 1);
+      const notPrevented = one.down(10, 10, button);
+      one.move(300, 200);
+      one.up();
+      fireEvent.click(button);
+      one.down(10, 10, button);
+      one.up();
+      fireEvent.click(screen.getByRole("button", { name: "Son : coupé pour ce live" }));
+      await settle();
+
+      // THEN the button works: it went from on to muted to kept muted
+      expect(screen.getByRole("button", { name: "Son : coupé et gardé" })).toBeInTheDocument();
+      // AND the page did not take the touch: no capture, no `preventDefault`, no drag, no double touch
+      expect(notPrevented).toBe(true);
+      expect(setPointerCapture).not.toHaveBeenCalled();
+      expect(transformOf(video())).toBe("translate(-200px, -150px) scale(2)");
+    });
+
+    it("touch for sound still works after a touch of the image", async () => {
+      // GIVEN a live that started muted because the browser refused the sound
+      vi.restoreAllMocks();
+      const policy = { allowSound: false };
+      stubPlay(policy);
+      const { zone, video } = renderLive();
+      await settle();
+      expect(video().muted).toBe(true);
+
+      // WHEN the parent touches the image once, then the prompt
+      tap(zone, video());
+      const setPointerCapture = Element.prototype.setPointerCapture as unknown as Mock<(pointerId: number) => void>;
+      setPointerCapture.mockClear();
+      policy.allowSound = true;
+      const prompt = screen.getByRole("button", { name: "Toucher pour le son" });
+      const one = finger(zone, video(), 1);
+      const notPrevented = one.down(200, 150, prompt);
+      one.up();
+      fireEvent.click(prompt);
+      await settle();
+
+      // THEN the touch of the prompt was its own (not captured, not prevented)
+      expect(notPrevented).toBe(true);
+      expect(setPointerCapture).not.toHaveBeenCalled();
+      // AND the sound is on, the prompt is gone, and the image has not been magnified
+      expect(video().muted).toBe(false);
+      expect(screen.queryByRole("button", { name: "Toucher pour le son" })).not.toBeInTheDocument();
+      expect(transformOf(video())).toBe("");
+    });
+
+    it("a zone that changes size (a phone turned) brings the image back to its size", () => {
+      // GIVEN an image magnified, and a browser that tells the size of the zone
+      const resize = stubResizeObserver();
+      const { zone, video } = renderLive();
+      expect(resize.observe).toHaveBeenCalledWith(zone);
+      resize.report(400, 300);
+      zoomTwice(zone, video());
+      expect(transformOf(video())).toContain("scale(2)");
+
+      // WHEN the browser tells the same size again, nothing changed
+      resize.report(400, 300);
+
+      // THEN the image stays magnified
+      expect(transformOf(video())).toContain("scale(2)");
+
+      // WHEN the zone changes size (the phone goes to landscape)
+      resize.report(300, 400);
+
+      // THEN the image is back to its size
+      expect(transformOf(video())).toBe("");
+    });
+
+    it("does not reset the zoom for the size the zone has when the observer starts", () => {
+      // GIVEN a browser that tells the size of the zone once the observer started, after a pinch
+      const resize = stubResizeObserver();
+      const { zone, video } = renderLive();
+      zoomTwice(zone, video());
+
+      // WHEN that first size comes
+      resize.report(400, 300);
+
+      // THEN the image stays magnified
+      expect(transformOf(video())).toContain("scale(2)");
+    });
+
+    it("stops observing the zone when the live goes away", () => {
+      // GIVEN a live whose zone is observed
+      const resize = stubResizeObserver();
+      const { unmount } = renderLive();
+      expect(resize.disconnect).not.toHaveBeenCalled();
+
+      // WHEN the live goes away
+      unmount();
+
+      // THEN the observer is disconnected
+      expect(resize.disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it("takes its listeners off the zone when the live goes away", () => {
+      // GIVEN a live, and a touch that waits for a second one
+      const { zone, video, unmount } = renderLive();
+      const removed: string[] = [];
+      const removeEventListener = zone.removeEventListener.bind(zone);
+      vi.spyOn(zone, "removeEventListener").mockImplementation((type, listener, options) => {
+        removed.push(type);
+        removeEventListener(type, listener, options);
+      });
+      const setTimer = vi.spyOn(globalThis, "setTimeout");
+      const clearTimer = vi.spyOn(globalThis, "clearTimeout");
+      tap(zone, video());
+      const waiting =
+        setTimer.mock.results[setTimer.mock.calls.findIndex(([, delay]) => delay === DOUBLE_TAP_MS)]?.value;
+      expect(waiting).toBeDefined();
+
+      // WHEN the live goes away
+      unmount();
+
+      // THEN the pointer events are no longer listened to, and the wait for the second touch is dropped
+      expect(removed.sort()).toEqual([
+        "lostpointercapture",
+        "pointercancel",
+        "pointerdown",
+        "pointermove",
+        "pointerup",
+      ]);
+      expect(clearTimer).toHaveBeenCalledWith(waiting);
     });
   });
 });

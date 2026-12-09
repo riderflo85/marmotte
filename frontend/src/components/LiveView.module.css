@@ -7,6 +7,12 @@
   overflow: hidden;
   background: #000;
   color: #fff;
+  /* The zone of the zoom: the fingers on it are the app's (two to magnify, one to drag), not the page's, which would
+     scroll or zoom itself. The buttons over the image are inside it, and still get their taps (`usePinchZoom`). */
+  /* https://developer.mozilla.org/en-US/docs/Web/CSS/touch-action */
+  touch-action: none;
+  /* A drag with a mouse does not select the title. */
+  user-select: none;
 }
 
 /* The zone of the image. */
