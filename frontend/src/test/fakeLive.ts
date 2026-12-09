@@ -1,6 +1,6 @@
 import { onTestFinished, vi } from "vitest";
 
-import { fakeApi, useFakeApi } from "./fakeApi.ts";
+import { fakeApi, type FakeRoute, useFakeApi } from "./fakeApi.ts";
 import { type FakeWebRtc, fakeWebRtc } from "./fakeWebRtc.ts";
 
 /** What `stubLive` gives: the fake WebRTC, and the relay the live talks to. */
@@ -16,8 +16,11 @@ export type FakeLive = FakeWebRtc & {
  * (`useLiveSession` builds its session with the browser's `RTCPeerConnection` and `MediaStream`, and the relay is
  * asked by the generated client): the browser's connection and stream are those of `fakeWebRtc`, and the relay answers
  * `answer` (with video at first). Call it inside the test, before the app renders.
+ *
+ * `extraRoutes` is what the babyphone answers to the other requests of the screen (`useFakeApi` takes the same routes):
+ * a screen that shows the live and asks for something else too gets both from the one fake API.
  */
-export function stubLive(): FakeLive {
+export function stubLive(extraRoutes: Record<string, FakeRoute> = {}): FakeLive {
   const webrtc = fakeWebRtc();
   const live: FakeLive = { ...webrtc, answer: { sdp: "v=0 answer", video: true }, offers: [] };
   // `new RTCPeerConnection(config)` gives the object the constructor returns, when it is an object.
@@ -37,7 +40,8 @@ export function stubLive(): FakeLive {
       }
     },
   );
-  const routes = {
+  const routes: Record<string, FakeRoute> = {
+    ...extraRoutes,
     "POST /api/live/offer": async (request: Request): Promise<Response> => {
       const { sdp } = (await request.json()) as { sdp: string };
       live.offers.push(sdp);

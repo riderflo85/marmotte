@@ -1,21 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { ApiRefusal, isUnreachable } from "../api/client.ts";
+import { failureText } from "../api/failureText.ts";
 import { DayNight } from "../api/generated";
 import { getPreferencesQueryKey, patchPreferencesMutation } from "../api/generated/@tanstack/react-query.gen";
-import { refusalText } from "../api/refusals.ts";
 import { useBabyphoneState } from "../state/hooks.ts";
 import styles from "./DayNightToggle.module.css";
 
 /** What the parent reads when the change did not go through (provisional texts: lot 12). */
-function failureText(error: unknown): string {
-  if (error instanceof ApiRefusal) {
-    return refusalText(error.code);
-  }
-  if (isUnreachable(error)) {
-    return "Le babyphone ne répond pas. Réessaie.";
-  }
-  return "Le changement n'a pas été pris en compte. Réessaie.";
+function changeFailureText(error: unknown): string {
+  return failureText(
+    error,
+    "Le changement n'a pas été pris en compte. Réessaie.",
+    "Le babyphone ne répond pas. Réessaie.",
+  );
 }
 
 /**
@@ -69,7 +66,7 @@ export function DayNightToggle() {
       </div>
       {mutation.isError && (
         <p role="alert" className={styles.error}>
-          {failureText(mutation.error)}
+          {changeFailureText(mutation.error)}
         </p>
       )}
     </div>

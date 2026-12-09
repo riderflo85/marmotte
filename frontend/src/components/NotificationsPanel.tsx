@@ -1,9 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiRefusal, isUnreachable } from "../api/client.ts";
+import { failureText } from "../api/failureText.ts";
 import { getVapidKeyOptions, queueTestNotificationMutation } from "../api/generated/@tanstack/react-query.gen";
-import { refusalText } from "../api/refusals.ts";
 import {
   type EnableResult,
   enableNotifications,
@@ -40,17 +39,6 @@ function sentText(recipients: number): string {
     return "Test créé, mais aucun appareil ne peut le recevoir.";
   }
   return `Test envoyé à ${recipients} ${recipients === 1 ? "appareil" : "appareils"}.`;
-}
-
-/** What the parent reads when the test did not go. */
-function testFailureText(error: unknown): string {
-  if (error instanceof ApiRefusal) {
-    return refusalText(error.code);
-  }
-  if (isUnreachable(error)) {
-    return "Le babyphone ne répond pas.";
-  }
-  return "Le test n'a pas pu être envoyé. Réessaie.";
 }
 
 type NotificationsPanelProps = {
@@ -124,16 +112,16 @@ export function NotificationsPanel({ name, platform, env, onEnabled }: Notificat
     state = "Les notifications ne sont pas encore activées sur cet appareil.";
   }
   // A refusal that leaves the permission held as refused is already said by the state: it is not said twice.
-  const failureText = failure === null || (blocked && failure === "denied") ? null : FAILURE_TEXT[failure];
+  const enableFailureText = failure === null || (blocked && failure === "denied") ? null : FAILURE_TEXT[failure];
 
   return (
     <div className={styles.panel}>
       <p role="status" className={styles.state}>
         {state}
       </p>
-      {failureText !== null && (
+      {enableFailureText !== null && (
         <p role="alert" className={styles.problem}>
-          {failureText}
+          {enableFailureText}
         </p>
       )}
       {canEnable && (
@@ -149,7 +137,7 @@ export function NotificationsPanel({ name, platform, env, onEnabled }: Notificat
       {enabled && test.isSuccess && <p role="status">{sentText(test.data.recipients)}</p>}
       {enabled && test.isError && (
         <p role="alert" className={styles.problem}>
-          {testFailureText(test.error)}
+          {failureText(test.error, "Le test n'a pas pu être envoyé. Réessaie.")}
         </p>
       )}
     </div>
