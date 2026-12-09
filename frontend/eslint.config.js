@@ -17,8 +17,16 @@ export default defineConfig([
       reactHooks.configs.flat.recommended,
       reactRefresh.configs.vite,
     ],
-    languageOptions: {
-      globals: globals.browser,
-    },
+  },
+  // The pages and the tests run in a browser; the service worker runs in a worker, which has no `window` or `document`:
+  // ESLint must flag their use there, and know `self`, `clients` and `registration`.
+  {
+    files: ["**/*.{ts,tsx}"],
+    ignores: ["src/sw.ts"],
+    languageOptions: { globals: globals.browser },
+  },
+  {
+    files: ["src/sw.ts"],
+    languageOptions: { globals: globals.serviceworker },
   },
 ]);

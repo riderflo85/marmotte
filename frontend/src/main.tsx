@@ -4,6 +4,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
 import { configureApiClient } from "./api/client.ts";
+import { registerAppServiceWorker } from "./pwa/update.ts";
 import { createAppRouter } from "./router.tsx";
 import { queryClient } from "./services.ts";
 import "./styles/variables.css";
@@ -21,6 +22,10 @@ const QueryDevtools = import.meta.env.DEV
   : null;
 
 configureApiClient();
+
+// The service worker keeps the app for a start without a network, and shows the notifications.
+// https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API
+registerAppServiceWorker();
 
 const router = createAppRouter(queryClient);
 
