@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { configureApiClient } from "./api/client.ts";
 import { startConnectionMonitor } from "./connection/monitor.ts";
 import { installAudioUnlock } from "./connection/webAudioAlarm.ts";
+import { captureInstallPrompt } from "./device/install.ts";
 import { registerAppServiceWorker } from "./pwa/update.ts";
 import { createAppRouter } from "./router.tsx";
 import { alarm, alarmPlayer, queryClient, stateStream } from "./services.ts";
@@ -28,6 +29,10 @@ configureApiClient();
 // The service worker keeps the app for a start without a network, and shows the notifications.
 // https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API
 registerAppServiceWorker();
+
+// The browser offers to install the app once, soon after the page loads: the first launch shows "Installer" only if the
+// offer was kept, so it is captured here, before any screen.
+captureInstallPrompt();
 
 // The state of the babyphone arrives by a stream that writes each state into the cache of the answers.
 stateStream.start();

@@ -1,0 +1,107 @@
+.flow {
+  display: flex;
+  flex-direction: column;
+  max-width: 32rem;
+  margin: 0 auto;
+}
+
+.flow p,
+.flow ol {
+  margin: 0 0 var(--space-3);
+}
+
+.flow h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-lg);
+}
+
+/* The title takes the focus after each step, for a screen reader: no ring on a title that is not a control. */
+.flow h2:focus {
+  outline: none;
+}
+
+.progress {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.guide {
+  padding-left: var(--space-6);
+}
+
+.guide li {
+  margin-bottom: var(--space-2);
+}
+
+/* What is lost by going on without the installation. */
+.warning {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--color-warning);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+/* Under the panel of the notifications; `.flow p` has the higher weight, so the margin names the flow. */
+.flow .advice {
+  margin-top: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+  font-weight: 600;
+}
+
+.field input {
+  min-height: var(--tap-size);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.primary,
+.secondary {
+  min-height: var(--tap-size);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.primary {
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  font-weight: 600;
+}
+
+.secondary {
+  background: transparent;
+  color: var(--color-primary);
+}
+
+.primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.primary:focus-visible,
+.secondary:focus-visible,
+.field input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}

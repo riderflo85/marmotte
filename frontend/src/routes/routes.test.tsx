@@ -115,6 +115,41 @@ describe("the nav bar", () => {
   });
 });
 
+describe("the welcome screen", () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it("has no nav bar: the first launch is a guided flow", async () => {
+    // GIVEN / WHEN the app opens on the first launch
+    await renderAt("/welcome");
+    await screen.findByRole("heading", { level: 1, name: "Bienvenue" });
+
+    // THEN the nav bar is not there (the flow has its own way out), and the header is
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(screen.getByText("Marmotte")).toBeInTheDocument();
+  });
+
+  it("has the nav bar back once the flow is over", async () => {
+    // GIVEN the first launch
+    const { router } = await renderAt("/welcome");
+    await screen.findByRole("heading", { level: 1, name: "Bienvenue" });
+
+    // WHEN the parent goes through it: no installation, the proposed name, "Plus tard"
+    fireEvent.click(screen.getByRole("button", { name: "Continuer sans installer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Plus tard" }));
+    });
+
+    // THEN the app is on the state screen, with its nav bar, and the first launch is remembered
+    expect(await screen.findByRole("heading", { level: 1, name: "État" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/");
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
+    expect(localStorage.getItem("marmotte.welcomeDone")).toBe("true");
+  });
+});
+
 describe("the live in the layout of the state and the live", () => {
   it.each([["/"], ["/live"]])("wide screen shows the state and the live side by side: %s", async (path) => {
     // GIVEN a tablet or a PC, the babyphone in the Sieste

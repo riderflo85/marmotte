@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { WelcomeScreen } from "../components/WelcomeScreen.tsx";
+
 // https://tanstack.com/router/latest/docs/framework/react/routing/file-based-routing
-export const Route = createFileRoute("/welcome")({ component: () => <h1>Bienvenue</h1> });
+export const Route = createFileRoute("/welcome")({ component: WelcomeScreen });
