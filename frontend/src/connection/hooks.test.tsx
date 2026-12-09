@@ -1,9 +1,17 @@
-import { act, renderHook } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { StateStream } from "../state/stateStream.ts";
+import { useFakeApi } from "../test/fakeApi.ts";
+import { fakeEventSources } from "../test/fakeEventSource.ts";
+import { fakePage } from "../test/fakePage.ts";
+import { makeState } from "../test/stateFixture.ts";
 import { AlarmController, type AlarmInput, type AlarmPlayer } from "./alarm.ts";
 import { DURABLE_CUT_MS } from "./diagnosis.ts";
-import { useAlarm, useOnline, useScreenWakeLock } from "./hooks.ts";
+import { useAlarm, useBabyphoneSilent, useOnline, usePageVisible, useScreenWakeLock } from "./hooks.ts";
 
 /** Makes `navigator.onLine` say what the test wants, and puts it back at the end. */
 function setOnLine(value: boolean): void {
@@ -173,5 +181,153 @@ describe("useScreenWakeLock", () => {
 
     // THEN the lock is released
     await vi.waitFor(() => expect(released()).toBe(1));
+  });
+});
+
+describe("usePageVisible", () => {
+  it("follows the visibility of the page", () => {
+    // GIVEN a page that is in front
+    const page = fakePage();
+    const { result } = renderHook(() => usePageVisible(page.doc));
+    expect(result.current).toBe(true);
+
+    // WHEN the app goes to the background
+    act(() => {
+      page.hide();
+    });
+
+    // THEN the hook says the page is hidden
+    expect(result.current).toBe(false);
+
+    // WHEN it comes back
+    act(() => {
+      page.show();
+    });
+
+    // THEN the hook says the page is visible
+    expect(result.current).toBe(true);
+  });
+
+  it("stops listening when the component goes away", () => {
+    // GIVEN a hook that listens to a page
+    const page = fakePage();
+    const added = vi.spyOn(page.doc, "addEventListener");
+    const removed = vi.spyOn(page.doc, "removeEventListener");
+    const { unmount } = renderHook(() => usePageVisible(page.doc));
+
+    // WHEN the component goes away
+    unmount();
+
+    // THEN it removed the very listener it added, and only that one
+    expect(added.mock.calls).toHaveLength(1);
+    expect(removed.mock.calls).toHaveLength(1);
+    expect(added.mock.calls[0]![0]).toBe("visibilitychange");
+    expect(removed.mock.calls[0]![0]).toBe("visibilitychange");
+    expect(removed.mock.calls[0]![1]).toBe(added.mock.calls[0]![1]);
+  });
+});
+
+describe("useBabyphoneSilent", () => {
+  /** A stream on a fake source, started, and a cache for it; `useFakeApi` answers the first read of the state. */
+  function setup(stateRoute: Parameters<typeof useFakeApi>[0]["GET /api/state"]) {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- test helper, not a hook
+    useFakeApi({ "GET /api/state": stateRoute });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const sources = fakeEventSources();
+    const stream = new StateStream(queryClient, { createEventSource: sources.create });
+    stream.start();
+    onTestFinished(() => stream.stop());
+    function Wrapper({ children }: { children: ReactNode }) {
+      return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    }
+    return { queryClient, sources, stream, wrapper: Wrapper };
+  }
+
+  it("is false while the stream connects and nothing has failed", () => {
+    // GIVEN a stream that is connecting and a state that is being read
+    const { stream, wrapper } = setup({ body: makeState() });
+
+    // WHEN a component asks
+    const { result } = renderHook(() => useBabyphoneSilent(stream), { wrapper });
+
+    // THEN the babyphone is not called silent yet
+    expect(result.current).toBe(false);
+  });
+
+  it("is false while the stream is live", () => {
+    // GIVEN a stream that received a state
+    const { stream, sources, queryClient, wrapper } = setup({ body: makeState() });
+    sources.instances[0]!.emit(makeState());
+    expect(queryClient.getQueryData(getStateQueryKey())).toBeDefined();
+
+    // WHEN a component asks
+    const { result } = renderHook(() => useBabyphoneSilent(stream), { wrapper });
+
+    // THEN the babyphone answers
+    expect(result.current).toBe(false);
+  });
+
+  it("is true when the stream is silent", () => {
+    // GIVEN a stream that was live, then said nothing for 20 s
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { stream, sources, wrapper } = setup({ body: makeState() });
+    sources.instances[0]!.emit(makeState());
+    const { result } = renderHook(() => useBabyphoneSilent(stream), { wrapper });
+    expect(result.current).toBe(false);
+
+    // WHEN the silence lasts
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+
+    // THEN the babyphone is silent
+    expect(result.current).toBe(true);
+  });
+
+  it("is true when the babyphone was never reached and the first read failed", async () => {
+    // GIVEN a babyphone that never answered since the app opened: the read of its state fails
+    const { stream, wrapper } = setup({ status: 500 });
+
+    // WHEN a component asks
+    const { result } = renderHook(() => useBabyphoneSilent(stream), { wrapper });
+
+    // THEN, once the read has failed, the babyphone is silent
+    await waitFor(() => expect(result.current).toBe(true));
+  });
+
+  it("is false when a later read of the state fails but the stream has reached the babyphone", async () => {
+    // GIVEN a stream that reached the babyphone, whose state is in the cache
+    const { stream, sources, queryClient, wrapper } = setup({ status: 500 });
+    sources.instances[0]!.emit(makeState());
+    const { result } = renderHook(() => useBabyphoneSilent(stream), { wrapper });
+    expect(result.current).toBe(false);
+
+    // WHEN the state is read again, and the read fails (the cache keeps the state the stream wrote)
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: getStateQueryKey() });
+    });
+    await waitFor(() => expect(queryClient.getQueryState(getStateQueryKey())?.status).toBe("error"));
+
+    // THEN the babyphone is not silent: the stream reached it
+    expect(result.current).toBe(false);
+  });
+
+  it("is false when the first read failed but the stream has reached the babyphone", async () => {
+    // GIVEN a first read that fails, and a stream that then receives a state
+    const { stream, sources, queryClient, wrapper } = setup({ status: 500 });
+    const { result } = renderHook(() => useBabyphoneSilent(stream), { wrapper });
+    await waitFor(() => expect(result.current).toBe(true));
+
+    // WHEN the stream brings a state
+    act(() => {
+      sources.instances[0]!.emit(makeState());
+    });
+
+    // THEN the babyphone has answered: it is not silent
+    expect(queryClient.getQueryData(getStateQueryKey())).toBeDefined();
+    expect(result.current).toBe(false);
   });
 });

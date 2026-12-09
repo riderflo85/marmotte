@@ -1,0 +1,68 @@
+/* A phone on the live: the live alone, to the edges of the room the shell leaves (`data-bleed`). */
+.phoneLive {
+  height: 100%;
+}
+
+/* A phone turned sideways (low and wide): the live takes the whole screen, over the shell. A message of the shell that
+   must be seen (the alarm) has to sit above it. */
+@media (orientation: landscape) and (max-height: 599px) {
+  .phoneLive {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    height: auto;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: #000;
+  }
+}
+
+/* A tablet or a PC: the live on the left, the state on the right. */
+.wide {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+  gap: var(--space-4);
+  height: 100%;
+}
+
+.livePane {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: #000;
+}
+
+.screen {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* The pane when the live does not run by itself: one large button. */
+.viewLive {
+  min-height: 4rem;
+  padding: var(--space-4) var(--space-8);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.viewLive:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+/* A heading for the screen readers, which the eyes do not need (the mode is already written over the image). */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

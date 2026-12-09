@@ -15,6 +15,11 @@ export const DURABLE_CUT_MS = 120_000;
  */
 export type Problem = "device-offline" | "babyphone-silent" | "live-broken" | "image-frozen";
 
+/** Whether a cause lies in the live itself (the device and the babyphone are fine, the live is what does not come). */
+export function isLiveProblem(problem: Problem): boolean {
+  return problem === "live-broken" || problem === "image-frozen";
+}
+
 /** What the live shows: nothing wrong, a live that does not come, or an image that stopped. */
 export type LiveTrouble = "none" | "broken" | "frozen";
 

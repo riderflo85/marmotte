@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { alarm as appAlarm } from "../services.ts";
+import { alarm as appAlarm, stateStream } from "../services.ts";
+import { useBabyphoneState, useStreamSnapshot } from "../state/hooks.ts";
+import type { StateStream } from "../state/stateStream.ts";
 import type { AlarmController, AlarmSnapshot } from "./alarm.ts";
 import { ScreenWakeLock } from "./wakeLock.ts";
 
@@ -28,6 +30,39 @@ function subscribeToOnline(listener: () => void): () => void {
  */
 export function useOnline(): boolean {
   return useSyncExternalStore(subscribeToOnline, () => navigator.onLine);
+}
+
+/**
+ * Whether the page is in front (`true`) or in the background (`false`: another app, a locked screen, another tab),
+ * from `document.visibilityState` and its event. `page` is the document of the app; a test gives its own.
+ *
+ * https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilityState
+ * https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event
+ * https://react.dev/reference/react/useSyncExternalStore
+ */
+export function usePageVisible(page: Document = document): boolean {
+  // `subscribe` must keep its identity while the page is the same, or React would subscribe again at each render.
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      page.addEventListener("visibilitychange", listener);
+      return () => page.removeEventListener("visibilitychange", listener);
+    },
+    [page],
+  );
+  return useSyncExternalStore(subscribe, () => page.visibilityState === "visible");
+}
+
+/**
+ * Whether the babyphone counts as silent for `diagnose` (`babyphoneSilent`): its stream said nothing for too long, or
+ * it was never reached since the app opened and the read of its state failed (there is no stream message to wait for:
+ * the cut shows at once, instead of "reconnecting" for ever). `stream` is the one of the app; a test gives its own.
+ *
+ * https://react.dev/reference/react/useSyncExternalStore
+ */
+export function useBabyphoneSilent(stream: StateStream = stateStream): boolean {
+  const { status, reachedSinceOpening } = useStreamSnapshot(stream);
+  const { isError } = useBabyphoneState();
+  return status === "silent" || (!reachedSinceOpening && isError);
 }
 
 /**

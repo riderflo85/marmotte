@@ -39,3 +39,8 @@
   padding-left: calc(var(--space-4) + env(safe-area-inset-left));
   padding-right: calc(var(--space-4) + env(safe-area-inset-right));
 }
+
+/* A screen that takes all the room, to the edges (the live of a phone), marks its root with `data-bleed`. */
+.content:has(> [data-bleed]) {
+  padding: 0;
+}

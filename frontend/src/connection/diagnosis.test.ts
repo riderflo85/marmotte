@@ -7,6 +7,7 @@ import {
   DURABLE_CUT_MS,
   durableCutMessage,
   isDurableCut,
+  isLiveProblem,
   problemMessage,
   type Problem,
 } from "./diagnosis.ts";
@@ -109,5 +110,19 @@ describe("isDurableCut", () => {
     // GIVEN no cut at all
     // THEN it is not durable, whatever the time
     expect(isDurableCut(null, 10 * DURABLE_CUT_MS)).toBe(false);
+  });
+});
+
+describe("isLiveProblem", () => {
+  it.each([
+    ["device-offline", false],
+    ["babyphone-silent", false],
+    ["live-broken", true],
+    ["image-frozen", true],
+  ] as const)("tells whether %s lies in the live", (problem, expected) => {
+    // GIVEN a cause
+    // WHEN asked whether the live is what is wrong
+    // THEN only a live that does not come, or an image that stopped, says yes
+    expect(isLiveProblem(problem)).toBe(expected);
   });
 });

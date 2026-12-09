@@ -1,0 +1,50 @@
+.toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.group {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.6);
+  border-radius: var(--radius);
+  background: rgb(0 0 0 / 0.55);
+}
+
+.option {
+  min-width: var(--tap-size);
+  min-height: var(--tap-size);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+
+/* The position the camera is in. */
+.option[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.9);
+  color: #000;
+  font-weight: 600;
+}
+
+.option:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.option:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+
+.error {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-danger);
+  color: var(--color-danger-text);
+  font-size: var(--text-sm);
+}
