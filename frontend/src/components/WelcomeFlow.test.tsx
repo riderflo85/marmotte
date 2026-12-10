@@ -97,20 +97,98 @@ describe("WelcomeFlow", () => {
     expect(nameField()).toHaveValue("x".repeat(40));
   });
 
-  it("proposes the name that the device already has before the one of its kind", () => {
-    // GIVEN a device that already has a name
+  it("starts at the notifications when the device already has a name, whatever the platform", () => {
+    // GIVEN a parent who confirmed the name before the page reloaded (the device kept it)
     const push = makeFakePush();
     setDeviceName(localStorage, "Chambre");
 
-    // WHEN the first launch shows the name
+    // WHEN the first launch shows, on an app in a tab then on an installed one
+    for (const platform of [DESKTOP, IPHONE_INSTALLED]) {
+      const { unmount } = render(
+        <QueryClientProvider client={push.queryClient}>
+          <WelcomeFlow onDone={vi.fn()} platform={platform} env={push.env} />
+        </QueryClientProvider>,
+      );
+
+      // THEN it resumes at the notifications: the name and the installation are not asked again
+      expect(screen.getByRole("heading", { name: "Les notifications" })).toBeInTheDocument();
+      expect(screen.queryByLabelText("Nom de l'appareil")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Continuer sans installer" })).not.toBeInTheDocument();
+      // AND the last step is the one that counts
+      expect(screen.getByText(platform.installed ? "Étape 2 sur 2" : "Étape 3 sur 3")).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("registers the device under the name it already has", async () => {
+    // GIVEN a babyphone that records the registration, and a device that kept the name "Chambre"
+    let body: unknown;
+    useFakeApi({
+      ...pushRoutes(),
+      "POST /api/notifications/subscriptions": async (request) => {
+        body = await request.json();
+        return Response.json({ phone_id: 4, receives_alerts: true }, { status: 201 });
+      },
+    });
+    const push = makeFakePush();
+    setDeviceName(localStorage, "Chambre");
     render(
       <QueryClientProvider client={push.queryClient}>
         <WelcomeFlow onDone={vi.fn()} platform={IPHONE_INSTALLED} env={push.env} />
       </QueryClientProvider>,
     );
 
-    // THEN that one is proposed
-    expect(nameField()).toHaveValue("Chambre");
+    // WHEN the parent taps "Activer" on the step where the reload left them
+    fireEvent.click(screen.getByRole("button", { name: "Activer" }));
+
+    // THEN the babyphone gets the name that was kept
+    expect(await screen.findByRole("button", { name: "Envoyer un test" })).toBeInTheDocument();
+    expect(body).toMatchObject({ name: "Chambre" });
+  });
+
+  it("comes back to the notifications after a reload, once the name was confirmed", () => {
+    // GIVEN a parent who confirmed the name on the step of the name
+    useFakeApi(pushRoutes());
+    const push = makeFakePush();
+    const flow = (
+      <QueryClientProvider client={push.queryClient}>
+        <WelcomeFlow onDone={vi.fn()} platform={IPHONE_INSTALLED} env={push.env} />
+      </QueryClientProvider>
+    );
+    const first = render(flow);
+    fireEvent.change(nameField(), { target: { value: "Salon" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+
+    // WHEN the page reloads (a notification opened its address): the flow is rendered anew, on the same storage
+    first.unmount();
+    render(flow);
+
+    // THEN the parent is back at the notifications, not at the name
+    expect(screen.getByRole("heading", { name: "Les notifications" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Nom de l'appareil")).not.toBeInTheDocument();
+  });
+
+  it("starts at the first step when the device has no name, or a name that is only spaces", () => {
+    // GIVEN a device that kept nothing, then one whose name is blank
+    const push = makeFakePush();
+    for (const kept of [null, "   "]) {
+      localStorage.clear();
+      if (kept !== null) {
+        setDeviceName(localStorage, kept);
+      }
+
+      // WHEN the first launch shows, installed
+      const { unmount } = render(
+        <QueryClientProvider client={push.queryClient}>
+          <WelcomeFlow onDone={vi.fn()} platform={IPHONE_INSTALLED} env={push.env} />
+        </QueryClientProvider>,
+      );
+
+      // THEN it starts at the name, which is the proposed one
+      expect(screen.getByRole("heading", { name: "Le nom de cet appareil" })).toBeInTheDocument();
+      expect(nameField()).toHaveValue("iPhone");
+      unmount();
+    }
   });
 
   it("will not go on with an empty name", () => {

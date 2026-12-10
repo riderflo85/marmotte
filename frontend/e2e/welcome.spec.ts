@@ -52,8 +52,16 @@ test("computer: install hint, name, later, then the state", async ({ page, brows
   await expect(page.getByLabel("Nom de l'appareil")).toHaveValue(PROPOSED_NAME.desktop);
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
 
-  // Whatever the browser says of the notifications (a headless one refuses them), the parent can put them off.
+  // The page reloads (on iOS, touching a notification opens the address of the app itself): the opening sends it back to
+  // the welcome, which resumes at the notifications instead of asking the name again.
+  // https://playwright.dev/docs/api/class-page#page-reload
   await expect(page.getByRole("heading", { name: "Les notifications" })).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(/\/welcome$/);
+  await expect(page.getByRole("heading", { name: "Les notifications" })).toBeVisible();
+  await expect(page.getByLabel("Nom de l'appareil")).toHaveCount(0);
+
+  // Whatever the browser says of the notifications (a headless one refuses them), the parent can put them off.
   await page.getByRole("button", { name: "Plus tard" }).click();
 
   await expect(page).toHaveURL(/\/$/);

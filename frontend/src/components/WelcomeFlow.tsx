@@ -11,13 +11,11 @@ import {
 import { promptInstall } from "../device/install.ts";
 import { notificationsEnabled, type PushEnv } from "../device/notifications.ts";
 import { defaultDeviceName, detectCurrentPlatform, type Platform } from "../device/platform.ts";
+import { firstWelcomeStep, welcomeSteps } from "../device/welcomeSteps.ts";
 import { NotificationsPanel } from "./NotificationsPanel.tsx";
 import { useCanPromptInstall } from "./useCanPromptInstall.ts";
 import { usePushEnv } from "./usePushEnv.ts";
 import styles from "./WelcomeFlow.module.css";
-
-/** The steps of the first launch, in order. */
-type Step = "install" | "name" | "notifications";
 
 type InstallStepProps = {
   /** The device this runs on: an iPhone or an iPad in Safari gets the guide of the installation. */
@@ -87,18 +85,22 @@ type WelcomeFlowProps = {
  * 3. the notifications, with "Plus tard" for those who do not want them now.
  *
  * The name goes to the device storage as soon as it is chosen; the end of the flow remembers that the first launch is
- * over, then tells `onDone`.
+ * over, then tells `onDone`. A page that reloads before the end (on iOS, touching a notification opens the address of
+ * the app itself) resumes where the parent was: a device that kept a name starts at the notifications.
  */
 export function WelcomeFlow({ onDone, platform, env }: WelcomeFlowProps) {
   const pushEnv = usePushEnv(env);
   const [device] = useState<Platform>(() => platform ?? detectCurrentPlatform());
-  const [steps] = useState<Step[]>(() =>
-    device.installed ? ["name", "notifications"] : ["install", "name", "notifications"],
+  // The name that the device kept: the parent confirmed it (the name step is the only one that stores it) before a reload.
+  const [storedName] = useState<string | null>(() => {
+    const stored = pushEnv.storage === null ? null : getDeviceName(pushEnv.storage);
+    return stored === null || cleanDeviceName(stored) === "" ? null : cleanDeviceName(stored);
+  });
+  const [steps] = useState(() => welcomeSteps(device.installed));
+  const [index, setIndex] = useState(() =>
+    steps.indexOf(firstWelcomeStep({ installed: device.installed, nameStored: storedName !== null })),
   );
-  const [index, setIndex] = useState(0);
-  const [name, setName] = useState<string>(
-    () => (pushEnv.storage === null ? null : getDeviceName(pushEnv.storage)) ?? defaultDeviceName(device.kind),
-  );
+  const [name, setName] = useState<string>(() => storedName ?? defaultDeviceName(device.kind));
   const [enabled, setEnabled] = useState<boolean>(() => notificationsEnabled(pushEnv));
   const step = steps[index];
 
