@@ -114,6 +114,14 @@ describe("formatDuration", () => {
     [90, "1 min 30"],
     [125, "2 min 5"],
     [120, "2 min"],
+    [3599, "59 min 59"],
+    [3600, "1 h"],
+    [3659, "1 h"],
+    [3660, "1 h 01"],
+    [29_100, "8 h 05"],
+    [28_800, "8 h"],
+    [37_800, "10 h 30"],
+    [90_000, "25 h"],
   ])("writes %i s as « %s »", (seconds, text) => {
     // GIVEN a number of seconds
     // WHEN it is written

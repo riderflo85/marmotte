@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import { fakeEventSources, FakeEventSource } from "../test/fakeEventSource.ts";
 import { makeState } from "../test/stateFixture.ts";
-import { SSE_SILENCE_MS, StateStream, SUSPENDED_GAP_MS } from "./stateStream.ts";
+import {
+  isOldState,
+  isReconnecting,
+  SSE_SILENCE_MS,
+  StateStream,
+  type StreamSnapshot,
+  SUSPENDED_GAP_MS,
+} from "./stateStream.ts";
 
 /** The instant the fake clock starts at (a test only reads differences). */
 const START = new Date("2026-12-09T10:00:00Z");
@@ -487,5 +494,39 @@ describe("StateStream", () => {
 
     // THEN it hears nothing more
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("what the stream says of the state that the screens show", () => {
+  const CASES: [string, StreamSnapshot, { old: boolean; reconnecting: boolean }][] = [
+    ["live", { status: "live", lastMessageAt: 1_000, reachedSinceOpening: true }, { old: false, reconnecting: false }],
+    [
+      "connecting at the launch",
+      { status: "connecting", lastMessageAt: null, reachedSinceOpening: false },
+      { old: false, reconnecting: false },
+    ],
+    [
+      "connecting after a restart of the clock",
+      { status: "connecting", lastMessageAt: 1_000, reachedSinceOpening: true },
+      { old: true, reconnecting: true },
+    ],
+    [
+      "silent",
+      { status: "silent", lastMessageAt: 1_000, reachedSinceOpening: true },
+      { old: true, reconnecting: false },
+    ],
+    [
+      "silent, never heard",
+      { status: "silent", lastMessageAt: null, reachedSinceOpening: false },
+      { old: true, reconnecting: false },
+    ],
+  ];
+
+  it.each(CASES)("tells an old state and a reconnection: %s", (_case, snapshot, expected) => {
+    // GIVEN a snapshot of the stream
+    // WHEN the screens ask
+    // THEN the state is old when the babyphone is silent or the stream waits again for a message it had before, and the
+    // app says that it reconnects only in the second case
+    expect({ old: isOldState(snapshot), reconnecting: isReconnecting(snapshot) }).toEqual(expected);
   });
 });

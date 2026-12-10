@@ -58,6 +58,11 @@
   font-weight: 600;
 }
 
+/* A state that the app no longer hears of, or waits to hear of again: greyed, as on the state screen. */
+.mode[data-stale="true"] {
+  opacity: 0.55;
+}
+
 .notice {
   align-self: flex-start;
   margin: 0;

@@ -7,7 +7,8 @@ import { loadSoundState, nextSoundState, saveSoundState, type SoundState } from 
 import { type LiveSource, useLiveSnapshot } from "../live/useLiveSession.ts";
 import { usePinchZoom } from "../live/usePinchZoom.ts";
 import { modeTitle, remainingSeconds } from "../state/babyphone.ts";
-import { useBabyphoneState, useNow } from "../state/hooks.ts";
+import { useBabyphoneState, useNow, useStreamSnapshot } from "../state/hooks.ts";
+import { isOldState } from "../state/stateStream.ts";
 import { DayNightToggle } from "./DayNightToggle.tsx";
 import styles from "./LiveView.module.css";
 import { useRegisterLiveView } from "./liveViews.ts";
@@ -81,6 +82,8 @@ export function LiveView({ session }: LiveViewProps) {
   const { status, stream, trouble, troubleSince } = useLiveSnapshot(session);
   const { state, receivedAt } = useBabyphoneState();
   const now = useNow();
+  // The title is the state of the last message: greyed when it may be an old one (silent, or reconnecting).
+  const oldState = isOldState(useStreamSnapshot());
   const videoRef = useRef<HTMLVideoElement>(null);
   const zoneRef = useRef<HTMLDivElement>(null);
   const zoom = usePinchZoom(zoneRef);
@@ -218,7 +221,11 @@ export function LiveView({ session }: LiveViewProps) {
         />
       </div>
       <div className={styles.top}>
-        {title !== null && <p className={styles.mode}>{title}</p>}
+        {title !== null && (
+          <p className={styles.mode} data-stale={oldState}>
+            {title}
+          </p>
+        )}
         <ProblemBanner liveTrouble={trouble} troubleSince={troubleSince} />
         {(status === "idle" || status === "connecting" || status === "closed") && (
           <p role="status" className={styles.notice}>

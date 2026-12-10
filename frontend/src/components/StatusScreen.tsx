@@ -11,10 +11,11 @@ import {
   postSilentMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { refusalText } from "../api/refusals.ts";
-import { useBabyphoneSilent } from "../connection/hooks.ts";
+import { useAlarm, useBabyphoneSilent } from "../connection/hooks.ts";
 import { formatDuration, hasValidRecipient, isInService, modeTitle, remainingSeconds } from "../state/babyphone.ts";
 import { useBabyphoneState, useNow, useStreamSnapshot } from "../state/hooks.ts";
 import { noteOwnModeAction } from "../state/ownActions.ts";
+import { isOldState, isReconnecting } from "../state/stateStream.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { MicTest } from "./MicTest.tsx";
 import styles from "./StatusScreen.module.css";
@@ -206,10 +207,12 @@ function Actions({ state, showLiveLink }: { state: StateOut; showLiveLink: boole
   const navigate = useNavigate();
   // The service that the window asks about ending, or `null` when no window is open.
   const [confirming, setConfirming] = useState<Service | null>(null);
-  if (confirming !== null && state.service !== confirming) {
+  const alarmRinging = useAlarm().ringing;
+  if (confirming !== null && (state.service !== confirming || alarmRinging)) {
     // The service ended or changed elsewhere while the window was open: its question is no longer the one to answer,
-    // and the parent must not confirm the end of something else. State adjusted while rendering, as the docs do for
-    // what follows a change of the data.
+    // and the parent must not confirm the end of something else. The alarm rings: a modal window makes the rest of the
+    // page inert, the alarm with it, and the alarm must be stopped first (nothing is sent; the parent asks again after).
+    // State adjusted while rendering, as the docs do for what follows a change of the data.
     // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes
     setConfirming(null);
   }
@@ -318,13 +321,15 @@ function ageText(lastMessageAt: number, now: number): string {
  * network, what is wrong (micro, camera, nobody to warn), and what the parent can do.
  *
  * When the stream is silent, the state stays, greyed, with the age of the last news; the message of the cut is the one
- * of the banners (`Banners`). With no state at all (nothing came yet, or the first read failed) the screen says so
- * instead of staying blank.
+ * of the banners (`Banners`). While the app waits again for a message (it came back to the front), the state is greyed
+ * and dated the same way, with "Reconnexion…" until the first message. With no state at all (nothing came yet, or the
+ * first read failed) the screen says so instead of staying blank.
  */
 export function StatusScreen() {
   const { state, receivedAt } = useBabyphoneState();
   const now = useNow();
-  const { status, lastMessageAt } = useStreamSnapshot();
+  const stream = useStreamSnapshot();
+  const { lastMessageAt } = stream;
   const unreachable = useBabyphoneSilent();
   // A wide screen has its live pane, with its own "Voir le live": the state does not offer it a second time.
   const wide = useMediaQuery(WIDE_QUERY);
@@ -341,7 +346,9 @@ export function StatusScreen() {
     );
   }
 
-  const stale = status === "silent";
+  // Silent, or waiting again for a message after the app came back to the front: the state is the one of the last
+  // message, not a fresh one.
+  const stale = isOldState(stream);
   const title = modeTitle(
     state,
     remainingSeconds(state.countdown_remaining_s, receivedAt, now),
@@ -355,6 +362,12 @@ export function StatusScreen() {
       {/* No live region: the age ticks every second, and the cut itself is announced by the banners. */}
       {stale && lastMessageAt !== null && (
         <p className={styles.age}>{`Dernière nouvelle ${ageText(lastMessageAt, now)}`}</p>
+      )}
+      {/* Said once, not ticking: a status for the screen readers. Until the first message of the new connection. */}
+      {isReconnecting(stream) && (
+        <p role="status" className={styles.age}>
+          Reconnexion…
+        </p>
       )}
       <section aria-label="État du babyphone" className={styles.state} data-stale={stale}>
         <h2 className={styles.mode}>{title}</h2>

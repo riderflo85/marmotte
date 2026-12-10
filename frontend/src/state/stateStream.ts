@@ -42,6 +42,24 @@ export type StreamSnapshot = {
 };
 
 /**
+ * Whether the app is waiting again for a message after it had some: the silence clock restarted (the app came back to
+ * the front) and nothing came yet. The state on the screen is the one of the last message, possibly hours old, and
+ * "Reconnexion…" says it until the first message. Not at the launch (`lastMessageAt` is `null`): the state was just
+ * read.
+ */
+export function isReconnecting(snapshot: StreamSnapshot): boolean {
+  return snapshot.status === "connecting" && snapshot.lastMessageAt !== null;
+}
+
+/**
+ * Whether the state that the screens show may be an old one: the babyphone is silent, or the app is reconnecting. The
+ * screens grey it (and the state screen gives its age) instead of showing it as fresh.
+ */
+export function isOldState(snapshot: StreamSnapshot): boolean {
+  return snapshot.status === "silent" || isReconnecting(snapshot);
+}
+
+/**
  * The part of `EventSource` that the stream uses, so that a test gives a fake.
  *
  * There is no `error` listener: after a cut the browser connects again by itself (`readyState` goes back to

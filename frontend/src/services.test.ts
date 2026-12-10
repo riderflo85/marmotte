@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { MutationObserver, onlineManager } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { openApp, provideOpening } from "./services.ts";
+import { failureText } from "./api/failureText.ts";
+import { postSiesteMutation } from "./api/generated/@tanstack/react-query.gen";
+import { openApp, provideOpening, queryClient } from "./services.ts";
+import { useFakeApi } from "./test/fakeApi.ts";
 
 afterEach(() => {
   provideOpening(null);
@@ -41,5 +45,55 @@ describe("openApp", () => {
     // WHEN a screen asks for the opening
     // THEN the caller gets the failure (the welcome screen logs it)
     await expect(openApp()).rejects.toThrow("router down");
+  });
+});
+
+describe("the cache of the answers", () => {
+  /**
+   * The device loses its network: the browser fires `offline`, and TanStack Query knows it.
+   *
+   * https://tanstack.com/query/latest/docs/reference/onlineManager
+   */
+  function goOffline(): void {
+    onlineManager.setOnline(false);
+    onTestFinished(() => {
+      onlineManager.setOnline(true);
+    });
+  }
+
+  it("a mutation without a network fails at once, with the text of a babyphone out of reach", async () => {
+    // GIVEN a device without a network, whose request cannot go
+    useFakeApi({
+      "POST /api/modes/sieste": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    goOffline();
+
+    // WHEN the parent launches the Sieste
+    const error = await new MutationObserver(queryClient, postSiesteMutation())
+      .mutate({ body: {} })
+      .catch((e: unknown) => e);
+
+    // THEN it did not wait for the network to come back: it failed, with the text of a babyphone that does not answer
+    expect(failureText(error, "L'action n'a pas pu être faite. Réessaie.")).toBe("Le babyphone ne répond pas.");
+  });
+
+  it("a read without a network fails at once instead of waiting for it to come back", async () => {
+    // GIVEN a device without a network
+    goOffline();
+    onTestFinished(() => {
+      queryClient.clear();
+    });
+
+    // WHEN a read is asked for (the key of the notifications, "Activer")
+    const read = queryClient.fetchQuery({
+      queryKey: ["offline-read"],
+      queryFn: () => Promise.reject(new TypeError("Failed to fetch")),
+      retry: false,
+    });
+
+    // THEN it fails at once
+    await expect(read).rejects.toBeInstanceOf(TypeError);
   });
 });

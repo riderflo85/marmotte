@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { StateOut } from "../api/generated";
 import { appUpdate } from "../pwa/update.ts";
@@ -7,6 +7,7 @@ import { alarm, alarmPlayer } from "../services.ts";
 import { noteOwnModeAction, resetOwnModeActionsForTests } from "../state/ownActions.ts";
 import type { StreamSnapshot } from "../state/stateStream.ts";
 import { renderAppWithState } from "../test/renderAppWithState.tsx";
+import { ringAlarm } from "../test/ringAlarm.ts";
 import { makePhone, makePreferences, makeState } from "../test/stateFixture.ts";
 import { streamBrings, streamIs } from "../test/stream.ts";
 
@@ -34,29 +35,6 @@ function renderAt(path: string, options: { state?: StateOut | null; wide?: boole
 }
 
 const SILENT_STREAM: StreamSnapshot = { status: "silent", lastMessageAt: 0, reachedSinceOpening: true };
-
-/**
- * Makes the alarm of the app ring (the babyphone has been silent for longer than 2 min, in service), without a sound,
- * and puts it back at the end of the test. `unlocked` says whether the browser lets the player make a sound.
- */
-function ringAlarm(unlocked: boolean): void {
-  vi.spyOn(alarmPlayer, "start").mockImplementation(() => {});
-  vi.spyOn(alarmPlayer, "stop").mockImplementation(() => {});
-  vi.spyOn(alarmPlayer, "isUnlocked").mockReturnValue(unlocked);
-  const input = {
-    reachedSinceOpening: true,
-    maintenanceAtLastContact: false,
-    visible: true,
-    visibleSince: 0,
-  };
-  act(() => {
-    alarm.update({ ...input, lastContactAt: 1, inServiceAtLastContact: true });
-  });
-  onTestFinished(() => {
-    // The babyphone "speaks again" (another last contact) out of service: the alarm is armed again and quiet.
-    alarm.update({ ...input, lastContactAt: 2, inServiceAtLastContact: false });
-  });
-}
 
 beforeEach(() => {
   resetOwnModeActionsForTests();
@@ -398,13 +376,29 @@ describe("the connection problem", () => {
 });
 
 describe("the reminder of the notifications", () => {
-  it("is on the screens of the app, and not on the first launch", async () => {
+  it("is on the state", async () => {
     // GIVEN a device whose notifications are not on (the tests have no `Notification`)
     // WHEN the app is on the state
     await renderAt("/");
 
     // THEN the discreet reminder is there
     expect(screen.getByText(/Les notifications ne sont pas activées sur cet appareil/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["/live", false],
+    ["/live", true],
+    ["/phones", false],
+    ["/settings", false],
+    ["/setup", false],
+  ])("is not on the other screens, next to the live included: %s (wide: %s)", async (path, wide) => {
+    // GIVEN a device whose notifications are not on, and that chose to leave them for later
+    // WHEN the app is on a screen that is not the state (the babyphone is not in service: the setup is not redirected)
+    await renderAt(path, { wide, state: ENDED });
+    await screen.findByRole("heading", { level: 1 });
+
+    // THEN there is no reminder: it stays on the state, it does not follow the parent everywhere
+    expect(screen.queryByText(/Les notifications ne sont pas activées sur cet appareil/)).not.toBeInTheDocument();
   });
 
   it("is not on the welcome, whose last step is where they are switched on", async () => {

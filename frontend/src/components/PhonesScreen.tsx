@@ -10,6 +10,7 @@ import { deviceStorage } from "../device/storage.ts";
 import { isLastRecipientInService } from "../state/babyphone.ts";
 import { useBabyphoneState, useStreamSnapshot } from "../state/hooks.ts";
 import { type BatchResult, turnAlertsOn } from "../state/recipients.ts";
+import { isOldState } from "../state/stateStream.ts";
 import styles from "./PhonesScreen.module.css";
 import { Switch } from "./Switch.tsx";
 import { useDevicePhoneId } from "./useDeviceNotifications.ts";
@@ -134,7 +135,7 @@ function PhoneRow({ phone, thisDevice, lastInService, busy, failure, onToggle }:
 export function PhonesScreen() {
   const { state } = useBabyphoneState();
   const unreachable = useBabyphoneSilent();
-  const { status } = useStreamSnapshot();
+  const stream = useStreamSnapshot();
   const [storage] = useState(deviceStorage);
   // The identifier of this device follows the notifications: it comes when they are switched on.
   const phoneId = useDevicePhoneId(storage);
@@ -204,7 +205,8 @@ export function PhonesScreen() {
   }
 
   const toggledId = toggle.variables?.path.phone_id;
-  const stale = status === "silent";
+  // Silent, or waiting again for a message after the app came back to the front: the list is the last one known.
+  const stale = isOldState(stream);
 
   return (
     <div className={styles.phones}>

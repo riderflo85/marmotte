@@ -5,6 +5,7 @@ import type { StateOut } from "../api/generated";
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import { isOwnModeChange, resetOwnModeActionsForTests } from "../state/ownActions.ts";
 import { renderAppWithState } from "../test/renderAppWithState.tsx";
+import { ringAlarm } from "../test/ringAlarm.ts";
 import { makePhone, makeState } from "../test/stateFixture.ts";
 import { streamBrings, streamIs } from "../test/stream.ts";
 
@@ -365,6 +366,39 @@ describe("StatusScreen", () => {
     expect(requests).toEqual([]);
   });
 
+  it("the window closes when the alarm rings, so that the alarm can be stopped", async () => {
+    // GIVEN the window that asks whether to end the sieste (a modal window makes the rest of the page inert, the alarm
+    // included)
+    const { requests } = await renderAppWithState(inService(), {
+      routes: { "POST /api/modes/end": { body: outOfService() } },
+    });
+    await press("Terminer la sieste");
+    expect(screen.getByRole("dialog", { name: "Terminer la sieste ?" })).toBeInTheDocument();
+
+    // WHEN the babyphone says nothing for 2 min: the alarm rings
+    ringAlarm(true);
+
+    // THEN the window is gone, nothing was sent, and the alarm can be stopped
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(requests).toEqual([]);
+    expect(screen.getByRole("button", { name: "Arrêter l'alarme" })).toBeInTheDocument();
+  });
+
+  it("the window can be opened again once the alarm is stopped", async () => {
+    // GIVEN an alarm that rang while the window was open, and that the parent stopped
+    await renderAppWithState(inService());
+    await press("Terminer la sieste");
+    ringAlarm(true);
+    await press("Arrêter l'alarme");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // WHEN the parent asks again to end the sieste
+    await press("Terminer la sieste");
+
+    // THEN the window asks, as the first time
+    expect(screen.getByRole("dialog", { name: "Terminer la sieste ?" })).toBeInTheDocument();
+  });
+
   it("the window stays while the service does not change", async () => {
     // GIVEN the window that asks whether to end the sieste
     const { queryClient } = await renderAppWithState(inService({ mode: "countdown", countdown_remaining_s: 20 }));
@@ -569,6 +603,52 @@ describe("StatusScreen", () => {
     // THEN the state is greyed, with no age to give
     expect(await screen.findByRole("region", { name: "État du babyphone" })).toHaveAttribute("data-stale", "true");
     expect(screen.queryByText(/Dernière nouvelle/)).not.toBeInTheDocument();
+  });
+
+  it("a babyphone that is being reached again greys the state, with its age, and says it reconnects", async () => {
+    // GIVEN a stream whose clock restarted (the app came back to the front after a long time): it waits for a message,
+    // and the state in the cache is the one of 90 s ago
+    vi.useFakeTimers();
+    streamIs({ status: "connecting", lastMessageAt: Date.now() - 90_000, reachedSinceOpening: true });
+    await renderAppWithState(inService());
+
+    // THEN the state is shown greyed, as an old one, with its age and the word that the app reconnects
+    const state = screen.getByRole("region", { name: "État du babyphone" });
+    expect(state).toHaveAttribute("data-stale", "true");
+    expect(within(state).getByRole("heading", { level: 2, name: "Sieste" })).toBeInTheDocument();
+    expect(screen.getByText("Dernière nouvelle il y a 1 min 30")).toBeInTheDocument();
+    expect(screen.getByText("Reconnexion…")).toBeInTheDocument();
+  });
+
+  it("writes the age of an old state in hours", async () => {
+    // GIVEN an app that comes back to the front after 8 h 05 min (the last news is that old)
+    vi.useFakeTimers();
+    streamIs({ status: "connecting", lastMessageAt: Date.now() - 29_100_000, reachedSinceOpening: true });
+    await renderAppWithState(inService());
+
+    // THEN the age is in hours, not in 485 minutes
+    expect(screen.getByText("Dernière nouvelle il y a 8 h 05")).toBeInTheDocument();
+  });
+
+  it("a silent babyphone does not say that it reconnects: the banner says it does not answer", async () => {
+    // GIVEN a stream that said nothing for 45 s
+    streamIs({ status: "silent", lastMessageAt: Date.now() - 45_000, reachedSinceOpening: true });
+    await renderAppWithState(inService());
+
+    // THEN the age is there, and no "Reconnexion…" next to the message of the banner
+    expect(await screen.findByText("Dernière nouvelle il y a 45 s")).toBeInTheDocument();
+    expect(screen.queryByText("Reconnexion…")).not.toBeInTheDocument();
+  });
+
+  it("a stream that is connecting for the first time is not an old state", async () => {
+    // GIVEN the app that just opened: the stream waits for its first message, and the state was just read
+    streamIs({ status: "connecting", lastMessageAt: null, reachedSinceOpening: false });
+    await renderAppWithState(inService());
+
+    // THEN the state is not greyed, no age is given and nothing says that it reconnects
+    expect(await screen.findByRole("region", { name: "État du babyphone" })).not.toHaveAttribute("data-stale", "true");
+    expect(screen.queryByText(/Dernière nouvelle/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Reconnexion…")).not.toBeInTheDocument();
   });
 
   it("with no state yet, the screen says it is connecting, not a blank", async () => {

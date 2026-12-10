@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
@@ -91,6 +91,22 @@ describe("the routes", () => {
 
     // THEN the step is the microphone
     expect(router.state.matches.at(-1)?.search).toEqual({ step: "mic" });
+  });
+});
+
+describe("a screen that fails", () => {
+  it("is replaced by the French screen of the error, not the text of the router", async () => {
+    // GIVEN a babyphone whose state makes the phones screen fail to render (a list that is not a list)
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = { ...makeState(), recipients: null } as unknown as StateOut;
+
+    // WHEN the parent opens the phones
+    await renderAt("/phones", { state: broken });
+
+    // THEN the screen says that something went wrong, in French, and offers to reload
+    expect(await screen.findByText("Un problème est survenu.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recharger" })).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong/i)).not.toBeInTheDocument();
   });
 });
 
@@ -252,20 +268,43 @@ describe("the live in the layout of the state and the live", () => {
     expect(screen.queryByRole("button", { name: "Voir le live" })).not.toBeInTheDocument();
   });
 
-  it("wide / closes the live when the babyphone leaves the service, and offers it again", async () => {
-    // GIVEN a tablet showing the live of a babyphone in the Sieste
+  it("wide / keeps the live that the service started when the service ends elsewhere", async () => {
+    // GIVEN a tablet showing the live of a babyphone in the Sieste, started by itself
     const { live, queryClient } = await renderAt("/", { wide: true, state: IN_SERVICE });
     await screen.findByRole("heading", { name: "État" });
     expect(live.connections).toHaveLength(1);
 
-    // WHEN the Sieste ends (the stream brings a state out of service)
+    // WHEN another device ends the Sieste (the stream brings a state out of service)
     act(() => {
       queryClient.setQueryData(getStateQueryKey(), makeState());
     });
 
-    // THEN the live is closed and the pane offers it again
-    expect(await screen.findByRole("button", { name: "Voir le live" })).toBeInTheDocument();
-    expect(live.connections[0]!.closed).toBe(true);
+    // THEN the live goes on, whatever happens elsewhere: the same connection, still open, and no "Voir le live"
+    expect(await screen.findByRole("heading", { name: "État" })).toBeInTheDocument();
+    expect(live.connections).toHaveLength(1);
+    expect(live.connections[0]!.closed).toBe(false);
+    expect(screen.queryByRole("button", { name: "Voir le live" })).not.toBeInTheDocument();
+  });
+
+  it("wide / keeps the live that a service started later, when that service ends", async () => {
+    // GIVEN a tablet on the state, the babyphone not in service: the live is only offered
+    const { live, queryClient } = await renderAt("/", { wide: true });
+    await screen.findByRole("button", { name: "Voir le live" });
+
+    // WHEN another device starts the Sieste, and then ends it
+    act(() => {
+      queryClient.setQueryData(getStateQueryKey(), IN_SERVICE);
+    });
+    await waitFor(() => expect(live.connections).toHaveLength(1));
+    act(() => {
+      queryClient.setQueryData(getStateQueryKey(), makeState());
+    });
+
+    // THEN the live that started by itself is kept
+    expect(await screen.findByRole("heading", { name: "État" })).toBeInTheDocument();
+    expect(live.connections).toHaveLength(1);
+    expect(live.connections[0]!.closed).toBe(false);
+    expect(screen.queryByRole("button", { name: "Voir le live" })).not.toBeInTheDocument();
   });
 
   it("wide screen keeps the same live from / to /live", async () => {

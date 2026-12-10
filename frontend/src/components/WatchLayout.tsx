@@ -14,8 +14,8 @@ import styles from "./WatchLayout.module.css";
  *
  * - On `/live` the live runs, whatever the mode (an alert that is touched must show the baby first).
  * - On `/` the live runs only on a wide screen (a tablet, a PC), by itself when the babyphone is in service, otherwise
- *   after a touch on "Voir le live", or when the parent comes from `/live` (the two look the same there). On a phone,
- *   it does not run on `/`.
+ *   after a touch on "Voir le live", or when the parent comes from `/live` (the two look the same there). Once shown
+ *   it goes on, even when the service ends on another device. On a phone, it does not run on `/`.
  * - A phone on `/live` shows the live alone; in landscape it takes the whole screen (CSS).
  * - A wide screen shows the live pane and the screen of the route side by side, on `/` as on `/live`.
  *
@@ -29,15 +29,17 @@ export function WatchLayout() {
   const matchRoute = useMatchRoute();
   const onLive = matchRoute({ to: "/live" }) !== false;
   const { state } = useBabyphoneState();
-  // The parent touched "Voir le live" while the babyphone is not in service, or was on the live of a wide screen: there
-  // `/live` and `/` look the same, so arriving at `/` from `/live` must not close what the parent was watching.
+  // The live is shown on a wide screen (the parent touched "Voir le live", the babyphone is in service, or the parent
+  // comes from `/live`, where `/` and `/live` look the same): from then on it is kept until the parent leaves this
+  // layout. Neither the end of the service on another device nor a change of the address may close what the parent is
+  // watching.
   const [liveAsked, setLiveAsked] = useState(false);
-  if (wide && onLive && !liveAsked) {
-    // State adjusted while rendering, as the docs do for what follows a change of the address.
+  const inService = state !== undefined && isInService(state);
+  if (wide && (onLive || inService) && !liveAsked) {
+    // State adjusted while rendering, as the docs do for what follows a change of the address or of the state.
     // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes
     setLiveAsked(true);
   }
-  const inService = state !== undefined && isInService(state);
   const liveRuns = onLive || (wide && (inService || liveAsked));
   const live = useLiveSession(liveRuns);
 

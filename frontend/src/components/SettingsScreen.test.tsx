@@ -23,7 +23,7 @@ import { SettingsScreen } from "./SettingsScreen.tsx";
 
 const DESKTOP: Platform = { kind: "desktop", installed: false, iosNotInstalled: false };
 
-/** The link of the reminder of the notifications (the shell shows it on every screen). */
+/** The link of the reminder of the notifications (the shell has it on the state; here it sits by the settings). */
 const REMINDER_LINK = "Les activer dans les réglages";
 
 /**

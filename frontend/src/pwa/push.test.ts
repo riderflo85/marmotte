@@ -119,6 +119,49 @@ describe("openNotificationTarget", () => {
     expect(clients.openWindow).not.toHaveBeenCalled();
   });
 
+  it.each(["/welcome", "/phones", "/live"])(
+    "only brings an open window to the front when the notification opens the app: window on %s",
+    async (path) => {
+      // GIVEN a window of the app is open on a screen (the first launch included), and the notification only points to
+      // the app (the test notification): navigating would reload the page and the parent would lose their place
+      const calls: string[] = [];
+      const window = fakeWindow(`${ORIGIN}${path}`, calls);
+      const clients = fakeClients([window]);
+
+      // WHEN the notification is touched
+      await openNotificationTarget(clients, "/", ORIGIN);
+
+      // THEN the window comes to the front, and goes nowhere: no navigation, no new window
+      expect(calls).toEqual(["focus"]);
+      expect(window.navigate).not.toHaveBeenCalled();
+      expect(clients.openWindow).not.toHaveBeenCalled();
+    },
+  );
+
+  it("opens a window on the app when none is open and the notification only points to the app", async () => {
+    // GIVEN no window of the app is open
+    const clients = fakeClients([]);
+
+    // WHEN a notification that points to the root is touched
+    await openNotificationTarget(clients, `${ORIGIN}/`, ORIGIN);
+
+    // THEN a window opens on the root
+    expect(clients.openWindow).toHaveBeenCalledWith(`${ORIGIN}/`);
+  });
+
+  it("brings the window to the front, without navigating, when a target on another origin falls back on /", async () => {
+    // GIVEN an open window, and a notification that points to another site (it becomes the root of the app)
+    const calls: string[] = [];
+    const window = fakeWindow(`${ORIGIN}/phones`, calls);
+    const clients = fakeClients([window]);
+
+    // WHEN it is touched
+    await openNotificationTarget(clients, "https://evil.example/live", ORIGIN);
+
+    // THEN the window is put in front and stays where it is
+    expect(calls).toEqual(["focus"]);
+  });
+
   it("opens a window when none is open", async () => {
     // GIVEN no window of the app is open
     const clients = fakeClients([]);

@@ -23,12 +23,20 @@ export function remainingSeconds(valueS: number | null, receivedAt: number, now:
   return Math.max(0, Math.ceil(valueS - elapsedS));
 }
 
-/** Writes a whole number of seconds for a screen: « 45 s », « 1 min 30 », « 2 min ». */
+/**
+ * Writes a whole number of seconds for a screen: « 45 s », « 1 min 30 », « 2 min ». From an hour on, the seconds are
+ * dropped and the minutes have two digits: « 1 h », « 8 h 05 » (the age of a state that nothing renewed for hours).
+ */
 export function formatDuration(seconds: number): string {
   if (seconds < 60) {
     return `${seconds} s`;
   }
   const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    const restMinutes = minutes % 60;
+    return restMinutes === 0 ? `${hours} h` : `${hours} h ${String(restMinutes).padStart(2, "0")}`;
+  }
   const rest = seconds % 60;
   return rest === 0 ? `${minutes} min` : `${minutes} min ${rest}`;
 }

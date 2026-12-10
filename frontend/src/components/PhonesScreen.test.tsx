@@ -528,6 +528,17 @@ describe("PhonesScreen", () => {
     expect(switchOf("Salon")).toBeChecked();
   });
 
+  it("the list is greyed while the babyphone is being reached again", async () => {
+    // GIVEN a stream that waits for a message after the app came back to the front, with news from long ago
+    streamIs({ status: "connecting", lastMessageAt: Date.now() - 90_000, reachedSinceOpening: true });
+
+    // WHEN the screen shows the last list it knows
+    await renderPhones(makeState({ recipients: [SALON, CHAMBRE] }));
+
+    // THEN the list is marked as out of date
+    expect(screen.getByRole("list", { name: "Appareils du babyphone" })).toHaveAttribute("data-stale", "true");
+  });
+
   it("without a state yet, says that it is connecting, and offers nothing", async () => {
     // GIVEN no state in the cache and a babyphone that does not answer yet
     await renderPhones(null, { "GET /api/state": () => new Promise<Response>(() => {}) });

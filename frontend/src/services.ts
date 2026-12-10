@@ -10,10 +10,18 @@ import { StateStream } from "./state/stateStream.ts";
  *
  * One retry: a request that fails once gets a second chance, then the screen shows the failure.
  *
+ * `networkMode: "always"` for the reads and the actions: by default TanStack Query pauses a request while the device is
+ * offline and sends it when the network comes back, so a button pressed without Wi-Fi would stay greyed with no word
+ * and the action would leave later, in silence. The app has its own timeouts: the request goes, and fails with the text
+ * of a babyphone out of reach.
+ *
  * https://tanstack.com/query/latest/docs/framework/react/reference/QueryClient
  * https://tanstack.com/query/latest/docs/framework/react/guides/query-retries
+ * https://tanstack.com/query/latest/docs/framework/react/guides/network-mode
  */
-export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, networkMode: "always" }, mutations: { networkMode: "always" } },
+});
 
 /**
  * The follower of the state of the babyphone: it reads the stream of states and writes each one into `queryClient`.

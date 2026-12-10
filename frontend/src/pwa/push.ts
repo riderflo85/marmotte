@@ -138,6 +138,11 @@ function isAppWindow(url: string, origin: string): boolean {
  * opens on it. `navigate` is an address, whole or only a path; one on another origin than `origin` (the one of the
  * service worker) becomes `/`.
  *
+ * When the address is the root of the app (the test notification, which only says that it works), an open window is
+ * put in front and not navigated: `navigate()` loads the page again, which would send a parent who is in the first
+ * launch back to its first step, and anyone else back to the opening of the app. The alerts point to the live, and keep
+ * the navigation.
+ *
  * Only the windows that this worker controls are looked at: `WindowClient.navigate()` refuses the others. `focus()`
  * is allowed only while the tap is handled, and uses up the permission that `openWindow()` needs, so it goes first:
  * the navigation can take longer than the permission lasts. A `focus()` that is refused does not stop the navigation.
@@ -164,7 +169,10 @@ export async function openNotificationTarget(
   try {
     await appWindow.focus();
   } catch {
-    // No tap to use: the window stays where it is, and still goes to the address.
+    // No tap to use: the window stays where it is, and the rest goes on (the navigation, unless the target is `/`).
+  }
+  if (url === new URL(FALLBACK_NAVIGATE, origin).href) {
+    return;
   }
   try {
     await appWindow.navigate(url);

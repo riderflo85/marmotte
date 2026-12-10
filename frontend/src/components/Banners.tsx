@@ -8,7 +8,6 @@ import { useAlarm } from "../connection/hooks.ts";
 import { appUpdate, useAppUpdateWaiting } from "../pwa/update.ts";
 import { useBabyphoneState } from "../state/hooks.ts";
 import { modeChangeText } from "../state/modeChange.ts";
-import { WELCOME_PATH } from "../state/opening.ts";
 import { isOwnModeChange } from "../state/ownActions.ts";
 import styles from "./Banners.module.css";
 import { useLiveViewShown } from "./liveViews.ts";
@@ -116,7 +115,8 @@ function UpdateBanner() {
  *   itself, so it is only ever shown by it;
  * - a change of the mode that another device made;
  * - a new version of the app that waits;
- * - the reminder that the notifications are off, on every screen but the first launch.
+ * - the reminder that the notifications are off, on the state (`/`) only: a discreet line that stays there, and does
+ *   not follow a parent who chose "later" to the live or to the other screens.
  */
 export function Banners() {
   const liveShown = useLiveViewShown();
@@ -130,7 +130,7 @@ export function Banners() {
       {!liveShown && <ProblemBanner liveTrouble="none" troubleSince={null} />}
       <ModeChangeBanner />
       {updateWaiting && <UpdateBanner />}
-      {pathname !== WELCOME_PATH && <NotificationsReminder />}
+      {pathname === "/" && <NotificationsReminder />}
     </>
   );
 }

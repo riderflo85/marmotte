@@ -9,6 +9,7 @@ import { SOUND_KEPT_MUTED_KEY } from "../live/sound.ts";
 import { DOUBLE_TAP_MS } from "../live/usePinchZoom.ts";
 import { fakeLiveSource, type FakeLiveSource, fakeStream } from "../test/fakeLiveSource.ts";
 import { makeState } from "../test/stateFixture.ts";
+import { streamIs } from "../test/stream.ts";
 import { LiveView } from "./LiveView.tsx";
 import styles from "./LiveView.module.css";
 
@@ -536,6 +537,27 @@ describe("LiveView", () => {
 
     // THEN the title of the mode is shown
     expect(screen.getByText("Sieste")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["silent", { status: "silent", lastMessageAt: 1_000, reachedSinceOpening: true }, "true"],
+    ["connecting again", { status: "connecting", lastMessageAt: 1_000, reachedSinceOpening: true }, "true"],
+    ["live", { status: "live", lastMessageAt: 1_000, reachedSinceOpening: true }, "false"],
+    [
+      "connecting for the first time",
+      { status: "connecting", lastMessageAt: null, reachedSinceOpening: false },
+      "false",
+    ],
+  ] as const)("greys the mode title when the state is an old one: %s", (_case, snapshot, stale) => {
+    // GIVEN a stream in a given state
+    stubPlay({ allowSound: true });
+    streamIs(snapshot);
+
+    // WHEN the live is shown
+    renderLive();
+
+    // THEN the title of the mode is marked as old (greyed by the style) only when the state is
+    expect(screen.getByText("Sieste")).toHaveAttribute("data-stale", stale);
   });
 
   it("counts the countdown down in the mode title", () => {
