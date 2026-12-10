@@ -158,6 +158,28 @@ jobs:
             echo "$changes"
             exit 1
           fi
+      # Les parcours Playwright tournent sur l'app construite (iPhone et iPad avec WebKit, PC avec Chromium), avec un
+      # faux babyphone. Les navigateurs (environ 500 Mo) sont gardés en cache, avec pour clé la version de Playwright
+      # installée : avec le cache, `install` ne fait que les bibliothèques système (`--with-deps`).
+      - name: Version de Playwright
+        id: playwright
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Parcours Playwright
+        id: e2e
+        run: npm run e2e
+      # Le rapport (avec la trace du second essai d'un parcours en échec) n'est gardé que si les parcours échouent.
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.e2e.outcome == 'failure'
+        with:
+          name: playwright-report
+          # Relatif à la racine du dépôt (le `working-directory` ne vaut que pour `run`).
+          path: frontend/playwright-report/
+          retention-days: 7
 
   hooks:
     name: hooks

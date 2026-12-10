@@ -1,8 +1,8 @@
-/// <reference types="vitest/config" />
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { configDefaults } from "vitest/config";
 
 // The colours of the manifest are those of `src/styles/variables.css` (light palette): the manifest is a JSON file and
 // cannot read a CSS variable. `--color-background` is the background of the app, the one of its splash screen.
@@ -64,8 +64,18 @@ export default defineConfig({
     // on its own origin, as in production.
     proxy: { "/api": "http://localhost:8000" },
   },
+  preview: {
+    // `npm run preview` takes the proxy of `server` (`preview.proxy` defaults to `server.proxy`): by hand, it sends `/api` to
+    // the web service too. The Playwright journeys (`MARMOTTE_E2E=1`, set by `playwright.config.ts`) fake the babyphone in
+    // the page, but WebKit sends a request that is still in flight when a test ends to the server: it must never find a real
+    // back-end behind it, so the proxy is off for them (`undefined` leaves the default).
+    // https://vite.dev/config/preview-options#preview-proxy
+    proxy: process.env.MARMOTTE_E2E === "1" ? {} : undefined,
+  },
   test: {
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
+    // The journeys of `e2e/` are Playwright's (`npm run e2e`): Vitest would take their `*.spec.ts` for its own tests.
+    exclude: [...configDefaults.exclude, "e2e/**"],
   },
 });
