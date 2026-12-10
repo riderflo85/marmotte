@@ -59,6 +59,24 @@ export function setDeviceName(storage: Storage, name: string): void {
   write(storage, DEVICE_NAME_KEY, name);
 }
 
+/** The longest name of a device, in characters: the one of `Phone.name` in the babyphone, which refuses a longer name. */
+export const MAX_DEVICE_NAME_LENGTH = 40;
+
+/**
+ * What a field of the name keeps of what the parent typed or pasted: the first `MAX_DEVICE_NAME_LENGTH` characters
+ * (`maxLength` of the field limits what is typed, this what is pasted).
+ *
+ * https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/maxlength
+ */
+export function limitDeviceName(typed: string): string {
+  return typed.slice(0, MAX_DEVICE_NAME_LENGTH);
+}
+
+/** The name to keep of what the parent typed: without the spaces around it. Nothing left (`""`) is no name. */
+export function cleanDeviceName(typed: string): string {
+  return typed.trim();
+}
+
 /** Whether the first launch is over (installation, name, notifications: done, or put off with "Plus tard"). */
 export function isWelcomeDone(storage: Storage): boolean {
   return read(storage, WELCOME_DONE_KEY) === DONE;

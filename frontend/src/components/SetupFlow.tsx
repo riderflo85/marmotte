@@ -13,24 +13,15 @@ import { refusalText } from "../api/refusals.ts";
 import { useLiveSession } from "../live/useLiveSession.ts";
 import { useBabyphoneState } from "../state/hooks.ts";
 import { noteOwnModeAction } from "../state/ownActions.ts";
+import { COUNTDOWN_MAX_S, COUNTDOWN_MIN_S, parseWholeSeconds } from "../state/preferenceBounds.ts";
 import { SETUP_STEPS, type SetupStep } from "../state/setupStep.ts";
 import { LiveView } from "./LiveView.tsx";
 import { MicTest } from "./MicTest.tsx";
 import styles from "./SetupFlow.module.css";
 
-/** The shortest countdown of the Sieste, in s (the babyphone refuses less). */
-const COUNTDOWN_MIN_S = 5;
-
-/** The longest countdown of the Sieste, in s (the babyphone refuses more). */
-const COUNTDOWN_MAX_S = 300;
-
 /** The countdown the parent typed: a whole number of seconds from 5 to 300, or `null` (empty, not whole, out of range). */
 function parseCountdown(text: string): number | null {
-  if (!/^\d+$/.test(text.trim())) {
-    return null;
-  }
-  const seconds = Number(text);
-  return seconds >= COUNTDOWN_MIN_S && seconds <= COUNTDOWN_MAX_S ? seconds : null;
+  return parseWholeSeconds(text, COUNTDOWN_MIN_S, COUNTDOWN_MAX_S);
 }
 
 /** The title of a step. After a step, the focus goes to the title of the next one: the button that was pressed is gone. */

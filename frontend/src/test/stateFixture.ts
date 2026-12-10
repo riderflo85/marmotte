@@ -1,4 +1,4 @@
-import type { PhoneOut, StateOut } from "../api/generated";
+import type { PhoneOut, PreferencesOut, StateOut } from "../api/generated";
 
 /**
  * `T` with every field optional, down to the fields of the objects inside it. An array is given whole: its elements are
@@ -62,4 +62,17 @@ export function makeState(overrides: DeepPartial<StateOut> = {}): StateOut {
 /** A phone of the list of recipients: it receives the alerts, with a valid subscription, unless `overrides` says not. */
 export function makePhone(overrides: Partial<PhoneOut> = {}): PhoneOut {
   return { id: 1, name: "Téléphone", receives_alerts: true, subscription_valid: true, ...overrides };
+}
+
+/** The settings of the babyphone: a pause of 120 s and a countdown of 45 s, `overrides` change what the test needs. */
+export function makePreferences(overrides: Partial<PreferencesOut> = {}): PreferencesOut {
+  return {
+    sensitivity: "medium",
+    anti_burst_pause_s: 120,
+    camera_on_demand: false,
+    day_night: "day",
+    temperature_offset_c: 0,
+    countdown_s: 45,
+    ...overrides,
+  };
 }

@@ -58,10 +58,12 @@ const opening = new OpeningController({
   router,
   queryClient,
   appUpdate,
-  resend: () =>
-    resendSubscription(
+  // The opening does not read what the resend came to: nothing is shown to the parent at the opening.
+  resend: async () => {
+    await resendSubscription(
       (storage === null ? null : getDeviceName(storage)) ?? defaultDeviceName(detectCurrentPlatform().kind),
-    ),
+    );
+  },
   storage,
 });
 provideOpening(opening);

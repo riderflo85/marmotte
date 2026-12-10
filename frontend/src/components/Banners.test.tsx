@@ -7,7 +7,7 @@ import { alarm, alarmPlayer } from "../services.ts";
 import { noteOwnModeAction, resetOwnModeActionsForTests } from "../state/ownActions.ts";
 import type { StreamSnapshot } from "../state/stateStream.ts";
 import { renderAppWithState } from "../test/renderAppWithState.tsx";
-import { makePhone, makeState } from "../test/stateFixture.ts";
+import { makePhone, makePreferences, makeState } from "../test/stateFixture.ts";
 import { streamBrings, streamIs } from "../test/stream.ts";
 
 /** The babyphone in the sieste, for a parent's phone: in service. */
@@ -21,15 +21,15 @@ const SILENT = makeState({ mode: "silent", service: "silent", recipients: [makeP
 
 /**
  * Renders the app on `path` (a phone, unless `wide`), with `state` in the cache as the stream would have written it
- * (the sieste by default, `null`: nothing yet). The babyphone also answers `GET /api/state` with the sieste. The first
- * launch is over, unless `welcomeDone` is false.
+ * (the sieste by default, `null`: nothing yet). The babyphone also answers `GET /api/state` with the sieste, and the
+ * settings screen its settings. The first launch is over, unless `welcomeDone` is false.
  */
 function renderAt(path: string, options: { state?: StateOut | null; wide?: boolean; welcomeDone?: boolean } = {}) {
   return renderAppWithState(options.state === undefined ? SIESTE : options.state, {
     path,
     wide: options.wide,
     welcomeDone: options.welcomeDone,
-    routes: { "GET /api/state": { body: SIESTE } },
+    routes: { "GET /api/state": { body: SIESTE }, "GET /api/preferences": { body: makePreferences() } },
   });
 }
 

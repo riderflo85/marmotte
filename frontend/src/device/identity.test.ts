@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  cleanDeviceName,
   getDeviceName,
   getPhoneId,
   isWelcomeDone,
+  limitDeviceName,
+  MAX_DEVICE_NAME_LENGTH,
   PHONE_ID_KEY,
   setDeviceName,
   setPhoneId,
@@ -94,5 +97,27 @@ describe("the identity of the device", () => {
     expect(() => setWelcomeDone(localStorage)).not.toThrow();
     // AND each failure is logged for the developer
     expect(warn).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe("the name of a device", () => {
+  it("has 40 characters at most, as the name of a phone at the babyphone", () => {
+    // THEN the limit is the one of `Phone.name`
+    expect(MAX_DEVICE_NAME_LENGTH).toBe(40);
+  });
+
+  it("keeps the first 40 characters of what was typed or pasted", () => {
+    // GIVEN a text longer than a name can be, and a short one
+    const long = "x".repeat(45);
+
+    // THEN only the first 40 are kept, and a short text is left alone
+    expect(limitDeviceName(long)).toBe("x".repeat(40));
+    expect(limitDeviceName("Salon")).toBe("Salon");
+  });
+
+  it("is the text without the spaces around it, and nothing when only spaces were typed", () => {
+    // THEN the spaces around go, those inside stay, and spaces alone are no name
+    expect(cleanDeviceName("  Chambre des parents ")).toBe("Chambre des parents");
+    expect(cleanDeviceName("    ")).toBe("");
   });
 });

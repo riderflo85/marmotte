@@ -11,7 +11,7 @@ import { stubLive } from "../test/fakeLive.ts";
 import { stubMatchMedia } from "../test/fakeMatchMedia.ts";
 import { stubDocumentVisibility } from "../test/fakePage.ts";
 import { renderApp } from "../test/renderApp.tsx";
-import { makeState } from "../test/stateFixture.ts";
+import { makePreferences, makeState } from "../test/stateFixture.ts";
 
 /** The babyphone in the Sieste: in service, whatever it shows. */
 const IN_SERVICE = makeState({ mode: "sieste", service: "sieste" });
@@ -63,9 +63,9 @@ const SCREENS = [
 
 describe("the routes", () => {
   it.each(SCREENS)("each path shows its screen: %s", async (path, title) => {
-    // GIVEN the app
+    // GIVEN the app, and a babyphone that gives its settings (the settings screen reads them)
     // WHEN it opens on a path
-    await renderAt(path);
+    await renderAt(path, { routes: { "GET /api/preferences": { body: makePreferences() } } });
 
     // THEN the screen of that path shows its title, and only that one
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();

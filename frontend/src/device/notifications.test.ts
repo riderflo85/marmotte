@@ -13,6 +13,7 @@ import {
   resendSubscription,
   urlBase64ToUint8Array,
 } from "./notifications.ts";
+import { subscribeToNotificationsChange } from "./notificationsChange.ts";
 import type { Platform } from "./platform.ts";
 
 const DESKTOP: Platform = { kind: "desktop", installed: false, iosNotInstalled: false };
@@ -578,9 +579,11 @@ describe("resendSubscription", () => {
     setPhoneId(localStorage, 7);
 
     // WHEN the subscription is sent again
-    await resendSubscription("Salon", env);
+    const outcome = await resendSubscription("Salon", env);
 
-    // THEN the current subscription went to the babyphone, with the name
+    // THEN it says that the babyphone has it
+    expect(outcome).toBe("sent");
+    // AND the current subscription went to the babyphone, with the name
     expect(requests).toHaveLength(1);
     expect(await requests[0].json()).toEqual({
       name: "Salon",
@@ -604,36 +607,38 @@ describe("resendSubscription", () => {
     const { env, subscribe, created } = makeFakePush({ permission: "granted" });
 
     // WHEN the subscription is sent again
-    await resendSubscription("Salon", env);
+    // THEN it says that the babyphone has it
+    expect(await resendSubscription("Salon", env)).toBe("sent");
 
-    // THEN a new one was made with the key of the babyphone, and sent
+    // AND a new one was made with the key of the babyphone, and sent
     expect(subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: VAPID_KEY_BYTES });
     expect((await requests[0].json()).endpoint).toBe(created.toJSON().endpoint);
     expect(getPhoneId(localStorage)).toBe(3);
   });
 
-  it.each([["default"], ["denied"]] as const)("resend does nothing without permission: %s", async (permission) => {
+  it.each([["default"], ["denied"]] as const)("resend is skipped without permission: %s", async (permission) => {
     // GIVEN a permission that is not granted (any request would fail the test: the fake API has no route)
     useFakeApi({});
     const { env, notification, getSubscription, subscribe } = makeFakePush({ permission });
 
     // WHEN the subscription is sent again
-    await resendSubscription("Salon", env);
+    const outcome = await resendSubscription("Salon", env);
 
-    // THEN nothing happened: nobody was asked, nothing was subscribed or sent
+    // THEN it says that it was skipped, and nothing happened: nobody was asked, nothing was subscribed or sent
+    expect(outcome).toBe("skipped");
     expect(notification.requestPermission).not.toHaveBeenCalled();
     expect(getSubscription).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();
   });
 
-  it("resend does nothing in a browser without Web Push", async () => {
+  it("resend is skipped in a browser without Web Push", async () => {
     // GIVEN a browser that cannot do Web Push
     useFakeApi({});
     const { env } = makeFakePush({ supported: false });
 
     // WHEN the subscription is sent again
-    // THEN nothing is thrown, nothing is sent
-    await expect(resendSubscription("Salon", env)).resolves.toBeUndefined();
+    // THEN nothing is thrown, nothing is sent, and it says that it was skipped
+    await expect(resendSubscription("Salon", env)).resolves.toBe("skipped");
   });
 
   it("resend says nothing when the babyphone cannot be reached, and keeps the old id", async () => {
@@ -648,10 +653,37 @@ describe("resendSubscription", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     // WHEN the subscription is sent again
-    // THEN nothing is thrown, and nothing is logged as a problem of the app
-    await expect(resendSubscription("Salon", env)).resolves.toBeUndefined();
+    // THEN nothing is thrown, it says that it failed, and nothing is logged as a problem of the app
+    await expect(resendSubscription("Salon", env)).resolves.toBe("failed");
     expect(getPhoneId(localStorage)).toBe(7);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, FakeRoute]>([
+    ["a 500", { status: 500 }],
+    ["a refusal", { status: 409, body: { detail: "The babyphone is in maintenance.", code: "maintenance" } }],
+    ["a 422: the babyphone refuses this browser", { status: 422, body: { detail: "Unusable subscription." } }],
+    ["a babyphone that does not answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("resend failed when the registration came to nothing: %s", async (_case, route) => {
+    // GIVEN a granted permission, and a babyphone that does not register the subscription
+    useFakeApi({ ...pushRoutes(), "POST /api/notifications/subscriptions": route });
+    const { env } = makeFakePush({ permission: "granted", existing: fakeSubscription() });
+    setPhoneId(localStorage, 7);
+
+    // WHEN the subscription is sent again
+    // THEN nothing is thrown, it says that it failed, and the device keeps its id
+    await expect(resendSubscription("Salon", env)).resolves.toBe("failed");
+    expect(getPhoneId(localStorage)).toBe(7);
+  });
+
+  it("resend failed when the browser cannot subscribe", async () => {
+    // GIVEN a granted permission, no subscription, and a browser that refuses to make one
+    useFakeApi(pushRoutes());
+    const { env } = makeFakePush({ permission: "granted", subscribeError: new Error("push service unreachable") });
+
+    // WHEN the subscription is sent again
+    // THEN it says that it failed
+    await expect(resendSubscription("Salon", env)).resolves.toBe("failed");
   });
 
   it("resend never throws, whatever goes wrong inside the browser", async () => {
@@ -662,8 +694,8 @@ describe("resendSubscription", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     // WHEN the subscription is sent again
-    // THEN nothing is thrown (the problem is logged for the developer, never shown)
-    await expect(resendSubscription("Salon", broken)).resolves.toBeUndefined();
+    // THEN nothing is thrown, it says that it failed (the problem is logged for the developer, never shown)
+    await expect(resendSubscription("Salon", broken)).resolves.toBe("failed");
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -677,7 +709,93 @@ describe("resendSubscription", () => {
     const done = resendSubscription("Salon", env);
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
 
-    // THEN it ended without anything
-    await expect(done).resolves.toBeUndefined();
+    // THEN it ended, and says that it failed
+    await expect(done).resolves.toBe("failed");
+  });
+});
+
+describe("telling the screens that the notifications changed", () => {
+  it("enabling tells them once the device has its id", async () => {
+    // GIVEN a screen that follows the notifications, and a babyphone that registers the phone 7
+    useFakeApi(pushRoutes(7));
+    const { env } = makeFakePush();
+    const listener = vi.fn(() => expect(getPhoneId(localStorage)).toBe(7));
+    const stop = subscribeToNotificationsChange(listener);
+
+    // WHEN the notifications are enabled
+    await enableNotifications("Salon", env);
+    stop();
+
+    // THEN the screen was told, after the id was kept
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("a screen that throws when it is told does not turn a registered device into a failure", async () => {
+    // GIVEN a screen that throws when it is told, and a babyphone that registers the phone 7
+    useFakeApi(pushRoutes(7));
+    const { env } = makeFakePush({ permission: "granted", existing: fakeSubscription() });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const stop = subscribeToNotificationsChange(() => {
+      throw new Error("boom");
+    });
+
+    // WHEN the subscription is sent again, and the notifications are enabled
+    const resent = await resendSubscription("Salon", env);
+    const enabled = await enableNotifications("Salon", makeFakePush({ answer: "granted" }).env);
+    stop();
+
+    // THEN both went through, whatever the screen did
+    expect(resent).toBe("sent");
+    expect(enabled).toEqual({ ok: true, phoneId: 7 });
+    expect(getPhoneId(localStorage)).toBe(7);
+    warn.mockRestore();
+  });
+
+  it("a refusal tells nobody: nothing changed", async () => {
+    // GIVEN a screen that follows the notifications, and a parent who refuses
+    useFakeApi({});
+    const { env } = makeFakePush({ answer: "denied" });
+    const listener = vi.fn();
+    const stop = subscribeToNotificationsChange(listener);
+
+    // WHEN the notifications are enabled
+    await enableNotifications("Salon", env);
+    stop();
+
+    // THEN the screen was not told
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("a babyphone that does not answer tells nobody either", async () => {
+    // GIVEN a babyphone that does not answer the registration
+    useFakeApi({
+      ...pushRoutes(),
+      "POST /api/notifications/subscriptions": () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+    const { env } = makeFakePush();
+    const listener = vi.fn();
+    const stop = subscribeToNotificationsChange(listener);
+
+    // WHEN the notifications are enabled
+    await enableNotifications("Salon", env);
+    stop();
+
+    // THEN the screen was not told: the device has no id
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("sending the subscription again tells them too: the id may have changed", async () => {
+    // GIVEN a granted permission, and a babyphone that gives a new id
+    useFakeApi(pushRoutes(12));
+    const { env } = makeFakePush({ permission: "granted" });
+    const listener = vi.fn();
+    const stop = subscribeToNotificationsChange(listener);
+
+    // WHEN the subscription is sent again
+    await resendSubscription("Salon", env);
+    stop();
+
+    // THEN the screens that read the id were told
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

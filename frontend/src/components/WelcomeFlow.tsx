@@ -1,24 +1,23 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { getDeviceName, setDeviceName, setWelcomeDone } from "../device/identity.ts";
-import { canPromptInstall, promptInstall, subscribeToInstallPrompt } from "../device/install.ts";
+import {
+  cleanDeviceName,
+  getDeviceName,
+  limitDeviceName,
+  MAX_DEVICE_NAME_LENGTH,
+  setDeviceName,
+  setWelcomeDone,
+} from "../device/identity.ts";
+import { promptInstall } from "../device/install.ts";
 import { notificationsEnabled, type PushEnv } from "../device/notifications.ts";
 import { defaultDeviceName, detectCurrentPlatform, type Platform } from "../device/platform.ts";
 import { NotificationsPanel } from "./NotificationsPanel.tsx";
+import { useCanPromptInstall } from "./useCanPromptInstall.ts";
 import { usePushEnv } from "./usePushEnv.ts";
 import styles from "./WelcomeFlow.module.css";
 
-/** The longest name of a device: the one of `Phone.name` in the babyphone. */
-const MAX_NAME_LENGTH = 40;
-
 /** The steps of the first launch, in order. */
 type Step = "install" | "name" | "notifications";
-
-/** Whether the browser offers to install the app now (`beforeinstallprompt` was fired and not used), and follows it. */
-function useCanPromptInstall(): boolean {
-  // https://react.dev/reference/react/useSyncExternalStore
-  return useSyncExternalStore(subscribeToInstallPrompt, canPromptInstall);
-}
 
 type InstallStepProps = {
   /** The device this runs on: an iPhone or an iPad in Safari gets the guide of the installation. */
@@ -110,7 +109,7 @@ export function WelcomeFlow({ onDone, platform, env }: WelcomeFlowProps) {
   }, [index]);
 
   const next = (): void => setIndex((current) => Math.min(current + 1, steps.length - 1));
-  const cleanName = name.trim();
+  const cleanName = cleanDeviceName(name);
 
   const confirmName = (): void => {
     if (pushEnv.storage !== null) {
@@ -149,14 +148,14 @@ export function WelcomeFlow({ onDone, platform, env }: WelcomeFlowProps) {
           <p>Il s'affichera dans la liste des appareils du babyphone.</p>
           <label className={styles.field}>
             <span>Nom de l'appareil</span>
-            {/* 40 characters at most: the babyphone refuses a longer name. `maxLength` limits what is typed, the slice what is pasted. */}
+            {/* A name is limited (`MAX_DEVICE_NAME_LENGTH`): `maxLength` limits what is typed, `limitDeviceName` what is pasted. */}
             {/* https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/maxlength */}
             <input
               type="text"
               value={name}
-              maxLength={MAX_NAME_LENGTH}
+              maxLength={MAX_DEVICE_NAME_LENGTH}
               autoComplete="off"
-              onChange={(event) => setName(event.target.value.slice(0, MAX_NAME_LENGTH))}
+              onChange={(event) => setName(limitDeviceName(event.target.value))}
             />
           </label>
           <div className={styles.actions}>

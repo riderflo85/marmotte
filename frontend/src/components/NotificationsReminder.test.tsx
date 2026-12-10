@@ -5,12 +5,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { setPhoneId } from "../device/identity.ts";
-import type { PushEnv } from "../device/notifications.ts";
-import { makeFakePush } from "../test/fakePush.ts";
+import { enableNotifications, type PushEnv } from "../device/notifications.ts";
+import { useFakeApi } from "../test/fakeApi.ts";
+import { makeFakePush, pushRoutes } from "../test/fakePush.ts";
 import { NotificationsReminder } from "./NotificationsReminder.tsx";
 
 /** Renders the reminder in a router that has the `/settings` path, as the link needs one. */
@@ -70,6 +71,23 @@ describe("NotificationsReminder", () => {
     await renderReminder(env);
 
     // THEN there is nothing to remind
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByText(/pas activées/)).not.toBeInTheDocument();
+  });
+
+  it("goes away at once when the notifications are switched on, without a new navigation", async () => {
+    // GIVEN a device whose notifications are off, and the reminder on the screen
+    useFakeApi(pushRoutes(7));
+    const { env } = makeFakePush();
+    await renderReminder(env);
+    expect(await screen.findByRole("link")).toHaveAttribute("href", "/settings");
+
+    // WHEN the notifications get switched on (by the panel of the settings, for instance)
+    await act(async () => {
+      expect(await enableNotifications("Salon", env)).toEqual({ ok: true, phoneId: 7 });
+    });
+
+    // THEN the reminder is gone
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByText(/pas activées/)).not.toBeInTheDocument();
   });
