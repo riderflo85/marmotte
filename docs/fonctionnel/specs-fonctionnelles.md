@@ -21,6 +21,8 @@ Marmotte est un babyphone vidéo et son, fait maison, pour **surveiller le béb�
 
 **Utilisateurs** : les **deux parents** (D33), chacun avec son téléphone : un iPhone et un Android (D3, D84). Pas d'accès invité.
 
+*Amendé le 2026-12-08 (conception du lot 6, D114)* : l'app s'adapte aussi à une **tablette** (iPad Pro) et à un **PC**, en plus des deux téléphones : l'état et le live s'y tiennent côte à côte et peuvent rester affichés longtemps, écran allumé. Ces appareils s'appairent comme un téléphone (lot 8) ; en attendant, ils s'enregistrent par leurs notifications. Sur tablette ou PC, on peut passer l'activation des notifications et l'activer plus tard (F-07).
+
 | Terme | Sens |
 |---|---|
 | **Babyphone** | Le boîtier Marmotte, posé dans la chambre |
@@ -67,6 +69,8 @@ Depuis un téléphone appairé, « **Ajouter un téléphone** » affiche un **QR
 
 **F-07 Autorisation des notifications** (§ 6.3 des notes)
 Après l'appairage, l'app explique à quoi servent les notifications puis demande l'autorisation, **à la suite d'un geste du parent** (exigence de l'iPhone). Elle conseille d'ajouter l'app aux exceptions des modes « Ne pas déranger » et « Concentration » du téléphone.
+*Amendé le 2026-12-08 (conception du lot 6, D117)* : au **premier lancement**, l'app guide l'installation (sur iPhone et iPad, dans Safari : le guide du passage par « Sur l'écran d'accueil » ; ailleurs, un bouton « Installer » quand le navigateur le propose), demande le nom de l'appareil, explique les notifications, puis demande l'autorisation sur « Activer », un geste du parent. Elle conseille les exceptions « Ne pas déranger » et « Concentration » et propose « Envoyer un test ». **« Plus tard »** est permis sur tout appareil : un rappel discret reste alors sur les écrans (un lien vers les réglages, pas une fenêtre) tant que les notifications ne sont pas actives. À chaque ouverture, l'app renvoie son abonnement au babyphone, sans rien dire. Avant le lot 8, il n'y a pas d'appairage : l'abonnement est enregistré tel quel.
+*Amendé le 2026-12-10 (construction du lot 6)* : sur iPhone et iPad non installés dans Safari, l'app dit que les notifications ne marcheront pas et que le live marchera. La clé du babyphone est chargée avant le toucher d'« Activer », pour que l'autorisation et l'abonnement restent dans le même geste (exigence de l'iPhone).
 *Critère* : sur les deux téléphones, l'autorisation est demandée et une notification de test arrive.
 
 **F-08 Retrait d'un téléphone** (P42, P26, P27)
@@ -174,6 +178,7 @@ Les alertes sont envoyées avec la **priorité haute** des notifications web.
 
 **F-25 Toucher l'alerte ouvre le live** (D5)
 Toucher une alerte ouvre l'app **directement sur le live**.
+*Amendé le 2026-12-08 (conception du lot 6, D115)* : le live démarre avec le son quand le navigateur l'accepte. Quand il le refuse (toujours sur iPhone et iPad, souvent sur PC), l'image démarre **muette** avec un grand « Toucher pour le son » : sur iPhone, **le son vient après un toucher**, un toucher de notification ne comptant sans doute pas comme un geste. **À confirmer sur l'iPhone** au livrable du lot 6 (`docs/runbooks/tester-l-app.md`, étape 4), puis à amender d'après l'essai. Un seul bouton à trois états règle le son : son, coupé pour ce live, coupé et gardé (le live suivant démarre muet).
 *Critère* : depuis l'écran verrouillé, une alerte touchée mène au live, image et son, sans autre manipulation (si le téléphone est sur le réseau du babyphone).
 
 **F-26 Une alerte n'est jamais perdue** (P73)
@@ -200,6 +205,8 @@ On zoome sur l'image en écartant deux doigts.
 
 **F-30 Hors du réseau du babyphone** (P5)
 Si le téléphone n'est pas sur le même réseau, l'app l'affiche clairement (« Tu n'es pas sur le réseau du babyphone ») au lieu d'un écran noir. Les **notifications arrivent partout**, tant que le babyphone a internet.
+*Amendé le 2026-12-08 (conception du lot 6, D116)* : l'app ne sait pas distinguer un appareil sur un autre réseau d'un babyphone éteint ; elle dit donc « Le babyphone ne répond pas. Es-tu sur le même Wi-Fi que lui ? Est-il branché ? ». Un appareil sans réseau (`navigator.onLine` faux) a son propre message : « Cet appareil n'a plus de réseau. Vérifie son Wi-Fi. ». L'app ouverte hors du réseau du babyphone reste sur l'état, avec ce message au bout de 8 s au plus, jamais sur un écran noir ; les textes sont provisoires (lot 12).
+*Amendé le 2026-12-10 (construction du lot 6)* : sur iOS, `navigator.onLine` peut rester vrai sur un Wi-Fi sans issue ; l'app retombe alors sur « Le babyphone ne répond pas », qui reste juste. L'app s'ouvre sans réseau (service worker) et affiche son message ; une alerte arrive quand même (`docs/runbooks/tester-l-app.md`, étape 8).
 *Critère* : téléphone en 4G, l'app affiche le message ; une alerte arrive quand même.
 
 **F-31 Caméra permanente ou à la demande** (D61)
@@ -217,6 +224,8 @@ On choisit quels téléphones appairés reçoivent les alertes. En mode Sieste, 
 
 **F-33 « Je prends les alertes »** (D36, P25)
 Un bouton, en un geste, fait de ce téléphone **le seul destinataire**. Un réglage à côté permet « les deux ».
+*Amendé le 2026-12-08 (conception du lot 6, D118)* : le réglage « les deux » devient **« Tous les appareils »**, puisque l'app peut compter des tablettes et des PC : il met à vrai chaque appareil dont l'abonnement est valide, sans nouvelle route (un `PATCH` par appareil). Un appareil sans notifications ne peut pas prendre les alertes : le bouton est grisé et l'app explique pourquoi.
+*Amendé le 2026-12-10 (construction du lot 6)* : « Tous les appareils » dit un échec partiel (« N appareils sur M ont été changés. Les autres n'ont pas pu l'être. »). « Je prends les alertes » est aussi grisé, avec sa raison, quand l'identifiant de l'appareil n'est plus connu du babyphone ou que son propre abonnement est invalide.
 *Critère* : après le geste, seul ce téléphone reçoit les alertes.
 
 **F-34 Gestion croisée** (P24)
@@ -271,6 +280,8 @@ L'app affiche en permanence : **en ligne**, **âge de la dernière image**, **mi
 
 **F-43 Babyphone injoignable** (D26)
 Si le babyphone ne répond plus alors que l'app est ouverte, l'app affiche une **grosse alerte**.
+*Amendé le 2026-12-08 (conception du lot 6, D116)* : F-43 est **avancée au lot 6** (F-44, la notification envoyée par le babyphone, reste au lot 10 ; F-45, le veilleur, à la V2). L'app distingue trois causes, la plus forte d'abord : l'appareil n'a plus de réseau, le babyphone ne répond pas alors que l'appareil a du réseau, le live est en panne alors que le babyphone répond. Le message arrive en moins de 30 s (20 s de silence du flux d'état, que le babyphone alimente au moins toutes les 15 s). **Sans nouvelles du babyphone pendant 2 minutes, alors qu'il était en service** (Surveillance comprise, Maintenance exclue) et que l'app est visible, **l'appareil qui regarde sonne lui-même** : bips, vibration et grand message, même son coupé et gardé, jusqu'à « Arrêter l'alarme » ou au retour du babyphone. Sur iPhone, il faut un toucher préalable dans l'app pour que le son soit permis, sinon l'alarme est visuelle. App en arrière-plan ou écran verrouillé, rien ne tourne (F-45).
+*Amendé le 2026-12-10 (construction du lot 6)* : le temps passé en arrière-plan ne compte jamais : au retour au premier plan, l'app relance le flux et recompte à partir de ce retour (message au plus 20 s plus tard, alarme 2 minutes plus tard). La valeur de 30 secondes reste « à confirmer en recette » (`docs/runbooks/tester-l-app.md`, étape 7). Détail : `docs/features/app.md`.
 *Critère* : babyphone débranché, l'alerte s'affiche dans l'app ouverte en moins de 30 secondes (valeur à confirmer en recette).
 
 **F-44 Auto-surveillance** (D26)
@@ -378,6 +389,8 @@ Dans un lieu connu, **brancher suffit**. Aucun écran, aucun clavier.
 
 **NF-07 Compatibilité** (D84)
 iPhone sous **iOS 27** (app installée depuis Safari ; iOS 16.4 au minimum pour les notifications) ; Android **13** avec **Chrome** (modèle à préciser).
+*Amendé le 2026-12-08 (conception du lot 6, D114)* : l'app marche aussi sur **tablette** (iPad Pro, Safari) et sur **PC** (Chrome, Firefox, Safari ; Edge est refusé par le back, Brave demande un réglage pour le push). Sur un écran assez large et assez haut (900 x 600 px au moins), l'état et le live se tiennent côte à côte ; un téléphone en paysage montre le live seul, en plein écran.
+*Amendé le 2026-12-10 (construction du lot 6)* : l'essai sur un vrai Android passe à la recette finale (lot 13), faute d'Android sous la main ; Chrome sur le PC tient lieu de chemin Google.
 
 **NF-08 Langue** (D51)
 Interface et documentation **en français**.

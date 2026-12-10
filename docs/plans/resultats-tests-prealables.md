@@ -179,7 +179,7 @@ Mis à jour dans `docs/technique/choix-techniques-et-architecture.md` : § 5, 7.
 | Client Mender, mode autonome, retour arrière | Lot 11 |
 | Autres lignes du § 20.1 (portail captif, PWA sur iPhone, partage de connexion de l'iPhone retrouvé, batterie) | Dans leurs lots |
 | Détection avec un vrai bébé, dont un pleur mêlé à une musique ou une berceuse (section « Essai du micro avec des pleurs ») | Par l'auteur, en conditions réelles |
-| Live sur un Android (Chrome) ; niveau du son du live face au lot 0 (section « Lot 5 : live ») | Au lot 6, avec l'app |
+| Live sur un Android (Chrome) ; niveau du son du live face au lot 0 (section « Lot 5 : live ») | Au lot 6, avec l'app. *Amendé le 2026-12-08 (conception du lot 6)* : l'essai sur un vrai Android passe au dernier lot, avec l'essai final (recette, lot 13), faute d'Android sous la main ; Chrome sur le PC tient lieu du chemin de Google. Le niveau du son se mesure à la livraison du lot 6, avec `volumedetect` (`docs/runbooks/tester-l-app.md`, étape 10) |
 | `rpicam-vid` figé : repart-il seul quand le web remet le préchargement au bout de 30 s ? | Lot 10 (entrée 23 du backlog) |
 
 ## Configuration retenue

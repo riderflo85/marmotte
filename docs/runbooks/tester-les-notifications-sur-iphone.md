@@ -189,6 +189,8 @@ flowchart TD
    ```
 
    - **Scénario 1, un test.** Sur une des deux pages, toucher « Envoyer un test ». Attendu : « Notification de test », « Envoyée à HH:MM » arrive sur l'iPhone et sur Chrome, et la page dit « Test envoyé à 2 téléphones ». Toucher la notification sur l'iPhone ouvre la page de test (cela vérifie `navigate`). Journal du service : deux lignes `Push attempt`, une par téléphone, avec `kind=test`, `urgency=normal`, `ttl=86400` et `outcome=sent`.
+
+     *Amendé le 2026-12-10 (construction du lot 6)* : la notification de test ouvre désormais l'app (`/`) et non plus la page de test, et elle part à tous les appareils dont l'abonnement est valide, destinataires des alertes ou non (`docs/features/notifications.md`). Avec l'app construite sur le Pi, toucher la notification de l'iPhone ouvre l'app ; sans elle (`frontend/dist` absent), `/` répond 503.
    - **Scénario 2, une alerte, service lancé.** Dans une session C, lancer la détection sur un pleur du banc (qui déclenche une alerte sur le PC ; la session C est libre dès que la détection a fini) :
 
      ```bash
@@ -258,6 +260,8 @@ La procédure est réussie quand :
 - **Ce qui a été rejoué.** Sur le PC : l'installation de certbot et du plugin, la liste des plugins, les options du plugin, la création du fichier de droits 600, l'écriture du `.env` par `cat`, uvicorn en HTTPS sur un certificat d'essai, `migrate`, le démarrage et l'arrêt du service, la détection d'un pleur du banc, les deux commandes `manage.py shell` et les routes de l'API. Puis, le 2026-11-30, tout le reste sur le Pi de dev, avec l'iPhone (iOS 27) et Google Chrome : certbot (`--dry-run`, puis pour de bon), `just deploy`, uvicorn en HTTPS, le service, l'abonnement des deux téléphones et les scénarios 1 à 6. Les résultats sont dans `docs/plans/resultats-tests-prealables.md`.
 - **L'origine de la page doit être exactement celle de `MARMOTTE_APP_URL`** : le nom, le schéma et le port. Un abonnement et son service worker sont liés à l'origine, et la notification n'ouvre que des adresses de cette origine ; `localhost` n'est pas `127.0.0.1`, et l'adresse IP du Pi n'est pas son nom.
 - **Une alerte touchée ouvre `/live`, qui n'existe pas avant le lot 6** : une page 404 est normale ici. Seul le test (scénario 1) ouvre une vraie page.
+
+  *Amendé le 2026-12-10 (construction du lot 6)* : `/live` existe : c'est une route de l'app, que `marmotte-web` sert une fois l'app construite (`just deploy` la construit et l'envoie ; `docs/features/app.md`). Une alerte touchée ouvre alors le live ; sans l'app construite sur le Pi, `/live` répond 503 (pas 404). Le test du scénario 1 ouvre `/`, l'app.
 - **Sur iPhone, un onglet de Safari ne peut pas s'abonner** : il faut l'app de l'écran d'accueil, et l'abonnement se demande dans un geste de l'utilisateur.
 - **Apple ne répond pas 410** pour une app supprimée (scénario 5 : il répond 201), donc F-37 n'est pas garanti avec Apple ; il accepte en revanche le jeton VAPID (pas de 403 `BadJwtToken` au scénario 2). Aucun Android réel ici : Google passe par Chrome sur le PC.
 - **Le certificat dure 90 jours**, sans renouvellement automatique avant le lot 7. Let's Encrypt limite les émissions répétées du même nom : ne pas relancer `certbot certonly` en boucle, essayer avec `--dry-run`.

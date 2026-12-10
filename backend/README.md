@@ -1,6 +1,6 @@
 # Marmotte : le back
 
-Les services Python de Marmotte, qui tournent sur le Raspberry Pi : le **service web** (Django et django-ninja, servis par Uvicorn : `GET /api/health`, le mode du babyphone et son état complet par SSE, les réglages, les destinataires des alertes, l'API des abonnements aux notifications et leur page de test, le relais du live et l'état de la caméra), le service de **détection des pleurs** et le service des **notifications** Web Push. Ils partagent une base SQLite. Le reste de l'API arrive avec les lots suivants (`docs/plans/`).
+Les services Python de Marmotte, qui tournent sur le Raspberry Pi : le **service web** (Django et django-ninja, servis par Uvicorn : `GET /api/health`, le mode du babyphone et son état complet par SSE, les réglages, les destinataires des alertes, l'API des abonnements aux notifications et leur page de test, le relais du live et l'état de la caméra, l'app construite), le service de **détection des pleurs** et le service des **notifications** Web Push. Ils partagent une base SQLite. Le reste de l'API arrive avec les lots suivants (`docs/plans/`).
 
 ## Prérequis
 
@@ -40,6 +40,7 @@ uv run python -c "from django.core.management.utils import get_random_secret_key
 | `MARMOTTE_PUSH_TEST_PAGE` | Sert la page de test des notifications sous `/push-test/` (facultatif) | `false` par défaut |
 | `MARMOTTE_GO2RTC_URL` | API de go2rtc, qui diffuse l'image et le son du live (facultatif) | `http://127.0.0.1:1984` par défaut |
 | `MARMOTTE_LIVE_TEST_PAGE` | Sert la page d'essai du live sous `/live-test/` (facultatif) | `false` par défaut |
+| `MARMOTTE_FRONTEND_DIR` | Dossier de l'app construite, que le web sert à la même adresse que l'API (facultatif) ; un chemin absolu | `frontend/dist` du dépôt par défaut |
 | `MARMOTTE_RUN_DIR` | Dossier d'exécution, en mémoire vive : état en direct de la détection, verrou du web, fichier de simulation (facultatif) | `$XDG_RUNTIME_DIR/marmotte`, sinon `.data/run` |
 | `MARMOTTE_SIMULATION` | Simule l'horloge du démarrage, la caméra et le réseau (facultatif ; PC seulement) | `false` par défaut ; `true` pour essayer les modes |
 
@@ -131,6 +132,19 @@ uv run python -m marmotte.notifications    # jusqu'à Ctrl+C ou SIGTERM
 
 Sans téléphone, `MARMOTTE_PUSH_TEST_PAGE=true` sert la page `/push-test/` du serveur de dev, qui abonne un navigateur et lui envoie un test (sur le PC, avec Google Chrome : `MARMOTTE_APP_URL=http://localhost:8000` et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`). L'essai sur un iPhone demande un certificat HTTPS : `docs/runbooks/tester-les-notifications-sur-iphone.md`. Fonctionnement, réglages et limites : `docs/features/notifications.md`.
 
+## L'app et le client de l'API
+
+`marmotte-web` sert aussi l'app construite à la même adresse que l'API, par des vues Django (module `marmotte/webapp/`) : un fichier de `frontend/dist/` (produit par `npm run build` ; `just deploy` le construit et l'envoie sur le Pi), ou `index.html` pour une route de l'app, hors de `/api/`, `/push-test/`, `/live-test/` et `/admin/`. Tant que l'app n'est pas construite, ses pages répondent 503 ; `MARMOTTE_FRONTEND_DIR` désigne un autre dossier. Ce module est provisoire : le lot 7 choisit un vrai serveur web (nginx ou Caddy) et le retire si possible.
+
+Le client de l'app est généré à partir du schéma OpenAPI de l'API. `just api`, à la racine du dépôt, écrit le schéma puis génère le client :
+
+```bash
+uv run python manage.py export_api_schema    # écrit frontend/openapi.json (--output <fichier> pour un autre fichier)
+just api                                     # le schéma, puis le client de l'app (npm run api:generate)
+```
+
+Un changement de l'API (une route, un champ, un code de refus) ou de sa version change le schéma : relancer `just api` et commiter `frontend/openapi.json` et `frontend/src/api/generated/` avec lui, sinon la CI échoue. Les routes portent le nom de leur fonction de vue (`get_state`, `post_sieste`…), qu'un test vérifie unique. Fonctionnement : `docs/features/app.md`.
+
 ## Organisation
 
 ```
@@ -141,10 +155,10 @@ backend/
   marmotte/
     __version__.py    version de Marmotte (SemVer)
     asgi.py           point d'entrée d'Uvicorn
-    urls.py           sert l'API sous /api/
+    urls.py           sert l'API sous /api/, les pages de test et, en dernier, l'app
     api.py            l'API django-ninja, qui monte le routeur de chaque module
     settings/         réglages : base.py, dev.py, prod.py, thèmes django/ et project/
-    base/             premier module (santé de l'API, cycle de vie ASGI, commande simulate)
+    base/             premier module (santé de l'API, cycle de vie ASGI, commandes simulate et export_api_schema)
       schemas/        schémas des données de l'API (un fichier par objet)
       views/          points d'API (un fichier par objet, chacun avec son routeur)
       api_urls.py     assemble les routeurs du module
@@ -166,6 +180,7 @@ backend/
     phones/           les téléphones des parents (modèle Phone), règles et API des destinataires (/api/phones)
     notifications/    file d'envoi (modèles, migrations), service (python -m marmotte.notifications), API des
                       abonnements, page de test (push_test/) ; utils/ : file, envoi, textes, clé VAPID
+    webapp/           sert l'app construite (vue app_file, MARMOTTE_FRONTEND_DIR) ; provisoire jusqu'au lot 7
   bench/              sons du banc (FLAC), manifest.toml, CREDITS.md
   models/             models.toml ; les modèles téléchargés n'entrent pas dans Git
 ```
