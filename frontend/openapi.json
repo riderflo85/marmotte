@@ -1,0 +1,1209 @@
+{
+  "components": {
+    "schemas": {
+      "CameraOut": {
+        "properties": {
+          "day_night": {
+            "$ref": "#/components/schemas/DayNight"
+          },
+          "failure_accepted": {
+            "title": "Failure Accepted",
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CameraStatus"
+          }
+        },
+        "required": [
+          "status",
+          "failure_accepted",
+          "day_night"
+        ],
+        "title": "CameraOut",
+        "type": "object"
+      },
+      "CameraStatus": {
+        "description": "State of the camera as the web service works it out from go2rtc.",
+        "enum": [
+          "ok",
+          "failed",
+          "unknown",
+          "standby"
+        ],
+        "title": "CameraStatus",
+        "type": "string"
+      },
+      "ComponentStatus": {
+        "description": "State of a part of the babyphone that the web service cannot see for itself (camera, network).",
+        "enum": [
+          "ok",
+          "failed",
+          "unknown"
+        ],
+        "title": "ComponentStatus",
+        "type": "string"
+      },
+      "DayNight": {
+        "description": "Position of the IR-cut filter of the camera, chosen by the parents.",
+        "enum": [
+          "day",
+          "night"
+        ],
+        "title": "DayNight",
+        "type": "string"
+      },
+      "ErrorOut": {
+        "description": "What the API answers when it refuses or cannot find something: a sentence and a code the app can read.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "ErrorOut",
+        "type": "object"
+      },
+      "HealthOut": {
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version"
+        ],
+        "title": "HealthOut",
+        "type": "object"
+      },
+      "LiveOfferIn": {
+        "properties": {
+          "sdp": {
+            "minLength": 1,
+            "title": "Sdp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sdp"
+        ],
+        "title": "LiveOfferIn",
+        "type": "object"
+      },
+      "LiveOfferOut": {
+        "properties": {
+          "sdp": {
+            "title": "Sdp",
+            "type": "string"
+          },
+          "video": {
+            "title": "Video",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sdp",
+          "video"
+        ],
+        "title": "LiveOfferOut",
+        "type": "object"
+      },
+      "MicOut": {
+        "properties": {
+          "level_db": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Db"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MicStatus"
+          }
+        },
+        "required": [
+          "status",
+          "level_db"
+        ],
+        "title": "MicOut",
+        "type": "object"
+      },
+      "MicStatus": {
+        "description": "State of the micro as the web service sees it, from the live status of the detection and the noise test.",
+        "enum": [
+          "ok",
+          "silent",
+          "test_failed",
+          "unknown"
+        ],
+        "title": "MicStatus",
+        "type": "string"
+      },
+      "MicTestOut": {
+        "properties": {
+          "remaining_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining S"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MicTestState"
+          }
+        },
+        "required": [
+          "state",
+          "remaining_s"
+        ],
+        "title": "MicTestOut",
+        "type": "object"
+      },
+      "MicTestState": {
+        "description": "Progress, then result, of the 5 second test with a noise made by the parent.",
+        "enum": [
+          "idle",
+          "running",
+          "passed",
+          "failed",
+          "unavailable"
+        ],
+        "title": "MicTestState",
+        "type": "string"
+      },
+      "Mode": {
+        "description": "Monitoring mode of the babyphone.",
+        "enum": [
+          "starting",
+          "setup",
+          "countdown",
+          "sieste",
+          "silent",
+          "maintenance"
+        ],
+        "title": "Mode",
+        "type": "string"
+      },
+      "NetworkOut": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ComponentStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "NetworkOut",
+        "type": "object"
+      },
+      "PhoneOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "receives_alerts": {
+            "title": "Receives Alerts",
+            "type": "boolean"
+          },
+          "subscription_valid": {
+            "title": "Subscription Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "receives_alerts",
+          "subscription_valid"
+        ],
+        "title": "PhoneOut",
+        "type": "object"
+      },
+      "PhonePatchIn": {
+        "properties": {
+          "receives_alerts": {
+            "title": "Receives Alerts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receives_alerts"
+        ],
+        "title": "PhonePatchIn",
+        "type": "object"
+      },
+      "PreferencesOut": {
+        "properties": {
+          "anti_burst_pause_s": {
+            "title": "Anti Burst Pause S",
+            "type": "integer"
+          },
+          "camera_on_demand": {
+            "title": "Camera On Demand",
+            "type": "boolean"
+          },
+          "countdown_s": {
+            "title": "Countdown S",
+            "type": "integer"
+          },
+          "day_night": {
+            "$ref": "#/components/schemas/DayNight"
+          },
+          "sensitivity": {
+            "$ref": "#/components/schemas/Sensitivity"
+          },
+          "temperature_offset_c": {
+            "title": "Temperature Offset C",
+            "type": "number"
+          }
+        },
+        "required": [
+          "sensitivity",
+          "anti_burst_pause_s",
+          "camera_on_demand",
+          "day_night",
+          "temperature_offset_c",
+          "countdown_s"
+        ],
+        "title": "PreferencesOut",
+        "type": "object"
+      },
+      "PreferencesPatchIn": {
+        "description": "The settings to change: a field that is left out keeps its value, a field given as ``null`` is refused.",
+        "properties": {
+          "anti_burst_pause_s": {
+            "anyOf": [
+              {
+                "maximum": 600,
+                "minimum": 30,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anti Burst Pause S"
+          },
+          "camera_on_demand": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera On Demand"
+          },
+          "countdown_s": {
+            "anyOf": [
+              {
+                "maximum": 300,
+                "minimum": 5,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Countdown S"
+          },
+          "day_night": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayNight"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sensitivity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sensitivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "temperature_offset_c": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": -5.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature Offset C"
+          }
+        },
+        "title": "PreferencesPatchIn",
+        "type": "object"
+      },
+      "RefusalCode": {
+        "description": "Why an action asked by the parents is refused (the API answers with it, the app shows a text for it).",
+        "enum": [
+          "maintenance",
+          "mic_not_ok",
+          "no_recipient",
+          "no_valid_recipient",
+          "already_running",
+          "sieste_running",
+          "not_in_service",
+          "last_recipient",
+          "test_running",
+          "detection_unavailable",
+          "detection_starting",
+          "camera_not_failed",
+          "live_unavailable"
+        ],
+        "title": "RefusalCode",
+        "type": "string"
+      },
+      "Sensitivity": {
+        "description": "Detection sensitivity chosen in the app.",
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "title": "Sensitivity",
+        "type": "string"
+      },
+      "Service": {
+        "description": "What the parents launched, kept across a reboot (the mode is computed from it and from the boot).",
+        "enum": [
+          "none",
+          "sieste",
+          "silent"
+        ],
+        "title": "Service",
+        "type": "string"
+      },
+      "SiesteIn": {
+        "properties": {
+          "countdown_s": {
+            "anyOf": [
+              {
+                "maximum": 300,
+                "minimum": 5,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Countdown S"
+          }
+        },
+        "title": "SiesteIn",
+        "type": "object"
+      },
+      "StateOut": {
+        "description": "The whole state of the babyphone, as the parents' app shows it and as the event stream pushes it.\n\nDurations are relative (``…_remaining_s``): the clock of a phone may differ from the one of the Pi, so the app\ncounts down by itself from the moment it receives them.",
+        "properties": {
+          "camera": {
+            "$ref": "#/components/schemas/CameraOut"
+          },
+          "countdown_remaining_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Countdown Remaining S"
+          },
+          "mic": {
+            "$ref": "#/components/schemas/MicOut"
+          },
+          "mic_test": {
+            "$ref": "#/components/schemas/MicTestOut"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "network": {
+            "$ref": "#/components/schemas/NetworkOut"
+          },
+          "recipients": {
+            "items": {
+              "$ref": "#/components/schemas/PhoneOut"
+            },
+            "title": "Recipients",
+            "type": "array"
+          },
+          "service": {
+            "$ref": "#/components/schemas/Service"
+          },
+          "sieste_blocked_by": {
+            "items": {
+              "$ref": "#/components/schemas/RefusalCode"
+            },
+            "title": "Sieste Blocked By",
+            "type": "array"
+          },
+          "silent_blocked_by": {
+            "items": {
+              "$ref": "#/components/schemas/RefusalCode"
+            },
+            "title": "Silent Blocked By",
+            "type": "array"
+          },
+          "startup_remaining_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startup Remaining S"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "service",
+          "countdown_remaining_s",
+          "startup_remaining_s",
+          "mic",
+          "mic_test",
+          "camera",
+          "network",
+          "recipients",
+          "sieste_blocked_by",
+          "silent_blocked_by",
+          "version"
+        ],
+        "title": "StateOut",
+        "type": "object"
+      },
+      "SubscriptionIn": {
+        "description": "What ``PushSubscription.toJSON()`` gives in the browser, plus the name of the phone.",
+        "properties": {
+          "endpoint": {
+            "maxLength": 2048,
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/SubscriptionKeysIn"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "endpoint",
+          "keys"
+        ],
+        "title": "SubscriptionIn",
+        "type": "object"
+      },
+      "SubscriptionKeysIn": {
+        "properties": {
+          "auth": {
+            "maxLength": 64,
+            "title": "Auth",
+            "type": "string"
+          },
+          "p256dh": {
+            "maxLength": 128,
+            "title": "P256Dh",
+            "type": "string"
+          }
+        },
+        "required": [
+          "p256dh",
+          "auth"
+        ],
+        "title": "SubscriptionKeysIn",
+        "type": "object"
+      },
+      "SubscriptionOut": {
+        "properties": {
+          "phone_id": {
+            "title": "Phone Id",
+            "type": "integer"
+          },
+          "receives_alerts": {
+            "title": "Receives Alerts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "phone_id",
+          "receives_alerts"
+        ],
+        "title": "SubscriptionOut",
+        "type": "object"
+      },
+      "TestNotificationOut": {
+        "properties": {
+          "notification_id": {
+            "format": "uuid",
+            "title": "Notification Id",
+            "type": "string"
+          },
+          "recipients": {
+            "title": "Recipients",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "notification_id",
+          "recipients"
+        ],
+        "title": "TestNotificationOut",
+        "type": "object"
+      },
+      "VapidKeyOut": {
+        "properties": {
+          "public_key": {
+            "title": "Public Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "public_key"
+        ],
+        "title": "VapidKeyOut",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "",
+    "title": "Marmotte",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/camera/accept-failure": {
+      "post": {
+        "description": "Accept the failure of the camera, so that the app stops warning about it, and give the state.\n\nRefused when the camera is not failed (409, ``camera_not_failed``). Not authenticated yet: the device key of the\npaired phones arrives with lot 8.",
+        "operationId": "post_accept_camera_failure",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Post Accept Camera Failure",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "description": "Tell that the web service is up, and which version runs.",
+        "operationId": "health",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "base"
+        ]
+      }
+    },
+    "/api/live/offer": {
+      "post": {
+        "description": "Relay the WebRTC offer of a phone to go2rtc and give back its answer, which says whether it carries a video.\n\n``video`` false means sound only: the camera does not work, or is not free yet (a camera on demand that a viewer has\njust left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the\nrelay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera\nwatcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,\n``live_unavailable``) when go2rtc does not answer. Not authenticated yet: the device key of the paired phones\narrives with lot 8.",
+        "operationId": "post_offer",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveOfferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOfferOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Offer",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/mic-test": {
+      "post": {
+        "description": "Start the noise test of the micro (202) and give the state: the loop of the web follows the test and judges it.\n\nRefused while another test runs (409, ``test_running``); 503 (``detection_unavailable``) when the detection is not\nrunning, since there is nothing to listen to, and 503 (``detection_starting``) while it has listened for less than\n30 s, since its noise floor is not reliable yet. Not authenticated yet: the device key of the paired phones\narrives with lot 8.",
+        "operationId": "post_mic_test",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Mic Test",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/modes/end": {
+      "post": {
+        "description": "End the Sieste, during its countdown or after, or the silent watch, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, or when nothing was launched. Not authenticated yet: the\ndevice key of the paired phones arrives with lot 8.",
+        "operationId": "post_end",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Post End",
+        "tags": [
+          "modes"
+        ]
+      }
+    },
+    "/api/modes/sieste": {
+      "post": {
+        "description": "Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not\nworking, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422). Not\nauthenticated yet: the device key of the paired phones arrives with lot 8.",
+        "operationId": "post_sieste",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiesteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Post Sieste",
+        "tags": [
+          "modes"
+        ]
+      }
+    },
+    "/api/modes/silent": {
+      "post": {
+        "description": "Launch the silent watch and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when it is already running, or when nobody can receive\nthe notifications. It does not depend on the micro. Not authenticated yet: the device key of the paired phones\narrives with lot 8.",
+        "operationId": "post_silent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Post Silent",
+        "tags": [
+          "modes"
+        ]
+      }
+    },
+    "/api/notifications/subscriptions": {
+      "post": {
+        "description": "Register the push subscription of a phone (201), or refresh the one it already has (200).\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8. The endpoint must be the address of\na known push service, the keys must be usable to encrypt a message, and the name must not be blank (422 otherwise);\nthe answer never repeats the endpoint, since it identifies the phone.",
+        "operationId": "register_subscription",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Register Subscription",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/notifications/test": {
+      "post": {
+        "description": "Queue a test notification for every phone with a valid subscription, recipient of the alerts or not.\n\nA tablet that skipped the alerts can still check that its notifications work. Not authenticated yet: the device key\nof the paired phones arrives with lot 8.",
+        "operationId": "queue_test_notification",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestNotificationOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Queue Test Notification",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/notifications/vapid-key": {
+      "get": {
+        "description": "Give the public VAPID key a phone needs to subscribe; the key is created on first use.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "operationId": "get_vapid_key",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VapidKeyOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Get Vapid Key",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/phones": {
+      "get": {
+        "description": "Give the phones of the parents, by identifier, with whether each receives the alerts.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "operationId": "list_phones",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PhoneOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List Phones",
+        "tags": [
+          "phones"
+        ]
+      }
+    },
+    "/api/phones/{phone_id}": {
+      "patch": {
+        "description": "Turn the alerts of a phone on or off; no change if it is already so (200).\n\nMuting the last recipient while the babyphone is in service is refused (409, ``last_recipient``). Not\nauthenticated yet: the device key of the paired phones arrives with lot 8.",
+        "operationId": "patch_phone",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "phone_id",
+            "required": true,
+            "schema": {
+              "title": "Phone Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhonePatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Patch Phone",
+        "tags": [
+          "phones"
+        ]
+      }
+    },
+    "/api/phones/{phone_id}/take-alerts": {
+      "post": {
+        "description": "Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "operationId": "take_phone_alerts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "phone_id",
+            "required": true,
+            "schema": {
+              "title": "Phone Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PhoneOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Take Phone Alerts",
+        "tags": [
+          "phones"
+        ]
+      }
+    },
+    "/api/preferences": {
+      "get": {
+        "description": "Give the settings of the babyphone.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "operationId": "get_preferences",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Get Preferences",
+        "tags": [
+          "preferences"
+        ]
+      },
+      "patch": {
+        "description": "Change the settings that are given and keep the others; a value outside the bounds is refused (422).\n\nOne INFO line in the log gives the settings whose value changed, with their new value; nothing is written when no\nvalue differs. Not authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "operationId": "patch_preferences",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesPatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Patch Preferences",
+        "tags": [
+          "preferences"
+        ]
+      }
+    },
+    "/api/state": {
+      "get": {
+        "description": "Give the whole state of the babyphone, once, read now: it shows what an action just did, never an older state.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "operationId": "get_state",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Get State",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/state/events": {
+      "get": {
+        "description": "Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.\n\nThe durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the\nloop is late), and do not count as a change: the app counts them down by itself between two events. A phone that\nleaves ends the stream, which holds nothing to clean.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "operationId": "stream_state",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "SSE event with JSON data payload",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StateOut"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Stream State",
+        "tags": [
+          "status"
+        ]
+      }
+    }
+  },
+  "servers": []
+}

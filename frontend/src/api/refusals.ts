@@ -1,0 +1,58 @@
+import { RefusalCode } from "./generated";
+
+/** The text for a code the app has no text for. */
+const GENERIC_TEXT = "Le babyphone a refusé. Réessaie.";
+
+/** The `code` the API gives when an object is missing (404): it is not a `RefusalCode`. */
+const NOT_FOUND_CODE = "not_found";
+
+function isRefusalCode(code: string): code is RefusalCode {
+  return (Object.values(RefusalCode) as string[]).includes(code);
+}
+
+// A text for each value of the generated `RefusalCode`: a new code in the API breaks the build here, on `never`.
+function textOfRefusalCode(code: RefusalCode): string {
+  switch (code) {
+    case RefusalCode.MAINTENANCE:
+      return "Le babyphone est en maintenance.";
+    case RefusalCode.MIC_NOT_OK:
+      return "Le micro ne marche pas : la Sieste est impossible. Refais le test du micro.";
+    case RefusalCode.NO_RECIPIENT:
+      return "Aucun appareil ne reçoit les alertes : choisis-en au moins un.";
+    case RefusalCode.NO_VALID_RECIPIENT:
+      return "Aucun appareil ne peut recevoir les alertes : réactive les notifications sur l'un d'eux.";
+    case RefusalCode.ALREADY_RUNNING:
+      return "C'est déjà lancé.";
+    case RefusalCode.SIESTE_RUNNING:
+      return "Une Sieste est en cours.";
+    case RefusalCode.NOT_IN_SERVICE:
+      return "Rien n'est en cours.";
+    case RefusalCode.LAST_RECIPIENT:
+      return "C'est le dernier appareil qui reçoit les alertes : il les garde tant que le babyphone est en service.";
+    case RefusalCode.TEST_RUNNING:
+      return "Un test du micro est déjà en cours.";
+    case RefusalCode.DETECTION_UNAVAILABLE:
+      return "L'écoute du micro ne tourne pas sur le babyphone.";
+    case RefusalCode.DETECTION_STARTING:
+      return "Le micro démarre, encore quelques secondes.";
+    case RefusalCode.CAMERA_NOT_FAILED:
+      return "La caméra n'est pas en panne.";
+    case RefusalCode.LIVE_UNAVAILABLE:
+      return "Le live est indisponible sur le babyphone.";
+    default: {
+      const unhandled: never = code;
+      return unhandled;
+    }
+  }
+}
+
+/** The sentence the parents read for the `code` of a refusal (provisional wording, reworked in lot 12). */
+export function refusalText(code: string): string {
+  if (isRefusalCode(code)) {
+    return textOfRefusalCode(code);
+  }
+  if (code === NOT_FOUND_CODE) {
+    return "Introuvable : la liste a peut-être changé.";
+  }
+  return GENERIC_TEXT;
+}

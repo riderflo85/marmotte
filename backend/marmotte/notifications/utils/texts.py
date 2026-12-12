@@ -61,7 +61,7 @@ def notification_content(
                 f"{phone_name} ne reçoit plus les alertes", "Ouvre Marmotte sur ce téléphone pour les réactiver", "/"
             )
         case NotificationKind.TEST:
-            return _information("Notification de test", f"Envoyée à {time}", "/push-test/")
+            return _information("Notification de test", f"Envoyée à {time}", "/")
         case NotificationKind.SIESTE_STARTED:
             # event_at is the end of the countdown: the time when the alerts become active.
             return _information("Sieste lancée", f"Alertes actives à {time}", "/")

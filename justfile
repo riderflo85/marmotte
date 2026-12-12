@@ -21,6 +21,11 @@ test:
 web:
     cd backend && uv run uvicorn marmotte.asgi:application --reload --timeout-graceful-shutdown 3
 
+# Exporte le schéma OpenAPI du back dans frontend/openapi.json, puis en génère le client typé de l'app (frontend/src/api/generated/)
+api:
+    cd backend && uv run python manage.py export_api_schema
+    cd frontend && npm run api:generate
+
 # Lance go2rtc 1.9.15 pour le live sur le PC, avec la fausse caméra et un bip (ffmpeg requis) ; le télécharge au premier lancement
 go2rtc:
     #!/usr/bin/env bash
@@ -52,10 +57,13 @@ go2rtc:
     exec "$bin" -config "$config"
 
 # Arguments dans l'ordre : `just deploy <hôte> <clé ssh>`. Une clé absente est ignorée (avec un avertissement) : ssh essaie alors ses clés habituelles.
-# Envoie le back sur le Pi de dev (sans le .env ni le modèle YAMNet du PC), installe ses dépendances, applique les migrations et affiche la version
+# Construit l'app et l'envoie, puis envoie le back sur le Pi de dev (sans le .env ni le modèle YAMNet du PC), installe ses dépendances, applique les migrations et affiche la version
 deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     #!/usr/bin/env bash
     set -euo pipefail
+    # L'app est construite sur le PC (le Pi n'a pas Node.js), puis envoyée à côté du back : le web la sert depuis frontend/dist.
+    (cd frontend && npm ci && npm run build)
+    rsync -a --delete --mkpath -e "ssh -i {{key}}" frontend/dist/ "{{host}}:marmotte/frontend/dist/"
     # Les fichiers exclus ne sont ni envoyés ni effacés par --delete : le Pi garde son modèle téléchargé.
     rsync -a --delete --mkpath -e "ssh -i {{key}}" \
         --exclude .venv --exclude .data --exclude .env --exclude __pycache__ \

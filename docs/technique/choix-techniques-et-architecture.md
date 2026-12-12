@@ -331,6 +331,9 @@ Détail et réglages : `docs/features/notifications.md`.
 
 *Amendé le 2026-11-30 (conception du lot 4, D100 à D108, P74)* : la machine à états des modes devient : **démarrage** (attente du réseau, de la caméra et du micro, au plus ~2 min ; test automatique du micro) → **mise en place** (le babyphone attend un parent : cadrage avec le live, test du micro avec un bruit, choix du mode ; elle peut être passée) → **compte à rebours** lancé par le parent (durée réglable, 30 s par défaut) → **Sieste**. La **Surveillance silencieuse** est un mode séparé : elle se lance sans compte à rebours ni mise en place, et n'a **pas de durée** (D108, le retour automatique en Sieste de D32 est retiré pour la V1). « **Terminer la sieste** » ou « **Terminer la surveillance** » ramène à la mise en place. Après un redémarrage, le babyphone remet le **mode en service** : la Sieste après le test automatique du micro et le compte à rebours, la Surveillance tout de suite, chacune avec sa notification ; s'il n'était pas en service, il attend la mise en place. **Au moins un destinataire** tant que le babyphone est en service ; lancer un mode sans destinataire est refusé (D107). **Micro en panne** : Sieste impossible, notification en priorité haute, seule la Surveillance peut être lancée ; quand le micro revient, la Sieste retrouve ses alertes, la Surveillance reste en Surveillance. **Caméra en panne** : avertissement dans l'app, que le parent peut accepter ; la Sieste continue. Les étapes de la mise en place sont gérées par l'app ; le flux temps réel porte l'état du micro, de la caméra et du réseau, le résultat des tests du micro et le niveau du son pendant le test avec le parent. Spec : F-11 à F-14, F-32, F-56 à F-60.
 
+*Amendé le 2026-12-08 (conception du lot 6, P60)* : `marmotte-web` sert l'app construite par des **vues Django** (module `marmotte/webapp/`, dossier `MARMOTTE_FRONTEND_DIR`, par défaut `frontend/dist` du dépôt), pas par WhiteNoise, dont l'intergiciel synchrone se placerait devant le flux SSE. `/assets/*` (noms à empreinte) est gardé un an ; `index.html`, `sw.js` et le manifeste ne le sont pas ; toute autre adresse hors de `/api/`, `/push-test/`, `/live-test/` et `/admin/` rend `index.html` (les routes de l'app) ; l'app non construite répond 503. L'app et l'API partagent une origine : ni CORS ni second serveur. Le schéma OpenAPI est exporté par `manage.py export_api_schema` dans `frontend/openapi.json` (versionné, que la CI compare), avec des noms de route courts (le nom de la fonction de vue). La notification de test part à tous les appareils dont l'abonnement est valide et ouvre `/`.
+*Amendé le 2026-12-10 (construction du lot 6)* : un fichier absent sous `/assets/` donne 404 et non `index.html` (un vieil onglet qui demande un script à empreinte disparu ne doit pas recevoir une page HTML), et `index.html` est toujours servi sans cache. Les fichiers sont lus en entier, pas en flux (petits ; un flux synchrone sous ASGI est tamponné par Django). Le module est provisoire : le lot 7 choisit un vrai serveur web (nginx ou Caddy) et le retire si possible (§ 21, D121).
+
 ### 9.3 Données (esquisse)
 
 | Donnée | Contenu |
@@ -431,12 +434,18 @@ Mot de passe du réseau de configuration, code d'appairage initial, empreintes d
 - **Client d'API typé**, généré à partir du schéma OpenAPI de django-ninja (P57).
 - Tests : **Vitest**, **Playwright** ; style : **ESLint**, **Prettier** (P66).
 
+*Amendé le 2026-12-08 (conception du lot 6, D120)* : la pile du front est **React 19**, **TypeScript 6**, **Vite 8**, **TanStack Router** (routes par fichiers) et **TanStack Query** (cache des réponses, où le flux SSE écrit l'état), un client d'API **généré par hey-api 0.99** (version figée, encore en 0.x ; choisi contre Orval, openapi-react-query et Kubb), **vite-plugin-pwa 2** en mode `injectManifest` (manifeste, service worker Workbox), **Vitest** et Testing Library, **Playwright** (iPhone et iPad avec WebKit, PC avec Chromium). Choisie contre une approche « légère » (React Router, `openapi-fetch`, un petit magasin maison). La logique délicate (live, image figée, diagnostic, alarme, écran allumé, flux SSE) vit hors de React, testée seule. La 3D et les animations (React Three Fiber, drei, Motion) viennent au lot 12 ; les styles du lot 6 sont du CSS simple avec des variables.
+*Amendé le 2026-12-10 (construction du lot 6)* : le code généré (`frontend/src/api/generated/`, `frontend/src/routeTree.gen.ts`) est versionné, exclu d'ESLint et de Prettier, et la CI échoue s'il n'est plus à jour. Aucune requête ne part vers internet depuis l'app (ni police, ni script, ni image, ni STUN).
+
 ### 13.2 Téléphones cibles (D84)
 
 | Téléphone | Système | Navigateur | Conséquences |
 |---|---|---|---|
 | iPhone | **iOS 27** | **Brave** par défaut | Brave **ne sait pas installer** une app web sur l'écran d'accueil sous iOS : l'installation se fait **une fois depuis Safari** (Partager → « Sur l'écran d'accueil », option « Ouvrir comme app web » activée). Ensuite, l'app installée fonctionne seule, notifications comprises, sans Brave. Un QR code scanné (invitation, P41) s'ouvre dans Brave : le guide d'installation dira de l'ouvrir dans Safari. **À vérifier** sur iOS 27. |
 | Android | **Android 13** (modèle à préciser) | **Chrome** | Installation normale de la PWA par Chrome ; notifications par les services de Google. |
+
+*Amendé le 2026-12-08 (conception du lot 6, D114)* : l'app vise aussi une **tablette** (iPad Pro, Safari, installée comme sur iPhone ; Safari dit « Macintosh » sur iPad, que seul l'écran tactile distingue) et un **PC** (navigateur, ou app installée par Chrome). L'état et le live y sont côte à côte. Les notifications d'un PC passent par Chrome et Firefox ; Brave demande un réglage (entrée 26 du backlog) et Edge est refusé par le back (son adresse d'abonnement n'est pas celle d'Apple, de Google ni de Mozilla).
+*Amendé le 2026-12-10 (construction du lot 6)* : pas d'Android sous la main : l'essai sur un vrai Android passe à la recette finale (lot 13), Chrome sur le PC tient lieu du chemin de Google.
 
 ### 13.3 Fonctionnement
 
@@ -445,6 +454,9 @@ Mot de passe du réseau de configuration, code d'appairage initial, empreintes d
 - **Live** : connexion WebRTC négociée par le relais de `marmotte-web` ; reconnexion automatique ; **zoom au doigt** fait dans l'app (D45).
 - **État en temps réel** par SSE ; mode affiché en grand (P22).
 - **Écrans** (esquisse) : accueil et état, live, réglages, téléphones et destinataires, réseaux Wi-Fi, mises à jour, appairage, hors réseau, téléphone désappairé.
+
+*Amendé le 2026-12-08 (conception du lot 6, D112, D113, D115, D116)* : à l'ouverture, **en service, le live d'abord** ; sinon l'état ; une alerte touchée mène toujours au live. L'écran ne change tout seul qu'à l'ouverture et après une action de l'appareil ; un changement venu d'un autre appareil s'annonce par un bandeau. Le son du live démarre seul quand le navigateur l'accepte, sinon « Toucher pour le son » ; un bouton à trois états (son, coupé, coupé et gardé). L'app garde l'écran allumé pendant le live, se reconnecte seule et distingue trois causes de coupure ; **sans nouvelles du babyphone pendant 2 minutes en service, l'appareil sonne lui-même** (la notification envoyée par le babyphone reste au lot 10). Quitter le live, ou cacher l'app, le ferme.
+*Amendé le 2026-12-10 (construction du lot 6)* : le service worker (`frontend/src/sw.ts`) garde l'app en cache pour l'ouvrir hors réseau, affiche les notifications sur Chrome et Firefox (iOS affiche seul le message déclaratif), et ouvre le live au toucher ; une nouvelle version s'installe à l'ouverture suivante, jamais en plein live. Le live applique les règles du lot 5 (une connexion et une offre neuves à chaque essai, les seules pistes son quand la caméra est en panne). Détail : `docs/features/app.md`.
 
 ### 13.4 3D et design
 
@@ -647,6 +659,8 @@ Le délai de la V1 est **serré**. L'ordre ci-dessous construit d'abord ce qui f
 Ces points sont des détails d'implémentation, à trancher pendant la construction sans revenir vers l'auteur, tant qu'ils respectent ce document :
 
 - Qui sert le HTTPS sur le Pi : Uvicorn directement, ou un proxy (ex. Caddy) devant Django et go2rtc ; comment les fichiers de l'app sont servis.
+
+  *Amendé le 2026-12-08 (construction du lot 6)* : en attendant, des vues Django servent l'app construite (module `webapp`). Le choix entre nginx et Caddy est à trancher avec l'auteur au lot 7, pour le Pi comme pour le PC, et le module `webapp` sera retiré si le serveur choisi le rend inutile (plan directeur, § 1).
 - Les canaux locaux entre les services (socket Unix, requêtes HTTP locales, base SQLite…), dans le respect de la file d'envoi et du filet du § 8.3.
 - L'endroit où vit la logique réseau et le service qui surveille le bouton de réinitialisation, en suivant la préférence de l'auteur pour des services séparés (D82).
 - Les valeurs exactes des seuils de détection (bruit de fond, filet, taille de la fenêtre glissante, pause anti-rafale par défaut), à régler avec le banc d'essai.

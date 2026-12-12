@@ -59,6 +59,12 @@ Les cinq situations que la spec implique sans qu'aucun lot ne les teste naturell
 
 *Amendé le 2026-11-30 (conception du lot 4, D100 à D108)* : le démarrage passe par une **mise en place** guidée dans l'app (cadrage, test du micro, choix du mode) et le parent lance la Sieste ; la Sieste et la Surveillance silencieuse sont deux modes séparés, la Surveillance n'a plus de durée ; deux tests du micro, micro en panne, caméra en panne, bouton « Terminer », reprise du mode en service après un redémarrage, au moins un destinataire en service (F-08, F-11 à F-14 et F-32 amendées, F-56 à F-60). Les lots 4, 5, 6 et 10 ci-dessus en tiennent compte.
 
+*Amendé le 2026-12-08 (construction du lot 6)* : au lot 6, `marmotte-web` sert lui-même l'app construite (module `backend/marmotte/webapp/`), faute de serveur web sur le Pi : Uvicorn y sert le HTTPS directement (lot 3). **Le lot 7 remet le sujet sur la table** (§ 21 des specs techniques, « qui sert le HTTPS sur le Pi ») :
+
+- choisir le serveur web placé devant Django et go2rtc : **nginx ou Caddy**. Présenter d'abord Caddy, que l'auteur ne connaît pas, avec ses pour et ses contre face à nginx (HTTPS et certificats, configuration, fichiers statiques, mémoire sur le Pi, licence, paquet Debian) ;
+- vérifier que le serveur choisi sert aussi bien **la production sur le Pi** que **le développement sur le PC** ;
+- si c'est le cas, **retirer le module `webapp` du back**, pour ne pas garder de code mort, avec son réglage `MARMOTTE_FRONTEND_DIR`.
+
 ```mermaid
 flowchart LR
     L0["0. Préparation"] --> L5["5. Live"]
@@ -114,7 +120,8 @@ Le délai de la V1 est serré (§ 18.1 des specs techniques). Le calendrier suit
 | 3 | `docs/plans/2026-11-26-lot-3-notifications.md` (design : `docs/plans/2026-11-26-lot-3-notifications-design.md`) | Écrit |
 | 4 | `docs/plans/2026-11-30-lot-4-web-socle.md` (design : `docs/plans/2026-11-30-lot-4-web-socle-design.md`) | Écrit |
 | 5 | `docs/plans/2026-12-02-lot-5-live.md` (design : `docs/plans/2026-12-02-lot-5-live-design.md`) | Écrit |
-| 6 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
+| 6 | `docs/plans/2026-12-08-lot-6-app-socle.md` (design : `docs/plans/2026-12-08-lot-6-app-socle-design.md`) | Écrit |
+| 7 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
 
 ---
 
@@ -144,3 +151,9 @@ Le délai de la V1 est serré (§ 18.1 des specs techniques). Le calendrier suit
 | NF-08 | tous les écrans |
 | NF-09 | 12 |
 | NF-11 | 13 (guide), 14 |
+
+*Amendé le 2026-12-08 (conception du lot 6, D114, D116)* : **F-43 (babyphone injoignable) passe aussi au lot 6** : l'app affiche le message de coupure en moins de 30 s, et l'appareil qui regarde sonne lui-même après 2 minutes sans nouvelles du babyphone en service. F-44 (la notification envoyée par le babyphone quand un composant tombe) reste au lot 10, F-45 (le veilleur) à la V2. NF-07 s'étend à une tablette (iPad Pro) et à un PC (lot 6 pour l'app, lot 13 pour la recette).
+
+*Amendé le 2026-12-08 (conception du lot 6)* : **l'essai sur un vrai Android passe au dernier lot**, avec l'essai final (recette, lot 13), faute d'Android sous la main ; le lot 6 essaie Chrome sur le PC, qui tient lieu du chemin de Google (F-07, F-25, NF-07, `docs/plans/resultats-tests-prealables.md`).
+
+*Amendé le 2026-12-10 (construction du lot 6)* : les écrans, le live, l'alarme, le service worker et les parcours automatiques du lot 6 sont construits (issue #8, `docs/features/app.md`) ; le livrable sur le Pi, l'iPhone et l'iPad se fait avec l'auteur (`docs/runbooks/tester-l-app.md`). Le service de l'app par `marmotte-web` (module `webapp`) est provisoire : voir la mention du § 1 sur le lot 7.

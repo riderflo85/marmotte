@@ -6,7 +6,16 @@ import tseslint from "typescript-eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
-  globalIgnores(["dist"]),
+  // Generated code (`npm run api:generate`, the TanStack Router plugin) is never edited by hand: its generator's
+  // format is the reference.
+  globalIgnores([
+    "dist",
+    "src/api/generated",
+    "src/routeTree.gen.ts",
+    "test-results",
+    "playwright-report",
+    "blob-report",
+  ]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [
@@ -15,8 +24,16 @@ export default defineConfig([
       reactHooks.configs.flat.recommended,
       reactRefresh.configs.vite,
     ],
-    languageOptions: {
-      globals: globals.browser,
-    },
+  },
+  // The pages and the tests run in a browser; the service worker runs in a worker, which has no `window` or `document`:
+  // ESLint must flag their use there, and know `self`, `clients` and `registration`.
+  {
+    files: ["**/*.{ts,tsx}"],
+    ignores: ["src/sw.ts"],
+    languageOptions: { globals: globals.browser },
+  },
+  {
+    files: ["src/sw.ts"],
+    languageOptions: { globals: globals.serviceworker },
   },
 ]);

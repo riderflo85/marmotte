@@ -50,6 +50,19 @@ jobs:
           DJANGO_ALLOWED_HOSTS: localhost
           MARMOTTE_APP_URL: https://marmotte.example
           MARMOTTE_DATA_DIR: ${{ runner.temp }}/marmotte-data
+      # Le client de l'app est généré depuis frontend/openapi.json : une API modifiée sans son schéma réexporté
+      # (`just api`) échoue ici. Mêmes variables que l'étape des migrations.
+      - name: Le schéma de l'API est à jour
+        run: |
+          uv run python manage.py export_api_schema
+          git diff --exit-code ../frontend/openapi.json
+        env:
+          MARMOTTE_ENV_FILE: ""
+          DJANGO_SETTINGS_MODULE: marmotte.settings.dev
+          DJANGO_SECRET_KEY: ci-only-secret-key
+          DJANGO_ALLOWED_HOSTS: localhost
+          MARMOTTE_APP_URL: https://marmotte.example
+          MARMOTTE_DATA_DIR: ${{ runner.temp }}/marmotte-data
       - run: uv run pytest -m "not hardware and not model and not bench"
 
   # Banc de la détection avec le vrai modèle YAMNet (D81, P67) : un échec bloque la fusion.
@@ -117,11 +130,56 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       # npm ci : échoue si package-lock.json ne correspond plus à package.json.
       - run: npm ci
+      # Le client de l'API est généré depuis frontend/openapi.json : un client modifié à la main, ou pas régénéré
+      # après un nouveau schéma (`just api`), échoue ici. `git diff` ne voit pas un fichier généré en plus (non suivi) :
+      # `git status` le liste.
+      - name: Le client de l'API est à jour
+        run: |
+          npm run api:generate
+          git diff --exit-code src/api/generated
+          changes=$(git status --porcelain -- src/api/generated)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            exit 1
+          fi
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run format:check
       - run: npx vitest --run
       - run: npm run build
+      # Le plugin de TanStack Router réécrit src/routeTree.gen.ts pendant le build (tsc lit d'abord la version
+      # versionnée) : un arbre modifié à la main, ou pas régénéré après une route ajoutée, échoue ici. Comme pour le
+      # client de l'API, `git status` liste le fichier s'il n'est pas suivi.
+      - name: L'arbre des routes est à jour
+        run: |
+          git diff --exit-code src/routeTree.gen.ts
+          changes=$(git status --porcelain -- src/routeTree.gen.ts)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            exit 1
+          fi
+      # Les parcours Playwright tournent sur l'app construite (iPhone et iPad avec WebKit, PC avec Chromium), avec un
+      # faux babyphone. Les navigateurs (environ 500 Mo) sont gardés en cache, avec pour clé la version de Playwright
+      # installée : avec le cache, `install` ne fait que les bibliothèques système (`--with-deps`).
+      - name: Version de Playwright
+        id: playwright
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Parcours Playwright
+        id: e2e
+        run: npm run e2e
+      # Le rapport (avec la trace du second essai d'un parcours en échec) n'est gardé que si les parcours échouent.
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.e2e.outcome == 'failure'
+        with:
+          name: playwright-report
+          # Relatif à la racine du dépôt (le `working-directory` ne vaut que pour `run`).
+          path: frontend/playwright-report/
+          retention-days: 7
 
   hooks:
     name: hooks

@@ -1,0 +1,54 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.panel p {
+  margin: 0;
+}
+
+.state {
+  font-weight: 600;
+}
+
+/* A failure of the activation or of the test: the colours of a danger, but said calmly (nothing is lost). */
+.problem {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--color-danger);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.button,
+.secondary {
+  min-height: var(--tap-size);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.button {
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  font-weight: 600;
+}
+
+.secondary {
+  background: transparent;
+  color: var(--color-primary);
+}
+
+.button:disabled,
+.secondary:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.button:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}

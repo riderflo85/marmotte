@@ -14,6 +14,8 @@ Ce que le lot 5 ne fait pas : l'écran du live de l'app, le zoom, la reconnexion
 
 Le relais n'envoie chaque offre à go2rtc qu'une seule fois et la nouvelle tentative est l'affaire du client : décision de l'auteur du 2026-12-04, après un essai en navigateur, qui amende le design du lot 5 par une mention datée (voir « Le relais »).
 
+*Amendé le 2026-12-10 (construction du lot 6)* : l'écran du live de l'app, le zoom au doigt (de 1x à 4x), la reconnexion automatique et l'interrupteur Jour / Nuit existent (`docs/features/app.md`). L'app applique les règles du client de cette fiche : une `RTCPeerConnection` et une offre neuves à chaque essai, jamais la même offre deux fois ; `video` lu avant `setRemoteDescription` ; un seul nouvel essai après une première réponse sans vidéo ; les seules pistes son quand la réponse finale dit `video: false` ; `iceServers: []`, collecte ICE plafonnée à 2 s, `playsinline`, `grayscale(1)` la nuit. Elle y ajoute ses propres règles de reconnexion (image figée après 3 s, essai sans aucune donnée au bout de 10 s, un essai toutes les 5 s) et la fermeture du live quand l'écran est quitté ou l'app cachée.
+
 ## Architecture
 
 ```mermaid
@@ -181,6 +183,8 @@ sequenceDiagram
 - **La nouvelle tentative est celle du client** : sur `video: false` au premier essai, il ferme sa `RTCPeerConnection`, attend 1,5 s (plus que `#killtimeout`), ouvre une connexion neuve et propose une nouvelle offre, **une seule fois**. Utile en caméra à la demande : un parent qui ferme puis rouvre aussitôt trouve la caméra encore prise, la source est sautée et la première réponse n'a pas de vidéo ; la seconde tentative trouve la caméra libre. La première connexion, fermée avant que le navigateur ne l'établisse, reste listée par go2rtc environ 30 s (expiration d'ICE) : sans gravité, elle a ses propres identifiants ICE et n'est pas comptée comme spectateur. Un second `video: false` : « Caméra indisponible, son seul », avec le son. La page d'essai applique la règle (`NO_VIDEO_RETRY_DELAY_MS`) ; **l'app du lot 6 doit la suivre**, et ne jamais reposter la même offre.
 - **Son seul : ne brancher que la piste son** (règle du client, vue sur l'iPhone) : quand la réponse finale dit `video: false`, le client n'attache à l'élément vidéo que la ou les pistes audio de la connexion et laisse de côté la piste vidéo. Safari ne joue pas le son d'un flux dont une piste vidéo ne reçoit aucune image (écran noir et silence, un toucher sur la vidéo n'y change rien), alors que Chrome joue le son du même flux. Le cas se présente avec une piste coincée (la réponse garde une ligne vidéo `a=sendonly`) ; une caméra absente (`a=inactive`) ne donne aucune piste vidéo, donc rien à écarter. La page d'essai le fait dans `ontrack`, en lisant `video` de la réponse avant `setRemoteDescription` (c'est lui qui déclenche les pistes) ; **l'app du lot 6 doit faire de même**. Avec `video: true`, rien ne change.
 
+  *Amendé le 2026-12-10 (construction du lot 6)* : l'app suit ces deux règles (la nouvelle tentative du client et le son seul), dans `LiveSession` (`frontend/src/live/session.ts`). Elle demande de plus à la session de retrouver l'image quand la caméra repasse `ok` pendant un live au son seul (`cameraIsBack()`), **une seule fois par épisode de caméra `ok`** : une caméra `ok` dont le relais répond encore sans vidéo ferait sinon une offre neuve toutes les 3 ou 4 s, et chaque essai abandonné reste listé par go2rtc environ 30 s.
+
 ### La page d'essai (`/live-test/`)
 
 Servie quand `MARMOTTE_LIVE_TEST_PAGE=true` (404 sinon, comme `/push-test/`), un seul fichier écrit à la main (`marmotte/live/live_test/index.html`, sans étape de construction), en attendant l'écran du live de l'app. Elle :
@@ -192,6 +196,8 @@ Servie quand `MARMOTTE_LIVE_TEST_PAGE=true` (404 sinon, comme `/push-test/`), un
 - propose l'interrupteur Jour / Nuit et la case « Caméra à la demande » (`PATCH /api/preferences`).
 
 Elle est servie par le même serveur que l'API : sur le Pi de dev, en HTTPS, par l'installation du lot 3 (port 8443, voir `docs/runbooks/tester-le-live-sur-le-pi.md`).
+
+*Amendé le 2026-12-10 (construction du lot 6)* : l'écran du live de l'app existe ; la page d'essai reste un outil de diagnostic, qui ne dépend pas de l'app (un seul fichier, sans construction).
 
 ### Sur le PC
 
@@ -282,6 +288,8 @@ Limites connues du lot 5 :
 - **Le flux brut est rose la nuit** : le gris n'existe que dans nos écrans (CSS). Tout autre lecteur du flux le verrait rose.
 - **Un `pinctrl` qui échoue est réessayé à chaque tour, sans pause** : l'erreur n'est journalisée qu'une fois par minute, mais un `pinctrl` qui se bloque retarde chaque tour de la boucle jusqu'à 2 s (`PINCTRL_TIMEOUT_S`).
 - **Sans STUN**, un navigateur cache ses adresses derrière mDNS ; la connexion passe par les adresses vues en chemin (candidats `prflx`) ou par le nom mDNS du navigateur (`….local`, candidat `host`). C'est le cas dans Firefox, sur Safari (iPhone) et dans Chrome (MacBook) ; un vrai Android n'a pas été essayé. Si un navigateur ne s'y prêtait pas : un STUN **local** (celui que go2rtc répond sur son port 8555) ou un candidat fixe, jamais un STUN externe.
+
+  *Amendé le 2026-12-10 (construction du lot 6)* : l'app ne contacte aucun serveur STUN non plus (`iceServers: []`). L'essai sur un vrai Android passe à la recette finale (lot 13) ; en attendant, Chrome sur un PC ou un MacBook tient lieu du chemin de Google.
 - **Un client qui reposte la même offre casse le live** : la règle est « une offre, une `RTCPeerConnection` » ; deux sessions de go2rtc aux mêmes identifiants ICE sur le même port se volent l'adresse du navigateur. Une réouverture est toujours une connexion neuve. La première tentative d'une nouvelle tentative du client est, elle, **abandonnée** : go2rtc la garde environ 30 s, sans gravité (identifiants ICE à elle, jamais connectée, donc sans `remote_addr` et pas comptée comme spectateur).
 - **Une caméra qui vient de revenir** peut être signalée coincée pendant un tour (`video: false`) ; la nouvelle tentative du client la rattrape.
 - **Une offre mal formée** donne 500 chez go2rtc, donc 503 `live_unavailable` : on la croirait une panne.
@@ -343,4 +351,4 @@ Essais à la main déjà faits sur le PC par l'auteur (Firefox, fausse caméra) 
 
 - Issue #7 (lot 5) ; plan : `docs/plans/2026-12-02-lot-5-live.md`, conception : `docs/plans/2026-12-02-lot-5-live-design.md`.
 - Décisions et propositions : D59 à D61, D100, D104, D109 à D111, P34, P63, P64 ; exigences F-27, F-28, F-31, F-60.
-- Voir aussi : `docs/runbooks/tester-le-live-sur-le-pi.md`, `docs/features/modes-et-etat.md`, `docs/technique/choix-techniques-et-architecture.md` (§ 7), `docs/plans/resultats-tests-prealables.md` (tâches 4 et 5, vision nocturne, configuration retenue), `docs/features/detection-des-pleurs.md`.
+- Voir aussi : `docs/features/app.md` (l'app qui applique les règles du client du live), `docs/runbooks/tester-l-app.md`, `docs/runbooks/tester-le-live-sur-le-pi.md`, `docs/features/modes-et-etat.md`, `docs/technique/choix-techniques-et-architecture.md` (§ 7), `docs/plans/resultats-tests-prealables.md` (tâches 4 et 5, vision nocturne, configuration retenue), `docs/features/detection-des-pleurs.md`.

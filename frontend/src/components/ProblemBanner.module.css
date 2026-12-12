@@ -1,0 +1,25 @@
+/* A banner over the image of the live: it must be read on a dark picture as on a bright one. */
+.banner {
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--color-warning);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* The warning of a live that does not come back: the colours of a danger. */
+.strong {
+  border-left-color: var(--color-danger-text);
+  background: var(--color-danger);
+  color: var(--color-danger-text);
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.detail {
+  margin: 0;
+  font-size: var(--text-sm);
+}

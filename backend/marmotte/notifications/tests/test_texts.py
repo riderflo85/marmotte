@@ -64,7 +64,7 @@ class TestNotificationContent:
             (
                 NotificationKind.TEST,
                 None,
-                NotificationContent("Notification de test", "Envoyée à 14:32", "/push-test/", Urgency.NORMAL, 86400),
+                NotificationContent("Notification de test", "Envoyée à 14:32", "/", Urgency.NORMAL, 86400),
             ),
         ],
     )
@@ -127,6 +127,13 @@ class TestNotificationContent:
         assert content.navigate_path == "/"
         assert content.ttl_s == INFO_TTL_S
         assert content.urgency == urgency
+
+    def test_test_notification_opens_the_app_home(self) -> None:
+        """The test notification opens the home page of the app, where the live is."""
+        # GIVEN / WHEN
+        content = notification_content(NotificationKind.TEST, EVENT_AT)
+        # THEN
+        assert content.navigate_path == "/"
 
     def test_mic_failed_is_urgent(self) -> None:
         """A failed micro wakes the phone up at once: it is the only new message with a high urgency."""

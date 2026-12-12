@@ -1,0 +1,79 @@
+.micTest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.micTest p {
+  margin: 0;
+}
+
+/* The level of the sound: a bar that fills from the left. */
+.gauge {
+  height: 1.5rem;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.level {
+  height: 100%;
+  background: var(--color-success);
+  transition: width 0.15s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .level {
+    transition: none;
+  }
+}
+
+.passed,
+.failed {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.passed {
+  color: var(--color-success);
+}
+
+.failed {
+  color: var(--color-danger);
+}
+
+/* The detection is starting: a wait, not a failure. */
+.wait {
+  color: var(--color-warning);
+}
+
+.error {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-danger);
+  color: var(--color-danger-text);
+  font-size: var(--text-sm);
+}
+
+.start {
+  align-self: flex-start;
+  min-height: var(--tap-size);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.start:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.start:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
