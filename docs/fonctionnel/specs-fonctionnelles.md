@@ -179,6 +179,7 @@ Les alertes sont envoyées avec la **priorité haute** des notifications web.
 **F-25 Toucher l'alerte ouvre le live** (D5)
 Toucher une alerte ouvre l'app **directement sur le live**.
 *Amendé le 2026-12-08 (conception du lot 6, D115)* : le live démarre avec le son quand le navigateur l'accepte. Quand il le refuse (toujours sur iPhone et iPad, souvent sur PC), l'image démarre **muette** avec un grand « Toucher pour le son » : sur iPhone, **le son vient après un toucher**, un toucher de notification ne comptant sans doute pas comme un geste. **À confirmer sur l'iPhone** au livrable du lot 6 (`docs/runbooks/tester-l-app.md`, étape 4), puis à amender d'après l'essai. Un seul bouton à trois états règle le son : son, coupé pour ce live, coupé et gardé (le live suivant démarre muet).
+*Amendé le 2026-12-12 (livrable du lot 6)* : confirmé sur l'iPhone (iOS 27, app installée) : l'alerte touchée ouvre le live avec l'image, et **le son vient après un toucher** sur « Toucher pour le son ». Décision de l'auteur : c'est accepté pour la V1. Le critère devient : une alerte touchée mène au live, l'image sans autre manipulation, le son après un toucher.
 *Critère* : depuis l'écran verrouillé, une alerte touchée mène au live, image et son, sans autre manipulation (si le téléphone est sur le réseau du babyphone).
 
 **F-26 Une alerte n'est jamais perdue** (P73)

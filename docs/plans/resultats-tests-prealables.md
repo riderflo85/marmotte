@@ -181,6 +181,7 @@ Mis à jour dans `docs/technique/choix-techniques-et-architecture.md` : § 5, 7.
 | Détection avec un vrai bébé, dont un pleur mêlé à une musique ou une berceuse (section « Essai du micro avec des pleurs ») | Par l'auteur, en conditions réelles |
 | Live sur un Android (Chrome) ; niveau du son du live face au lot 0 (section « Lot 5 : live ») | Au lot 6, avec l'app. *Amendé le 2026-12-08 (conception du lot 6)* : l'essai sur un vrai Android passe au dernier lot, avec l'essai final (recette, lot 13), faute d'Android sous la main ; Chrome sur le PC tient lieu du chemin de Google. Le niveau du son se mesure à la livraison du lot 6, avec `volumedetect` (`docs/runbooks/tester-l-app.md`, étape 10) |
 | `rpicam-vid` figé : repart-il seul quand le web remet le préchargement au bout de 30 s ? | Lot 10 (entrée 23 du backlog) |
+| Livrable du lot 6, étapes reportées : iPad Pro (côte à côte, écran allumé, zoom), coupures et alarme (bouton silencieux compris), niveau du son du live, reprise du premier lancement après `789ef63` (section « Lot 6 : app ») | Par l'auteur, avec le runbook `docs/runbooks/tester-l-app.md` (partie B, étapes 2, 5, 7, 9 et 10) |
 
 ## Configuration retenue
 
@@ -403,3 +404,24 @@ Fait par l'auteur les 4 et 7 décembre 2026, d'après la tâche 10 du plan `docs
   - `ss` et la capture des adresses publiques de l'étape 14 (seule la capture STUN a été faite) ;
   - les délais de la caméra à la demande sur le Pi ;
   - un `rpicam-vid` figé plus de 30 s repart-il seul quand le web remet le préchargement ? Au premier essai, un second « Rouvrir » a ramené l'image et `rpicam-vid`, mais on ne sait pas si un `kill -CONT` avait été lancé avant.
+
+## Lot 6 : app (livrable sur les appareils)
+
+Fait par l'auteur le 12 décembre 2026, d'après la tâche 18 du plan `docs/plans/2026-12-08-lot-6-app-socle.md` et la partie B du runbook `docs/runbooks/tester-l-app.md`. Matériel : le Pi 4 de dev (caméra et micro du lot 5), l'app servie en HTTPS sur le port 8443 avec le certificat du lot 3, un iPhone en iOS 27 (app installée depuis Safari), Brave sur le PC (l'option « Utiliser les services Google pour la messagerie Push » activée) à la place de Google Chrome. Avant, sur le PC, les essais à la main des tâches 6, 10, 12 et 14 (simulation, `just go2rtc`, Brave et Firefox) étaient conformes.
+
+| Étape | Résultat |
+|---|---|
+| Déploiement (1) | `just deploy` : app construite et envoyée, migrations à jour ; `/`, `/live` en 200, un fichier absent de `/assets/` en 404, `/api/health` répond |
+| iPhone : installation, premier lancement, test (2) | Installation depuis Safari, nom, « Activer », « Envoyer un test » : la notification arrive en **environ 1 s**. **Défaut** : toucher la notification de test pendant le premier lancement ramenait à sa première étape (iOS ouvre lui-même l'adresse de la notification, la page se recharge). Corrigé (`789ef63`) : le premier lancement reprend à l'étape des notifications ; **à revérifier sur l'iPhone** après un nouveau déploiement |
+| Mise en place jusqu'à la Sieste (3) | Conforme : cadrage, test du micro, compte à rebours, passage sur le live |
+| Livrable : alerte sur l'iPhone verrouillé (4) | **Conforme** : l'alerte arrive en environ 1 s, la toucher ouvre l'app sur le live, avec l'image. **Le son ne vient pas seul** : il faut toucher « Toucher pour le son » ; accepté pour la V1 par l'auteur (F-25 amendée) |
+| iPad Pro (5) | Reporté |
+| PC (6) | Conforme dans Brave : la notification est affichée par le service worker ; un clic avec l'app ouverte sur Téléphones passe le même onglet sur le live, sans second onglet ; l'app fermée, une fenêtre s'ouvre sur le live |
+| Coupures (7) | Reporté |
+| iPhone en 4G (8) | Conforme : pas d'écran noir, « Le babyphone ne répond pas » à 8 s, pas d'alarme ; une alerte arrive quand même et ouvre le live |
+| Son (9) | Les trois états du bouton et « coupé et gardé » retenu à la réouverture : conformes. La musique d'une autre app continue quand on touche Marmotte. L'alarme avec le bouton silencieux : reportée avec les coupures |
+| Niveau du son du live (10) | Reporté |
+
+- **F-25** : sur l'iPhone, une alerte touchée ouvre le live avec l'image, et le son vient après un toucher. C'est accepté pour la V1.
+- **Les délais d'une notification** sont d'environ 1 s, test comme alerte.
+- **Reste à faire** (étapes reportées) : l'iPad Pro (côte à côte, écran allumé 10 min, zoom), les coupures (Wi-Fi de l'appareil, câble du Pi avec le message en moins de 30 s et l'alarme à 2 min, go2rtc arrêté), l'alarme avec le bouton silencieux de l'iPhone, le niveau du son du live (`volumedetect`), et la reprise du premier lancement après le correctif `789ef63`. Ces essais suivent les étapes 5, 7, 9 et 10 de la partie B du runbook.
