@@ -43,6 +43,8 @@
 
 Rien d'autre ne commence avant : ces mesures décident de la moitié du lot.
 
+*Amendé le 2026-12-15* : tant que le Pi n'est pas disponible, l'ordre devient 2 à 8, puis la partie écrite des tâches 9 et 10. La tâche 1, les essais sur le Pi des tâches 7 et 9 et la tâche 11 se font à son retour, **avant toute fusion** : une mesure qui contredit une hypothèse change le code concerné. Deux livrables de la tâche 1 sont créés plus tôt, là où ils servent : les réponses d'Infomaniak à la tâche 4 (d'après le code de son extension certbot, à confirmer par l'étape 2), les règles nftables à la tâche 7 (contrôlées par `nft -c` dans la CI).
+
 **Files:**
 - Create: `system/nftables/nftables.conf`, `backend/marmotte/naming/tests/fixtures/infomaniak/{records,created,error}.json`
 - Modify: `docs/plans/resultats-tests-prealables.md` (section « Lot 7 »)
@@ -191,11 +193,11 @@ api "https://api.infomaniak.com/2/zones/<domaine>.fr/records"
 ### Task 4: Client de l'API d'Infomaniak
 
 **Files:**
-- Create: `backend/marmotte/naming/utils/infomaniak.py`, `backend/marmotte/naming/tests/{fakes,test_infomaniak,test_settings}.py`, `backend/marmotte/settings/project/naming.py`
+- Create: `backend/marmotte/naming/utils/infomaniak.py`, `backend/marmotte/naming/tests/{fakes,test_infomaniak,test_settings}.py`, `backend/marmotte/naming/tests/fixtures/infomaniak/{records,created,error}.json`, `backend/marmotte/settings/project/naming.py`
 - Modify: `backend/marmotte/settings/base.py`, `backend/pyproject.toml` (pytest-env : `MARMOTTE_DNS_ZONE=`, `MARMOTTE_DNS_CREDENTIALS=`), `backend/.env.example`
 
 **Interfaces:**
-- Consumes: les réponses enregistrées à la tâche 1. Si elles diffèrent de ce qui suit, elles ont raison.
+- Consumes: la forme des réponses, lue dans le code de `certbot-dns-infomaniak` (à confirmer par la tâche 1 ; si elle diffère, la mesure a raison) : `{"result": "success", "data": …}`, où `data` est la liste des enregistrements (`id`, `source`, `type`, `ttl`, `target`) pour `GET /2/zones/{zone}/records`, et l'enregistrement créé pour `POST` ; `{"result": "error", "error": {"code": "not_authorized", "description": "…"}}` pour un refus. Une réponse dont `result` n'est pas `success` est un refus, même en 200. Valeurs des fichiers inventées (`marmotte.example`, identifiants 1, 2, 3).
 - Produces :
   - Réglages : `DNS_ZONE: str` (`MARMOTTE_DNS_ZONE`, défaut vide) ; `DNS_CREDENTIALS: Path` (`MARMOTTE_DNS_CREDENTIALS`, défaut `~/.config/marmotte/infomaniak.ini`, `~` développé). Une zone qui n'est pas la fin du nom de `APP_URL` arrête le démarrage (`ImproperlyConfigured`, les deux valeurs dans le message).
   - `type RecordType = Literal["A", "AAAA"]` ; `DnsRecord(id: int, type: RecordType, target: str, ttl: int)` ; `DnsUnavailable(Exception)` (réseau, délai, réponse illisible, jeton introuvable) ; `DnsRefused(Exception)` (`status: int`).
@@ -282,7 +284,7 @@ réseau  = (ipv4, les 64 premiers bits de ipv6, ipv6 entière si le dernier DNS6
 ### Task 7: nginx
 
 **Files:**
-- Create: `system/nginx/nginx.conf`, `backend/marmotte/naming/tests/{nginx_site,test_nginx}.py`
+- Create: `system/nginx/nginx.conf`, `system/nftables/nftables.conf` (contenu exact : tâche 1, « Interfaces »), `backend/marmotte/naming/tests/{nginx_site,test_nginx}.py`
 - Modify: `.github/workflows/ci.yml`, `frontend/vite.config.ts` (`preview.headers`)
 
 **Interfaces:**
