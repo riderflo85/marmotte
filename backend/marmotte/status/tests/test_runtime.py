@@ -1,6 +1,7 @@
 import pytest
 from pytest_django import Settings
 
+from marmotte.base.tests.linux_only import needs_linux
 from marmotte.common.boot import SimulatedBootClock
 from marmotte.common.boot import SystemBootClock
 from marmotte.live.utils.camera_watch import CameraWatcher
@@ -19,6 +20,7 @@ from marmotte.status.utils.probes import SimulatedNetworkProbe
 
 
 class TestRuntime:
+    @needs_linux
     def test_is_built_once(self) -> None:
         """Every request gets the same runtime: the noise test and the state live in it."""
         # GIVEN
@@ -29,6 +31,7 @@ class TestRuntime:
         # THEN
         assert first is second
 
+    @needs_linux
     def test_set_runtime_replaces_it_and_none_resets_it(self) -> None:
         """A test installs its own runtime; ``None`` makes the next call build a new one."""
         # GIVEN
@@ -42,6 +45,7 @@ class TestRuntime:
         assert installed is fake
         assert rebuilt is not fake
 
+    @needs_linux
     def test_real_parts_outside_simulation(self, settings: Settings) -> None:
         """On the Pi, the clock is the system's, the network is taken as ok and the IR-cut filter is the board's."""
         # GIVEN
@@ -69,7 +73,7 @@ class TestRuntime:
         assert isinstance(runtime.network, SimulatedNetworkProbe)
         assert isinstance(runtime.ircut, SimulatedIrCutFilter)
 
-    @pytest.mark.parametrize("simulation", [False, True])
+    @pytest.mark.parametrize("simulation", [pytest.param(False, marks=needs_linux), True])
     def test_runtime_uses_the_watcher_with_and_without_simulation(self, settings: Settings, simulation: bool) -> None:
         """The camera is the watcher of go2rtc, simulation or not: the fake camera of the PC lives behind go2rtc."""
         # GIVEN

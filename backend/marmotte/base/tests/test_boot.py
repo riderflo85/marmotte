@@ -2,6 +2,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+from marmotte.base.tests.linux_only import needs_linux
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import SimulatedBootClock
 from marmotte.common.boot import SystemBootClock
@@ -21,6 +22,7 @@ class _FakeMonotonic:
         return self.now
 
 
+@needs_linux
 class TestSystemBootClock:
     def test_reads_boot_id_from_file(self, tmp_path: Path) -> None:
         """The boot identifier is the content of the given file, without its final newline."""
@@ -101,6 +103,7 @@ class TestMakeBootClock:
         # THEN
         assert isinstance(clock, SimulatedBootClock)
 
+    @needs_linux
     def test_no_simulation_gives_the_system_clock(self, tmp_path: Path) -> None:
         """With the simulation off, the clock reads the system's boot identifier and uptime."""
         # WHEN

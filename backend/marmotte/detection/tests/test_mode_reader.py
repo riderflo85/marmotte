@@ -13,6 +13,7 @@ import soundfile as sf
 from django.db import OperationalError
 from django.db import connection
 
+from marmotte.base.tests.linux_only import needs_linux
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import SystemBootClock
 from marmotte.common.enums import Mode
@@ -293,6 +294,7 @@ def _detect_a_cry_in(
     return result, kinds
 
 
+@needs_linux
 class TestDetectionMainOnTheDatabase:
     @pytest.mark.parametrize(
         ("service", "queued"),

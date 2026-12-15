@@ -18,6 +18,7 @@ import soundfile as sf
 from django.core.exceptions import ImproperlyConfigured
 from pytest_django import Settings
 
+from marmotte.base.tests.linux_only import needs_linux
 from marmotte.base.tests.migration_leaf import unapply_leaf_migration
 from marmotte.common.enums import Mode
 from marmotte.common.enums import Sensitivity
@@ -188,7 +189,7 @@ class TestCommandLine:
         ("sink_args", "queued"),
         [
             pytest.param(["--print"], False, id="print"),
-            pytest.param([], True, id="queue"),
+            pytest.param([], True, id="queue", marks=needs_linux),
         ],
     )
     def test_stops_cleanly_on_sigterm(self, sink_args: list[str], queued: bool, tmp_path: Path) -> None:

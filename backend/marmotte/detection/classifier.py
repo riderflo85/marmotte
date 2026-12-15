@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Protocol
 
 import numpy as np
-from ai_edge_litert.interpreter import Interpreter
 from numpy.typing import NDArray
 
 from marmotte.common.enums import SoundClass
@@ -64,6 +63,9 @@ class YamnetClassifier:
     """YAMNet (classification variant) run with LiteRT."""
 
     def __init__(self, model_path: Path, class_map: Path = DEFAULT_CLASS_MAP, num_threads: int = 1) -> None:
+        # Imported here: LiteRT has no wheel for Intel Macs, where the rest of the detection must still load.
+        from ai_edge_litert.interpreter import Interpreter  # pyright: ignore[reportMissingImports]
+
         self._indices = class_indices(load_class_names(class_map), YAMNET_NAMES)
         self._interpreter = Interpreter(model_path=str(model_path), num_threads=num_threads)
         self._interpreter.allocate_tensors()
