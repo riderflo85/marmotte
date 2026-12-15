@@ -514,7 +514,7 @@ wheels = [
 name = "marmotte"
 source = { editable = "." }
 dependencies = [
-    { name = "ai-edge-litert" },
+    { name = "ai-edge-litert", marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'" },
     { name = "cryptography" },
     { name = "django" },
     { name = "django-ninja" },
@@ -545,7 +545,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ai-edge-litert", specifier = ">=2.4.0" },
+    { name = "ai-edge-litert", marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'", specifier = ">=2.4.0" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "django", specifier = ">=6.0,<7" },
     { name = "django-ninja", specifier = ">=1.8" },
