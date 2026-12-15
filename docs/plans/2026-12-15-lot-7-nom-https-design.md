@@ -1,6 +1,8 @@
 # Lot 7 : nom et HTTPS — design
 
-> **Statut** : du 2026-12-15, relu (questions d'un constructeur réglées), validé par l'auteur le 2026-12-15. Plan d'exécution : à écrire après validation. Issue : #9.
+> **Statut** : du 2026-12-15, relu (questions d'un constructeur réglées), validé par l'auteur le 2026-12-15. Plan d'exécution : `docs/plans/2026-12-15-lot-7-nom-https.md`. Issue : #9.
+>
+> **Amendé le 2026-12-15**, à l'écriture du plan : le live après un changement d'adresse et sur un partage d'iPhone (voir cette section), et deux réserves élargies pour que quatre premières visites simultanées passent (requêtes : de 30 à 60 ; actions : de 10 à 20).
 
 ## Intention
 
@@ -142,8 +144,8 @@ Ce que rien ici n'arrête : une inondation du Wi-Fi lui-même. Les alertes ne d�
 |---|---|
 | Balayage par adresse IP, robots | Seul le bon nom obtient une réponse |
 | Venue d'un autre réseau | IPv4 : adresses privées seulement. IPv6 : voir « Rester local en IPv6 » |
-| Rafale de requêtes | Par adresse : 10 requêtes/s sur `/api/`, avec une réserve de 30 |
-| Rafale d'actions (modes, live, abonnements) | Par adresse : 1 écriture (`POST`, `PATCH`)/s, réserve de 10 |
+| Rafale de requêtes | Par adresse : 10 requêtes/s sur `/api/`, avec une réserve de 60 |
+| Rafale d'actions (modes, live, abonnements) | Par adresse : 1 écriture (`POST`, `PATCH`)/s, réserve de 20 |
 | Harcèlement par « Envoyer un test » | Par adresse : 2/min, réserve de 3 |
 | Trop de connexions | Par adresse : 60 connexions TCP (nftables) ; en tout : 2 048 (nginx) |
 | Connexions lentes qui occupent les places | En-têtes et corps reçus en 10 s au plus |
@@ -260,6 +262,13 @@ Avec `listen: ":8555"`, go2rtc ouvre un socket UDP par adresse **à son démarra
 
 La panne est d'abord **reproduite sur le Pi**, puis la configuration changée, puis l'essai refait. Sinon, go2rtc sera relancé quand l'adresse change.
 
+> **Amendé le 2026-12-15** (lecture du code de go2rtc 1.9.15, à confirmer par l'essai à la main) : **c'est la relance qui est retenue**, pas la plage de ports UDP.
+>
+> - go2rtc prend toute adresse `172.16.0.0/12` pour une adresse de Docker et la **retire de ses réponses**, sans réglage pour l'éviter (1.10.0 comprise). Or le partage de connexion d'un iPhone donne des adresses en `172.20.10.x` : en IPv4, le live ne s'y ouvrirait jamais.
+> - Avec `listen: ":8555"`, gardé tel quel, go2rtc écoute bien sur cette adresse s'il a démarré après l'avoir reçue : il oublie seulement de l'annoncer. Avec une plage de ports, il ne l'écouterait même pas.
+> - Donc : `NameWatcher` **relance go2rtc** à chaque changement de réseau, par son API locale (`/api/exit`, systemd le redémarre), et le **relais du live ajoute** à la réponse l'adresse que go2rtc a retirée.
+> - Le pare-feu n'a qu'un port à connaître pour le live, 8555.
+
 ### Budget de temps
 
 L'alarme compte depuis le **dernier message reçu**, qui peut dater de 15 s au moment de la coupure.
@@ -335,7 +344,7 @@ Procédure dans `docs/runbooks/tester-le-nom-et-le-https.md`, résultats dans `d
 - Le nom et le découpage du module (`marmotte/naming/` proposé) et des fichiers de `system/`.
 - La syntaxe exacte de nginx et de nftables, et la `Content-Security-Policy` précise, à vérifier sur l'app construite.
 - La façon de recharger nginx après certbot, qui ne tourne pas en root.
-- Les valeurs des limites, à ajuster si un usage normal les touche ; la plage de ports UDP du live.
+- Les valeurs des limites, à ajuster si un usage normal les touche.
 - La façon de retenir « une notification par semaine » (la file garde 7 jours de notifications).
 
 ## Choix faits à la conception, à relire
