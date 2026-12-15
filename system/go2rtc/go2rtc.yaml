@@ -6,7 +6,9 @@ app:
   modules: [api, exec, ffmpeg, rtsp, webrtc] # ni interface web, ni srtp (port 8443), ni le reste
 api:
   listen: "127.0.0.1:1984"
-  allow_paths: [/api/webrtc, /api/streams, /api/preload]
+  # `/api/exit` : le web relance go2rtc quand l'adresse du Pi change (il n'ouvre ses sockets que sur celles présentes à
+  # son démarrage) ; systemd le remet en route.
+  allow_paths: [/api/webrtc, /api/streams, /api/preload, /api/exit]
 rtsp:
   listen: "127.0.0.1:8554" # nécessaire : la source ffmpeg du son publie par lui
 webrtc:

@@ -56,9 +56,9 @@ class TestGo2rtcConfig:
         assert sorted(config["app"]["modules"]) == ["api", "exec", "ffmpeg", "rtsp", "webrtc"]
 
     def test_api_allows_only_needed_paths(self, config: dict[str, Any]) -> None:
-        """The API answers only the three paths that Marmotte calls (offer, state of the stream, preload)."""
+        """The API answers only the four paths that Marmotte calls (offer, state of the stream, preload, restart)."""
         # WHEN / THEN
-        assert sorted(config["api"]["allow_paths"]) == ["/api/preload", "/api/streams", "/api/webrtc"]
+        assert sorted(config["api"]["allow_paths"]) == ["/api/exit", "/api/preload", "/api/streams", "/api/webrtc"]
 
     def test_exec_allows_only_rpicam_vid_and_ffmpeg(self, config: dict[str, Any]) -> None:
         """go2rtc runs the camera, and the ``ffmpeg:`` source of the sound as ``exec:ffmpeg``: nothing else."""

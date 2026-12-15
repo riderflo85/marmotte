@@ -402,6 +402,44 @@ class TestGo2rtcClient:
             ("DELETE", "/api/preload", b"src=baby")
         ]
 
+    def test_restart_posts_exit(self) -> None:
+        """A restart asks go2rtc to exit with the code 0: systemd starts it again."""
+        # GIVEN
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(200)
+
+        # WHEN
+        _call(handler, lambda client: client.restart())
+        # THEN
+        assert [(request.method, request.url.path, request.url.query) for request in requests] == [
+            ("POST", "/api/exit", b"code=0")
+        ]
+
+    def test_restart_ignores_the_cut_connection(self) -> None:
+        """go2rtc exits without answering: the connection cut is the normal outcome, not an error."""
+
+        # GIVEN
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+        # WHEN / THEN
+        assert _call(handler, lambda client: client.restart()) is None
+
+    def test_restart_refused_raises(self) -> None:
+        """A go2rtc that answers with an error status did not exit: the caller is told."""
+
+        # GIVEN
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(404, text="path not allowed")
+
+        # WHEN / THEN
+        with pytest.raises(Go2rtcRefused) as refusal:
+            _call(handler, lambda client: client.restart())
+        assert refusal.value.status == 404
+
     def test_preloaded(self) -> None:
         """The stream is preloaded when go2rtc lists it among its preloads."""
         # GIVEN

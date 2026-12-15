@@ -1,7 +1,9 @@
 # Service de go2rtc (image et son du babyphone pour le live), installé par system/prepare-pi.sh.
 [Unit]
 Description=go2rtc, l'image et le son du babyphone Marmotte pour le live
-After=network.target sound.target
+# go2rtc n'ouvre ses sockets que sur les adresses présentes à son démarrage : il attend que le réseau soit en place.
+After=network-online.target sound.target
+Wants=network-online.target
 
 [Service]
 User=go2rtc
