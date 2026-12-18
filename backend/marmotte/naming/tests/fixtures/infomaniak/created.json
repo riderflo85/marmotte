@@ -1,0 +1,10 @@
+{
+    "result": "success",
+    "data": {
+        "id": 5,
+        "source": "sentinelle",
+        "type": "A",
+        "ttl": 60,
+        "target": "192.168.1.20"
+    }
+}
