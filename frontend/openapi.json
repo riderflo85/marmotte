@@ -33,6 +33,31 @@
         "title": "CameraStatus",
         "type": "string"
       },
+      "CertificateOut": {
+        "properties": {
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Days"
+          },
+          "renewal_late": {
+            "title": "Renewal Late",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expires_in_days",
+          "renewal_late"
+        ],
+        "title": "CertificateOut",
+        "type": "object"
+      },
       "ComponentStatus": {
         "description": "State of a part of the babyphone that the web service cannot see for itself (camera, network).",
         "enum": [
@@ -436,6 +461,9 @@
           "camera": {
             "$ref": "#/components/schemas/CameraOut"
           },
+          "certificate": {
+            "$ref": "#/components/schemas/CertificateOut"
+          },
           "countdown_remaining_s": {
             "anyOf": [
               {
@@ -508,6 +536,7 @@
           "mic_test",
           "camera",
           "network",
+          "certificate",
           "recipients",
           "sieste_blocked_by",
           "silent_blocked_by",

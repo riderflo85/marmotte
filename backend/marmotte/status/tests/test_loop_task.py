@@ -12,8 +12,11 @@ from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
 from marmotte.live.utils.go2rtc import StreamInfo
+from marmotte.naming.utils.certificate import Certificate
+from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.schemas import StateOut
+from marmotte.status.tests.fakes import FakeBootClock
 from marmotte.status.tests.fakes import install_runtime
 from marmotte.status.tests.fakes import make_runtime
 from marmotte.status.utils.loop_task import LoopLock
@@ -52,6 +55,28 @@ class ClosingGo2rtc(FakeGo2rtc):
         if self.running_at_close is None:
             self.running_at_close = {task.get_name() for task in asyncio.all_tasks()}  # the tasks not over
         await super().aclose()
+
+
+class FailingCloseCamera(CameraWatcher):
+    """A camera watcher whose connection cannot be closed."""
+
+    async def aclose(self) -> None:
+        raise RuntimeError("the connection is stuck")
+
+
+class ClosingCertificateWatcher(CertificateWatcher):
+    """A certificate watcher that notes that it was closed."""
+
+    def __init__(self) -> None:
+        super().__init__(self._read_nothing, FakeBootClock())
+        self.closed = False
+        """Whether ``aclose`` was called."""
+
+    async def _read_nothing(self) -> Certificate | None:
+        return None
+
+    async def aclose(self) -> None:
+        self.closed = True
 
 
 class CountingLoop(WebLoop):
@@ -367,6 +392,31 @@ class TestStartAndStopWebLoop:
         assert go2rtc.running_at_close is not None
         assert go2rtc.running_at_close.isdisjoint({"web-loop", "camera-watcher"})
         assert go2rtc.queries_after_close == 0
+
+    def test_every_watcher_is_closed_even_if_one_fails(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Each watcher runs as a task of its own; a stop closes them all, even when closing one fails."""
+        # GIVEN
+        go2rtc = ClosingGo2rtc()
+        runtime = install_runtime(go2rtc=go2rtc)
+        runtime.camera_watcher = FailingCloseCamera(go2rtc, read_camera_on_demand)
+        certificate_watcher = ClosingCertificateWatcher()
+        runtime.certificate_watcher = certificate_watcher
+
+        async def scenario() -> set[str]:
+            await start_web_loop()
+            try:
+                await _wait_until(lambda: go2rtc.queries > 0)
+                return {task.get_name() for task in asyncio.all_tasks()}
+            finally:
+                await stop_web_loop()
+
+        # WHEN
+        with caplog.at_level(logging.ERROR):
+            running = asyncio.run(scenario())
+        # THEN
+        assert {"web-loop", "camera-watcher", "certificate-watcher"} <= running
+        assert certificate_watcher.closed is True
+        assert [record.message for record in caplog.records] == ["The camera watcher could not be closed"]
 
     def test_client_is_closed_when_the_stop_is_cancelled(self) -> None:
         """A stop cancelled while it waits for the tasks still closes the client of go2rtc."""

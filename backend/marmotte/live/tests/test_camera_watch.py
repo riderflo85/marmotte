@@ -100,6 +100,13 @@ class TestTiming:
         # THEN
         assert (CAMERA_POLL_S, CAMERA_STALE_S, CAMERA_GRACE_S, PRELOAD_RETRY_S) == (1.0, 5.0, 15.0, 30.0)
 
+    def test_task_runs_it_every_second_under_its_name(self) -> None:
+        """The task of the watchers logs a failed round under this name and waits this long between two rounds."""
+        # GIVEN
+        watcher = Bench().watcher
+        # WHEN / THEN
+        assert (watcher.name, watcher.every_s) == ("camera watcher", CAMERA_POLL_S)
+
 
 class TestPermanent:
     def test_unknown_before_first_tick(self) -> None:

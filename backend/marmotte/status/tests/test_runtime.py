@@ -8,6 +8,7 @@ from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.go2rtc import Go2rtcClient
 from marmotte.live.utils.ircut import PinctrlIrCutFilter
 from marmotte.live.utils.ircut import SimulatedIrCutFilter
+from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.status.runtime import get_runtime
 from marmotte.status.runtime import read_live
 from marmotte.status.runtime import set_runtime
@@ -47,7 +48,7 @@ class TestRuntime:
 
     @needs_linux
     def test_real_parts_outside_simulation(self, settings: Settings) -> None:
-        """On the Pi, the clock is the system's, the network is taken as ok and the IR-cut filter is the board's."""
+        """On the Pi, the clock, the IR-cut filter and the certificate are real ones, and the network is taken as ok."""
         # GIVEN
         settings.SIMULATION = False
         set_runtime(None)
@@ -57,12 +58,13 @@ class TestRuntime:
         assert isinstance(runtime.boot_clock, SystemBootClock)
         assert isinstance(runtime.network, AssumedNetworkProbe)
         assert isinstance(runtime.ircut, PinctrlIrCutFilter)
+        assert isinstance(runtime.certificate_watcher, CertificateWatcher)
         assert runtime.applied_day_night is None
         assert runtime.latest_state is None
         assert runtime.latest_at_s is None
 
     def test_simulated_parts_in_simulation(self, settings: Settings) -> None:
-        """On the PC in simulation, the clock, the network and the IR-cut filter are the simulated ones."""
+        """On the PC in simulation, the clock, the network, the IR-cut filter and the certificate are simulated ones."""
         # GIVEN
         settings.SIMULATION = True
         set_runtime(None)
@@ -72,6 +74,7 @@ class TestRuntime:
         assert isinstance(runtime.boot_clock, SimulatedBootClock)
         assert isinstance(runtime.network, SimulatedNetworkProbe)
         assert isinstance(runtime.ircut, SimulatedIrCutFilter)
+        assert isinstance(runtime.certificate_watcher, CertificateWatcher)
 
     @pytest.mark.parametrize("simulation", [pytest.param(False, marks=needs_linux), True])
     def test_runtime_uses_the_watcher_with_and_without_simulation(self, settings: Settings, simulation: bool) -> None:

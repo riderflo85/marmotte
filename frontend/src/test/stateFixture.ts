@@ -21,6 +21,7 @@ function setupState(): StateOut {
     mic: { status: "ok", level_db: -50 },
     mic_test: { state: "idle", remaining_s: null },
     network: { status: "ok" },
+    certificate: { expires_in_days: 60, renewal_late: false },
     recipients: [],
     sieste_blocked_by: [],
     silent_blocked_by: [],

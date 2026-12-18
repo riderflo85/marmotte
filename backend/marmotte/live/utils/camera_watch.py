@@ -79,6 +79,11 @@ class CameraWatcher:
     ``monotonic`` is injected so that a test never waits.
     """
 
+    name = "camera watcher"
+    """What the task that runs it calls it in its log."""
+    every_s = CAMERA_POLL_S
+    """Seconds between two rounds."""
+
     def __init__(
         self,
         api: Go2rtcApi,

@@ -1,7 +1,9 @@
-"""Change the simulated state of the babyphone on the PC: reboot, camera, network."""
+"""Change the simulated state of the babyphone on the PC: reboot, camera, network, certificate."""
 
 from argparse import ArgumentParser
+from argparse import ArgumentTypeError
 from dataclasses import replace
+from typing import cast
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
@@ -18,8 +20,28 @@ CHOICES = [ComponentStatus.OK.value, ComponentStatus.FAILED.value]
 """The states that a simulated camera or network can be put in."""
 
 
+def _describe(days: int | None) -> str:
+    """The days left of the simulated certificate, or ``none``."""
+    if days is None:
+        return "none"
+    return f"{days} day" if days == 1 else f"{days} days"
+
+
+def _certificate_days(text: str) -> int | None:
+    """Read the days left of the simulated certificate: a whole number, 0 or more, or ``none`` for no certificate."""
+    if text == "none":
+        return None
+    try:
+        days = int(text)
+    except ValueError:
+        raise ArgumentTypeError(f"{text!r} is neither a number of days nor 'none'") from None
+    if days < 0:
+        raise ArgumentTypeError("the days left cannot be negative")
+    return days
+
+
 class Command(BaseCommand):
-    help = "Change the simulated state of the babyphone (reboot, camera, network) or show it."
+    help = "Change the simulated state of the babyphone (reboot, camera, network, certificate) or show it."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         subparsers = parser.add_subparsers(dest="what", required=True)
@@ -28,6 +50,10 @@ class Command(BaseCommand):
         for name in ("camera", "network"):
             subparser = subparsers.add_parser(name, help=f"set the state of the simulated {name}")
             subparser.add_argument("status", choices=CHOICES)
+        certificate = subparsers.add_parser("certificate", help="set the days left of the simulated certificate")
+        certificate.add_argument(
+            "days", type=_certificate_days, help="days left (0: expired), or 'none' for no certificate"
+        )
 
     def handle(self, *args: object, **options: object) -> None:
         if not settings.SIMULATION:
@@ -46,6 +72,10 @@ class Command(BaseCommand):
                 status = ComponentStatus(str(options["status"]))
                 write_simulation(run_dir, replace(state, **{what: status}))
                 self.stdout.write(f"{what}: {status.value}")
+            case "certificate":
+                days = cast("int | None", options["days"])  # already read by _certificate_days
+                write_simulation(run_dir, replace(state, certificate_days=days))
+                self.stdout.write(f"certificate: {_describe(days)}")
             case "show":
                 self._show(state, SimulatedBootClock(run_dir).read())
 
@@ -55,3 +85,4 @@ class Command(BaseCommand):
         self.stdout.write(f"uptime: {reading.uptime_s:.0f} s")
         self.stdout.write(f"camera: {state.camera.value}")
         self.stdout.write(f"network: {state.network.value}")
+        self.stdout.write(f"certificate: {_describe(state.certificate_days)}")

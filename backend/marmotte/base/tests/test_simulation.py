@@ -25,7 +25,11 @@ class TestSimulation:
         """A written state is read back as it was."""
         # GIVEN
         state = SimulationState(
-            boot_id="a" * 32, boot_monotonic_s=12.5, camera=ComponentStatus.FAILED, network=ComponentStatus.UNKNOWN
+            boot_id="a" * 32,
+            boot_monotonic_s=12.5,
+            camera=ComponentStatus.FAILED,
+            network=ComponentStatus.UNKNOWN,
+            certificate_days=7,
         )
         # WHEN
         write_simulation(tmp_path, state)
@@ -69,3 +73,22 @@ class TestSimulation:
         assert first.camera is ComponentStatus.OK
         assert second.camera is ComponentStatus.OK
         assert len(second.boot_id) == 32
+
+    def test_file_without_certificate_keeps_its_boot(self, tmp_path: Path) -> None:
+        """A file written before the certificate existed is kept as it is: same boot, no certificate simulated."""
+        # GIVEN
+        path = tmp_path / SIMULATION_FILE_NAME
+        path.write_text(
+            '{"boot_id": "x", "boot_monotonic_s": 1.5, "camera": "failed", "network": "ok"}', encoding="utf-8"
+        )
+        # WHEN
+        state = read_simulation(tmp_path)
+        # THEN
+        assert state == SimulationState(
+            boot_id="x",
+            boot_monotonic_s=1.5,
+            camera=ComponentStatus.FAILED,
+            network=ComponentStatus.OK,
+            certificate_days=None,
+        )
+        assert '"boot_id": "x"' in path.read_text(encoding="utf-8")

@@ -128,6 +128,39 @@ class TestNotificationContent:
         assert content.ttl_s == INFO_TTL_S
         assert content.urgency == urgency
 
+    @pytest.mark.parametrize(
+        ("kind", "title", "body", "urgency", "ttl_s"),
+        [
+            (
+                NotificationKind.CERTIFICATE_LATE,
+                "Certificat bientôt expiré",
+                "Laisse le babyphone branché sur un réseau qui a internet",
+                Urgency.NORMAL,
+                INFO_TTL_S,
+            ),
+            (
+                NotificationKind.CERTIFICATE_EXPIRED,
+                "Le certificat du babyphone a expiré",
+                "L'app ne peut plus s'y connecter",
+                Urgency.HIGH,
+                INFO_TTL_S,
+            ),
+            (
+                NotificationKind.NAME_NOT_UPDATED,
+                "Babyphone difficile à joindre",
+                "Son adresse a changé et n'a pas pu être mise à jour",
+                Urgency.HIGH,
+                600,
+            ),
+        ],
+    )
+    def test_lot_7_texts(self, kind: NotificationKind, title: str, body: str, urgency: Urgency, ttl_s: int) -> None:
+        """The messages about the certificate and the name have their French texts, urgency and lifetime."""
+        # GIVEN / WHEN
+        content = notification_content(kind, EVENT_AT)
+        # THEN
+        assert content == NotificationContent(title, body, "/", urgency, ttl_s)
+
     def test_test_notification_opens_the_app_home(self) -> None:
         """The test notification opens the home page of the app, where the live is."""
         # GIVEN / WHEN

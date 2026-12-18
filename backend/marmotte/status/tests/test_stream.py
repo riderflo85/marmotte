@@ -10,6 +10,7 @@ from marmotte.common.enums import MicTestState
 from marmotte.common.enums import Mode
 from marmotte.common.enums import Service
 from marmotte.status.schemas import CameraOut
+from marmotte.status.schemas import CertificateOut
 from marmotte.status.schemas import MicOut
 from marmotte.status.schemas import MicTestOut
 from marmotte.status.schemas import NetworkOut
@@ -31,6 +32,7 @@ def _state(**changes: object) -> StateOut:
         mic_test=MicTestOut(state=MicTestState.IDLE, remaining_s=None),
         camera=CameraOut(status=CameraStatus.OK, failure_accepted=False, day_night=DayNight.DAY),
         network=NetworkOut(status=ComponentStatus.OK),
+        certificate=CertificateOut(expires_in_days=None, renewal_late=False),
         recipients=[],
         sieste_blocked_by=[],
         silent_blocked_by=[],

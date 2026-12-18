@@ -12,6 +12,7 @@ LOCAL_APPS = [
     "marmotte.preferences",
     "marmotte.status",
     "marmotte.live",
+    "marmotte.naming",
     "marmotte.webapp",
 ]
 

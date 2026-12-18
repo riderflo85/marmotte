@@ -29,7 +29,7 @@ class TestStatusOpenApi:
         assert [_schema_name(camera, status) for status in ("200", "409")] == ["StateOut", "ErrorOut"]
 
     def test_documents_the_state(self, client: Client) -> None:
-        """The state lists its fields, with the nested objects of the micro, the test, the camera and the network."""
+        """The state lists its fields, with the nested objects (micro, test, camera, network, certificate)."""
         # WHEN
         schemas = client.get("/api/openapi.json").json()["components"]["schemas"]
         # THEN
@@ -42,6 +42,7 @@ class TestStatusOpenApi:
             "mic_test",
             "camera",
             "network",
+            "certificate",
             "recipients",
             "sieste_blocked_by",
             "silent_blocked_by",
@@ -51,6 +52,7 @@ class TestStatusOpenApi:
         assert set(schemas["MicTestOut"]["properties"]) == {"state", "remaining_s"}
         assert set(schemas["CameraOut"]["properties"]) == {"status", "failure_accepted", "day_night"}
         assert set(schemas["NetworkOut"]["properties"]) == {"status"}
+        assert set(schemas["CertificateOut"]["properties"]) == {"expires_in_days", "renewal_late"}
 
 
 class TestLiveOpenApi:

@@ -39,6 +39,14 @@ class NetworkOut(Schema):
     """State of the network."""
 
 
+class CertificateOut(Schema):
+    expires_in_days: int | None
+    """Whole days left of the certificate that is served, 0 once expired; ``null`` when not known (the PC, a Pi that
+    has no right time yet, a web server that does not answer)."""
+    renewal_late: bool
+    """Whether less than a fifth of the lifetime is left: the renewal should have happened, the app warns."""
+
+
 class StateOut(Schema):
     """The whole state of the babyphone, as the parents' app shows it and as the event stream pushes it.
 
@@ -62,6 +70,8 @@ class StateOut(Schema):
     """The camera."""
     network: NetworkOut
     """The network."""
+    certificate: CertificateOut
+    """The certificate that is served."""
     recipients: list[PhoneOut]
     """Every phone of the parents, by identifier, each with whether it receives the alerts."""
     sieste_blocked_by: list[RefusalCode]

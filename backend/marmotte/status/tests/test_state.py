@@ -1,3 +1,8 @@
+import asyncio
+from datetime import UTC
+from datetime import datetime
+from datetime import timedelta
+
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -14,6 +19,9 @@ from marmotte.common.enums import RefusalCode
 from marmotte.common.enums import Service
 from marmotte.modes.models import ModeState
 from marmotte.modes.tests.factories import set_mode_state
+from marmotte.naming.utils import certificate as certificate_module
+from marmotte.naming.utils.certificate import Certificate
+from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.preferences.models import Preferences
 from marmotte.status.tests.fakes import UPTIME_S
@@ -138,6 +146,36 @@ class TestBuildState:
         # THEN
         assert (state.camera.status, state.camera.failure_accepted) == ("failed", True)
         assert state.network.status == "unknown"
+
+    def test_certificate_unknown_without_watcher(self, clock: FakeBootClock) -> None:
+        """Without a watcher of the certificate (the PC, an address in http) nothing is known about it."""
+        # GIVEN
+        set_mode_state()
+        # WHEN
+        state = build_state(make_runtime(clock))
+        # THEN
+        assert state.certificate.expires_in_days is None
+        assert state.certificate.renewal_late is False
+
+    def test_certificate_of_the_watcher(self, clock: FakeBootClock, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The days left and the lateness of the renewal are what the watcher of the certificate says."""
+        # GIVEN
+        set_mode_state()
+        monkeypatch.setattr(certificate_module, "notify_certificate", lambda kind, now: True)
+        runtime = make_runtime(clock)
+        now = datetime(2027, 3, 1, tzinfo=UTC)
+        ending = Certificate(not_before=now - timedelta(days=54), not_after=now + timedelta(days=10))
+
+        async def read() -> Certificate | None:
+            return ending
+
+        runtime.certificate_watcher = CertificateWatcher(read, clock, now=lambda: now, quiet_s=0)
+        asyncio.run(runtime.certificate_watcher.tick())
+        # WHEN
+        state = build_state(runtime)
+        # THEN
+        assert state.certificate.expires_in_days == 10
+        assert state.certificate.renewal_late is True
 
     def test_standby_camera_in_state(self, clock: FakeBootClock) -> None:
         """A camera on demand that sleeps is shown as ``standby``, and a failure accepted before is still told."""
