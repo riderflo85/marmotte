@@ -218,6 +218,43 @@ describe("StatusScreen", () => {
     expect(screen.queryByText("Aucun téléphone ne recevra les alertes")).not.toBeInTheDocument();
   });
 
+  it("a late renewal of the certificate shows an alert, which goes away with the next state", async () => {
+    // GIVEN a babyphone whose certificate has 13 days left and should have been renewed
+    const { queryClient } = await renderAppWithState(
+      outOfService({ certificate: { expires_in_days: 13, renewal_late: true } }),
+    );
+
+    // THEN the alert says how many days are left
+    const alert = await screen.findByRole("region", { name: "Certificat" });
+    expect(alert).toHaveTextContent(
+      "Le certificat du babyphone expire dans 13 jours. Laisse-le branché sur un réseau qui a internet.",
+    );
+
+    // WHEN the stream brings a state with a renewed certificate
+    await streamBrings(queryClient, outOfService({ certificate: { expires_in_days: 60, renewal_late: false } }));
+
+    // THEN the alert is gone, without reloading the app
+    expect(screen.queryByRole("region", { name: "Certificat" })).not.toBeInTheDocument();
+  });
+
+  it("a certificate that is not late shows no alert", async () => {
+    // GIVEN a babyphone whose certificate has 40 days left
+    await renderAppWithState(outOfService({ certificate: { expires_in_days: 40, renewal_late: false } }));
+
+    // THEN there is no alert
+    expect(await screen.findByRole("heading", { level: 2, name: "Mise en place" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Certificat" })).not.toBeInTheDocument();
+  });
+
+  it("a certificate that is not known shows no alert", async () => {
+    // GIVEN a babyphone that does not know its certificate (null days, not late)
+    await renderAppWithState(outOfService({ certificate: { expires_in_days: null, renewal_late: false } }));
+
+    // THEN there is no alert
+    expect(await screen.findByRole("heading", { level: 2, name: "Mise en place" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Certificat" })).not.toBeInTheDocument();
+  });
+
   it("out of service offers the live and the setup", async () => {
     // GIVEN a babyphone with nothing launched
     await renderAppWithState(outOfService());
