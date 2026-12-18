@@ -12,8 +12,10 @@ from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
 from marmotte.live.utils.go2rtc import StreamInfo
+from marmotte.naming.tests.fakes import FakeDns
 from marmotte.naming.utils.certificate import Certificate
 from marmotte.naming.utils.certificate import CertificateWatcher
+from marmotte.naming.utils.name_watch import NameWatcher
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.schemas import StateOut
 from marmotte.status.tests.fakes import FakeBootClock
@@ -417,6 +419,43 @@ class TestStartAndStopWebLoop:
         assert {"web-loop", "camera-watcher", "certificate-watcher"} <= running
         assert certificate_watcher.closed is True
         assert [record.message for record in caplog.records] == ["The camera watcher could not be closed"]
+
+    def test_name_watcher_runs_and_is_closed(self) -> None:
+        """A name watcher runs as a task of its own, and is closed with the others when the web service stops."""
+        # GIVEN
+        runtime = install_runtime()
+        dns = FakeDns()
+
+        async def nothing() -> None:
+            """What ``on_change`` and ``notify`` do here."""
+
+        async def no_dns64() -> bool:
+            """A network without a DNS64: the test never asks the resolver of the machine."""
+            return False
+
+        runtime.name_watcher = NameWatcher(
+            dns,
+            "sentinelle",
+            on_change=nothing,
+            notify=nothing,
+            ipv4=lambda: "192.168.1.10",
+            ipv6=lambda: None,
+            dns64=no_dns64,
+        )
+
+        async def scenario() -> set[str]:
+            await start_web_loop()
+            try:
+                await _wait_until(lambda: len(dns.calls) > 0)
+                return {task.get_name() for task in asyncio.all_tasks()}
+            finally:
+                await stop_web_loop()
+
+        # WHEN
+        running = asyncio.run(scenario())
+        # THEN
+        assert "name-watcher" in running
+        assert dns.calls == [("records", "sentinelle"), ("create", "sentinelle", "A", "192.168.1.10"), ("aclose",)]
 
     def test_client_is_closed_when_the_stop_is_cancelled(self) -> None:
         """A stop cancelled while it waits for the tasks still closes the client of go2rtc."""

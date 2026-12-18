@@ -4,12 +4,15 @@ from pytest_django import Settings
 from marmotte.base.tests.linux_only import needs_linux
 from marmotte.common.boot import SimulatedBootClock
 from marmotte.common.boot import SystemBootClock
+from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.go2rtc import Go2rtcClient
 from marmotte.live.utils.ircut import PinctrlIrCutFilter
 from marmotte.live.utils.ircut import SimulatedIrCutFilter
 from marmotte.naming.utils.certificate import CertificateWatcher
+from marmotte.naming.utils.name_watch import NameWatcher
 from marmotte.status.runtime import get_runtime
+from marmotte.status.runtime import make_name_watcher
 from marmotte.status.runtime import read_live
 from marmotte.status.runtime import set_runtime
 from marmotte.status.tests.fakes import FakeBootClock
@@ -59,6 +62,7 @@ class TestRuntime:
         assert isinstance(runtime.network, AssumedNetworkProbe)
         assert isinstance(runtime.ircut, PinctrlIrCutFilter)
         assert isinstance(runtime.certificate_watcher, CertificateWatcher)
+        assert runtime.name_watcher is None
         assert runtime.applied_day_night is None
         assert runtime.latest_state is None
         assert runtime.latest_at_s is None
@@ -75,6 +79,7 @@ class TestRuntime:
         assert isinstance(runtime.network, SimulatedNetworkProbe)
         assert isinstance(runtime.ircut, SimulatedIrCutFilter)
         assert isinstance(runtime.certificate_watcher, CertificateWatcher)
+        assert runtime.name_watcher is None
 
     @pytest.mark.parametrize("simulation", [pytest.param(False, marks=needs_linux), True])
     def test_runtime_uses_the_watcher_with_and_without_simulation(self, settings: Settings, simulation: bool) -> None:
@@ -88,6 +93,48 @@ class TestRuntime:
         assert isinstance(runtime.camera_watcher, CameraWatcher)
         assert runtime.camera is runtime.camera_watcher
         assert isinstance(runtime.go2rtc, Go2rtcClient)
+
+    @needs_linux
+    def test_runtime_keeps_the_name_when_there_is_a_zone(self, settings: Settings) -> None:
+        """With a DNS zone outside simulation, the runtime holds the watcher of the name."""
+        # GIVEN
+        settings.SIMULATION = False
+        settings.DNS_ZONE = "marmotte.example"
+        settings.APP_URL = "https://sentinelle.marmotte.example"
+        set_runtime(None)
+        # WHEN
+        runtime = get_runtime()
+        # THEN
+        assert isinstance(runtime.name_watcher, NameWatcher)
+
+
+class TestMakeNameWatcher:
+    def test_none_without_a_zone(self, settings: Settings) -> None:
+        """Without a DNS zone there is no name to keep: no watcher."""
+        # GIVEN
+        settings.DNS_ZONE = ""
+        # WHEN / THEN
+        assert make_name_watcher(FakeGo2rtc()) is None
+
+    def test_none_in_simulation(self, settings: Settings) -> None:
+        """In simulation, even with a zone, nothing writes the name of a PC: no watcher."""
+        # GIVEN
+        settings.SIMULATION = True
+        settings.DNS_ZONE = "marmotte.example"
+        settings.APP_URL = "https://sentinelle.marmotte.example"
+        # WHEN / THEN
+        assert make_name_watcher(FakeGo2rtc()) is None
+
+    def test_keeps_the_name_of_the_app_in_its_zone(self, settings: Settings) -> None:
+        """With a zone, the watcher keeps the name of the app relative to the zone, port apart."""
+        # GIVEN
+        settings.DNS_ZONE = "marmotte.example"
+        settings.APP_URL = "https://sentinelle.marmotte.example:8443"
+        # WHEN
+        watcher = make_name_watcher(FakeGo2rtc())
+        # THEN
+        assert isinstance(watcher, NameWatcher)
+        assert watcher.source == "sentinelle"
 
 
 class TestReadLive:

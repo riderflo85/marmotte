@@ -19,8 +19,9 @@ DNS_CREDENTIALS = get_config_value(
 """The file of the Infomaniak token, the one of certbot (``dns_infomaniak_token = <token>``), read at each call."""
 
 _APP_HOST = urlsplit(APP_URL).hostname or ""
-if DNS_ZONE and _APP_HOST != DNS_ZONE and not _APP_HOST.endswith(f".{DNS_ZONE}"):
+# Not the zone itself: the name is a sub-name, so that the records of the apex of the domain are never touched.
+if DNS_ZONE and not _APP_HOST.endswith(f".{DNS_ZONE}"):
     raise ImproperlyConfigured(
-        f"MARMOTTE_DNS_ZONE ({DNS_ZONE}) must be the end of the host of MARMOTTE_APP_URL ({APP_URL}): "
-        "the name is kept in that zone."
+        f"The host of MARMOTTE_APP_URL ({APP_URL}) must be a sub-name of MARMOTTE_DNS_ZONE ({DNS_ZONE}), such as "
+        f"sentinelle.{DNS_ZONE}: the name is kept in that zone, and the records of the zone itself are never changed."
     )

@@ -34,23 +34,21 @@ class TestNamingSettings:
 
     @pytest.mark.parametrize(
         "app_url",
-        [
-            "https://marmotte.example",
-            "https://sentinelle.marmotte.example",
-            "https://sentinelle.marmotte.example:8443/",
-        ],
+        ["https://sentinelle.marmotte.example", "https://sentinelle.marmotte.example:8443/"],
     )
     def test_zone_that_ends_the_host_of_the_app(self, app_url: str) -> None:
-        """The zone is accepted when it is the host of MARMOTTE_APP_URL or the end of it, port and slash apart."""
+        """The zone is accepted when it ends the host of MARMOTTE_APP_URL, port and slash apart."""
         # WHEN
         result = _run_django(MARMOTTE_DNS_ZONE="marmotte.example", MARMOTTE_APP_URL=app_url)
         # THEN
         assert result.stdout.splitlines()[0] == "marmotte.example", result.stderr
 
     def test_zone_is_read_in_lowercase_and_without_its_final_dot(self) -> None:
-        """A zone written "Marmotte.Example." is the host "marmotte.example" of MARMOTTE_APP_URL, and is kept so."""
+        """A zone written "Marmotte.Example." ends the host "sentinelle.marmotte.example" of the app, and is kept so."""
         # WHEN
-        result = _run_django(MARMOTTE_DNS_ZONE="Marmotte.Example.", MARMOTTE_APP_URL="https://marmotte.example")
+        result = _run_django(
+            MARMOTTE_DNS_ZONE="Marmotte.Example.", MARMOTTE_APP_URL="https://sentinelle.marmotte.example"
+        )
         # THEN
         assert result.stdout.splitlines()[0] == "marmotte.example", result.stderr
 
@@ -67,3 +65,13 @@ class TestNamingSettings:
         assert "ImproperlyConfigured" in result.stderr
         assert "marmotte.example" in result.stderr
         assert app_url in result.stderr
+
+    def test_zone_equal_to_the_host_is_refused(self) -> None:
+        """The name must be a sub-name of the zone: the records of the zone itself (its apex) are never touched."""
+        # WHEN
+        result = _run_django(MARMOTTE_DNS_ZONE="marmotte.example", MARMOTTE_APP_URL="https://marmotte.example")
+        # THEN
+        assert result.returncode != 0
+        assert "ImproperlyConfigured" in result.stderr
+        assert "sub-name" in result.stderr
+        assert "https://marmotte.example" in result.stderr
