@@ -429,3 +429,12 @@ WantedBy=timers.target
   10. mémoire et processeur de nginx, live ouvert sur deux appareils.
 - [ ] **Step 3: Noter** dans `docs/plans/resultats-tests-prealables.md` (« Lot 7 ») ; ajuster les valeurs si besoin (commit à part) ; reporter au backlog ce qui sort du lot.
 - [ ] **Step 4: Relire le backlog** (entrées 13, 22, 27), puis skills `pre-push` et `pr-create` (`Closes #9`).
+
+### Task 12: Les PR de Dependabot en échec
+
+*Ajoutée le 2026-12-20, à la demande de l'auteur.* À faire en fin de lot, après la fusion de la PR du lot 7 : les PR de Dependabot se vérifient contre `main`, qui change avec ce lot. Le 2026-12-20, trois PR sont ouvertes : #44 (dépendances du back, groupe « minor-patch » : jobs `backend` en échec), #43 (dépendances de développement du front, groupe « minor-patch » : job `frontend` en échec) et #26 (TypeScript 6 vers 7 : job `frontend` en échec).
+
+- [ ] **Step 1: Rebaser** chaque PR sur `main` (commentaire `@dependabot rebase`, avec l'accord de l'auteur), puis relire la CI : une PR qui passe d'elle-même n'a plus rien à corriger.
+- [ ] **Step 2: Comprendre** chaque échec qui reste (journal de la CI, notes de version de la dépendance) ; une mise à jour qui demande un vrai chantier (TypeScript 7, par exemple) se dit à l'auteur avant d'y toucher, et peut aller au backlog.
+- [ ] **Step 3: Corriger** sur une branche par PR (`chore/<slug>`), à partir de la branche de Dependabot ; `just lint` et `just test` ; si `openapi.json` ou le client généré changent, `just api`.
+- [ ] **Step 4: Commit, push et fusion** (accord de l'auteur pour chacun), PR par PR ; une PR remplacée par une autre est fermée avec un commentaire qui le dit.
