@@ -215,6 +215,9 @@ class TestStream:
             assert response.status_code == 429, site.log_tail()
             response.read()
             assert response.json() == TOO_MANY_REQUESTS
+            # nginx writes the line before it answers, straight to the file: no wait. The trial log goes down to `info`,
+            # so the level in brackets is what tells `warn` (the file) from `notice`.
+            assert re.search(r"\[warn\].*limiting connections by zone", site.log_tail()), site.log_tail()
 
     def test_place_comes_back_when_a_stream_closes(self, site: Site, client: httpx.Client) -> None:
         """When a stream ends, its place is free again for the next one."""
@@ -291,7 +294,7 @@ class TestHeaders:
 
 
 class TestLimits:
-    def test_burst_is_refused_with_a_code(self, client: httpx.Client) -> None:
+    def test_burst_is_refused_with_a_code(self, site: Site, client: httpx.Client) -> None:
         """300 reads in a row: the first 61 (1 and a reserve of 60) pass, then 429 with the refusal body of the API."""
         # WHEN
         # Many more than the reserve: a slow runner earns a few requests back (10 a second) while it sends them.
@@ -302,6 +305,9 @@ class TestLimits:
         assert refused
         assert refused[0].json() == TOO_MANY_REQUESTS
         assert refused[0].headers["Content-Type"].startswith("application/json")
+        # The last lines of the log are the refusals of the burst; the trial log goes down to `info`, so the level in
+        # brackets is what tells `warn` (the file) from `notice`.
+        assert re.search(r"\[warn\].*limiting requests, excess:", site.log_tail()), site.log_tail()
 
     def test_writes_have_their_own_limit(self, client: httpx.Client) -> None:
         """Writes (POST, PATCH) have a limit of their own: 21 pass, then 429, and reading is still allowed."""

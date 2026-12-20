@@ -323,8 +323,8 @@ def fill_conf(text: str, folder: Path, http_port: int, https_port: int, web_port
         # What a user without root cannot do: change user, write in /run and /var, use the folders of the system.
         ("user www-data;", ""),
         ("pid /run/nginx.pid;", f"pid {folder}/nginx.pid;"),
-        # `info`, not `warn`: the refusals of the limits (`notice`) and the clients that leave (`info`) show in the log
-        # that a failure attaches (`Site.log_tail`).
+        # `info`, not `warn`: the clients that leave (`info`) show in the log that a failure attaches (`Site.log_tail`),
+        # next to the refusals (`warn`).
         ("error_log /var/log/nginx/error.log warn;", f"error_log {folder}/error.log info;"),
         # At the start of its line: a comment may say "http {" too.
         ("\nhttp {\n", "\nhttp {" + temp_paths + "\n"),
