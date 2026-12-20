@@ -209,6 +209,7 @@ sequenceDiagram
 `CameraProbe` rend un `CameraStatus` (`ok`, `failed`, `unknown`, `standby`) et `NetworkProbe` un `ComponentStatus` (`ok`, `failed`, `unknown`).
 
 - **La caméra** (lot 5) vient du `CameraWatcher`, une tâche du web qui interroge go2rtc chaque seconde, sur le PC comme sur le Pi (`docs/features/live.md`, section « La caméra : états et règles »). `standby` est une caméra à la demande qui dort : **une veille n'est pas une panne**, et elle compte comme prête au démarrage. Sans le verrou de la boucle (une seconde instance du web), la caméra est `unknown`. En simulation, la caméra du PC est une fausse caméra servie par go2rtc, qui suit `simulation.json` : sans `just go2rtc`, elle est `failed` et le démarrage simulé attend ses 2 minutes.
+- **Le certificat** (lot 7) vient du `CertificateWatcher`, une autre tâche du web, de la même forme (`docs/features/nom-et-https.md`) ; en simulation, un faux certificat dont `manage.py simulate certificate <jours>` fixe les jours restants.
 - **Le réseau** : en simulation, `SimulatedNetworkProbe` lit `simulation.json` (`ok` par défaut) ; hors simulation il est `ok` (jusqu'au lot 9, puisque les parents passent par lui).
 
 Une caméra en panne s'affiche et **ne bloque jamais la Sieste** (D104). `POST /api/camera/accept-failure` pose `camera_failure_accepted` (409 `camera_not_failed` si la caméra n'est pas `failed` : `standby` compris) ; la boucle du web le remet à faux dès que la caméra redevient `ok` (pas sur `standby`).
@@ -271,6 +272,7 @@ Exemple de l'état pendant un compte à rebours (les champs et leur ordre sont c
   "mic_test": {"state": "idle", "remaining_s": null},
   "camera": {"status": "ok", "failure_accepted": false, "day_night": "day"},
   "network": {"status": "ok"},
+  "certificate": {"expires_in_days": null, "renewal_late": false},
   "recipients": [{"id": 1, "name": "iPhone", "receives_alerts": true, "subscription_valid": true}],
   "sieste_blocked_by": ["already_running"],
   "silent_blocked_by": [],
@@ -281,6 +283,7 @@ Exemple de l'état pendant un compte à rebours (les champs et leur ordre sont c
 - Les durées sont **relatives** (`countdown_remaining_s`, `startup_remaining_s`, `mic_test.remaining_s`) : l'horloge du téléphone peut différer de celle du Pi, l'app décompte elle-même à partir de la réception. `startup_remaining_s` n'est rempli qu'en `starting` (`120 - uptime_s`, jamais négatif).
 - `mic.level_db` n'est rempli que pendant un test avec un bruit : sinon il changerait à chaque tour et le flux enverrait sans arrêt.
 - `sieste_blocked_by` et `silent_blocked_by` listent tous les motifs de refus du lancement, dans l'ordre où il les contrôle : l'app grise le bouton et affiche l'explication (F-32, F-59).
+- `certificate` (lot 7) : le certificat que nginx sert vraiment. `expires_in_days` : les jours entiers qui restent (0 une fois expiré), `null` quand on ne les connaît pas (le PC, nginx arrêté, un Pi à l'heure fausse, une seconde instance du web sans la boucle) ; `renewal_late` : il reste moins d'un cinquième de sa durée. C'est le back qui décide, l'app affiche. Qui le lit, quand et pourquoi : `docs/features/nom-et-https.md`.
 - `recipients` : tous les téléphones, par `id`. `version` : celle de `marmotte/__version__.py`.
 
 ### Le flux SSE et la boucle du web
@@ -308,7 +311,7 @@ Le côté détection (fil de lecture du mode et des réglages, mode calculé à 
 
 - **Un seul processus** (`--workers 1`, la valeur par défaut) : la boucle du web et l'état du flux vivent dans le processus.
 - **`--timeout-graceful-shutdown 3`** : à l'arrêt ou au rechargement, Uvicorn attend la fin des requêtes en cours, et une connexion SSE ne finit jamais seule : il faut une limite. Sans elle, l'arrêt attend la fermeture du flux, donc tant que le téléphone reste connecté. `just web` la pose.
-- Le service systemd et le HTTPS viennent aux lots 7 et 11.
+- Sur le Pi, Uvicorn n'écoute que sur `127.0.0.1:8000`, en HTTP : nginx est devant (80 et 443, lot 7) et lui transmet l'adresse du téléphone et le schéma `https`, qu'il croit parce qu'ils viennent de la machine elle-même. Sans `--reload` : `uv run uvicorn marmotte.asgi:application --timeout-graceful-shutdown 3`. Le service systemd vient au lot 11.
 
 ### Le journal
 
@@ -331,13 +334,14 @@ Les actions et les incidents du web écrivent une ligne dans le journal, **aprè
 
 ### La simulation sur le PC
 
-`MARMOTTE_SIMULATION=true` remplace l'horloge du démarrage et le réseau par des versions lues dans `RUN_DIR/simulation.json` (identifiant du démarrage, instant du démarrage sur l'horloge monotone du PC, état de la caméra et du réseau). **La caméra, depuis le lot 5, passe par go2rtc** : la fausse caméra de `just go2rtc` lit ce fichier et s'arrête (ou ne démarre pas) quand la caméra y est `failed`, et le web voit l'état à travers go2rtc, comme sur le Pi (`docs/features/live.md`). La commande `manage.py simulate` change le fichier :
+`MARMOTTE_SIMULATION=true` remplace l'horloge du démarrage et le réseau par des versions lues dans `RUN_DIR/simulation.json` (identifiant du démarrage, instant du démarrage sur l'horloge monotone du PC, état de la caméra et du réseau, jours restants du certificat : lot 7). **La caméra, depuis le lot 5, passe par go2rtc** : la fausse caméra de `just go2rtc` lit ce fichier et s'arrête (ou ne démarre pas) quand la caméra y est `failed`, et le web voit l'état à travers go2rtc, comme sur le Pi (`docs/features/live.md`). La commande `manage.py simulate` change le fichier :
 
 ```bash
 uv run python manage.py simulate show            # le démarrage simulé, le temps écoulé, la caméra et le réseau
 uv run python manage.py simulate reboot          # nouvel identifiant de démarrage, temps écoulé remis à zéro
 uv run python manage.py simulate camera failed   # ou ok
 uv run python manage.py simulate network failed  # ou ok
+uv run python manage.py simulate certificate 5     # 5 jours restants (l'alerte de l'app) ; 40 l'enlève ; 0 : expiré ; none : inconnu
 ```
 
 Sortie de `show` (essai du 2026-12-02) : `boot: <32 caractères>`, `uptime: 0 s`, `camera: ok`, `network: ok`. La ligne `camera` est celle **du fichier**, ce que lit la fausse caméra, pas l'état vu à travers go2rtc (celui de `GET /api/state`). Sans `just go2rtc` lancé, la caméra du PC est `failed` et le démarrage simulé attend 2 min. La commande prévient si `MARMOTTE_SIMULATION` n'est pas vrai : les services ignorent alors le fichier. Le micro se simule avec la détection lancée sur un fichier au rythme réel : un fichier avec du son donne un micro `ok`, un fichier de silence parfait donne `silent` au bout de 10 s, arrêter la détection donne `unknown`.
@@ -373,7 +377,7 @@ Les réglages de l'app (`Preferences`) sont dans le tableau de la section « Les
 
 ### Parcours du livrable
 
-Un parcours complet en simulation, du démarrage à « Terminer », avec le service des notifications et la détection. Il demande au moins un téléphone abonné : Google Chrome sur le PC, par `/push-test/` (`MARMOTTE_PUSH_TEST_PAGE=true`, `MARMOTTE_APP_URL=http://localhost:8000`, `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`, voir `docs/features/notifications.md`). Sans navigateur, deux téléphones factices suffisent pour essayer les modes (leurs envois échouent avec une ligne ERROR dans le journal, ce qui n'empêche rien) ; la préparation les crée.
+Un parcours complet en simulation, du démarrage à « Terminer », avec le service des notifications et la détection. Il demande au moins un téléphone abonné : Google Chrome sur le PC, par `/push-test/` (`MARMOTTE_PUSH_TEST_PAGE=true`, `MARMOTTE_APP_URL=http://localhost:4173`, `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`, voir `docs/features/notifications.md`). Sans navigateur, deux téléphones factices suffisent pour essayer les modes (leurs envois échouent avec une ligne ERROR dans le journal, ce qui n'empêche rien) ; la préparation les crée.
 
 **Préparation** (une fois), dans `backend/` : mettre `MARMOTTE_SIMULATION=true` dans `.env` (ligne à décommenter dans `.env.example`), puis créer la base (`migrate`), les deux téléphones factices si aucun navigateur n'est abonné (la base doit exister : après `migrate`), et trois sons d'essai, dans le dossier `.data/`, ignoré par Git : un bruit qui passe de calme à fort (`bruit.wav`), un bruit calme et régulier (`calme.wav`) et un silence parfait (`silence.wav`).
 

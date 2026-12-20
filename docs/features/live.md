@@ -48,9 +48,9 @@ flowchart TD
 
 Le code est réparti ainsi :
 
-- `marmotte/live/` (module Django) : `utils/go2rtc.py` (client asynchrone de l'API de go2rtc, sans Django), `utils/camera_watch.py` (`CameraWatcher`), `utils/watch_task.py` (la tâche qui le fait tourner), `utils/ircut.py` (le filtre, réel et simulé), `utils/relay.py` et `views/offer.py` (le relais), `views/live_test.py` et `live_test/index.html` (la page d'essai), `fake_camera.py` (la fausse caméra du PC, sans Django).
+- `marmotte/live/` (module Django) : `utils/go2rtc.py` (client asynchrone de l'API de go2rtc, sans Django), `utils/camera_watch.py` (`CameraWatcher`), `utils/candidates.py` (l'adresse que go2rtc retire, lot 7), `utils/ircut.py` (le filtre, réel et simulé), `utils/relay.py` et `views/offer.py` (le relais), `views/live_test.py` et `live_test/index.html` (la page d'essai), `fake_camera.py` (la fausse caméra du PC, sans Django).
 - `marmotte/status/` (lot 4, retouché) : `runtime.py` (`WebRuntime` porte le client de go2rtc, le `CameraWatcher` et le filtre), `utils/web_loop.py` (la boucle pose le filtre), `utils/loop_task.py` (lance et arrête la surveillance avec la boucle), `utils/probes.py` (le `CameraProbe` est le `CameraWatcher`).
-- `marmotte/common/enums.py` : `CameraStatus`, `DayNight`, `RefusalCode.LIVE_UNAVAILABLE` ; `marmotte/preferences/` : le champ `day_night`.
+- `marmotte/common/enums.py` : `CameraStatus`, `DayNight`, `RefusalCode.LIVE_UNAVAILABLE` ; `marmotte/common/watch_task.py` (la tâche qui fait tourner le `CameraWatcher`, déplacée là au lot 7 : elle sert aussi les surveillants du nom et du certificat) et `common/local_address.py` (l'adresse du Pi) ; `marmotte/preferences/` : le champ `day_night`.
 - `system/` : `prepare-pi.sh`, `go2rtc/go2rtc.yaml` (Pi), `go2rtc/go2rtc.dev.yaml` (PC), `go2rtc/go2rtc.service`, `alsa/asound.conf` ; `justfile` : les recettes `go2rtc` et `prepare-pi`.
 
 ## Flux / Comportement
@@ -61,10 +61,10 @@ go2rtc 1.9.15 (la version de l'essai d'endurance du lot 0), binaire officiel vé
 
 | Clé | Valeur | Pourquoi |
 |---|---|---|
-| `app.modules` | `[api, exec, ffmpeg, rtsp, webrtc]` | Ni interface web, ni `srtp` (qui prendrait le port 8443 du HTTPS du web), ni les autres protocoles |
-| `api.listen`, `api.allow_paths` | `127.0.0.1:1984`, `[/api/webrtc, /api/streams, /api/preload]` | L'API n'est joignable que depuis le Pi ; `/api/config` répond 404 (vérifié sur le Pi) |
+| `app.modules` | `[api, exec, ffmpeg, rtsp, webrtc]` | Ni interface web, ni `srtp` (qui prendrait le port 8443 du HTTPS du web), ni les autres protocoles. *Amendé le 2026-12-20 (lot 7)* : le 8443 n'est plus celui du web (nginx sert sur 443), mais `srtp` reste retiré : un port ouvert inutile de moins |
+| `api.listen`, `api.allow_paths` | `127.0.0.1:1984`, `[/api/webrtc, /api/streams, /api/preload, /api/exit]` | L'API n'est joignable que depuis le Pi ; `/api/config` répond 404 (vérifié sur le Pi). `/api/exit` (lot 7) : le web relance go2rtc quand le réseau du Pi change (voir « Après un changement de réseau ») |
 | `rtsp.listen` | `127.0.0.1:8554` | Nécessaire : la source `ffmpeg:` du son y publie sa piste ; fermé au réseau |
-| `webrtc.listen` | `:8555` | Le seul port ouvert au réseau local (TCP et UDP) |
+| `webrtc.listen` | `:8555` | Le seul port de go2rtc ouvert au réseau local (TCP et UDP) ; depuis le lot 7, le pare-feu du Pi ne laisse entrer que les adresses privées (`docs/features/nom-et-https.md`) |
 | `webrtc.ice_servers` | `[]` | Aucun STUN (par défaut go2rtc contacte ceux de Cloudflare et de Google) : rien ne sort du réseau local, et la réponse n'attend pas. Aucun trafic STUN vu |
 | `exec.allow_paths` | `[rpicam-vid, ffmpeg]` | Comparé au premier mot de la commande, tel qu'écrit (pas un chemin). go2rtc lance une source `ffmpeg:` par `exec:ffmpeg`, donc `ffmpeg` doit y être ; sur le PC : `[uv, ffmpeg]` |
 | `ffmpeg.alsa` | `-f alsa -i {input}` | Gabarit nommé (piège du lot 0) |
@@ -84,6 +84,7 @@ Un client asynchrone (`Go2rtcClient`, `httpx`) à l'adresse `MARMOTTE_GO2RTC_URL
 | `POST /api/webrtc?src=baby`, `{"type": "offer", "sdp": …}` | Le relais | La réponse contient déjà tous les candidats (pas d'échange au fil de l'eau) ; délai `LIVE_OFFER_TIMEOUT_S` |
 | `GET /api/streams?src=baby` | La surveillance | **Jamais** avec `video` ou `audio` dans l'adresse : go2rtc ajouterait un spectateur et allumerait la caméra. Flux inconnu : 404 sans corps |
 | `GET`, `PUT`, `DELETE /api/preload?src=baby` | Caméra permanente ou à la demande | `DELETE` sans préchargement : 500 ; `PUT` met à la fois l'image et le son |
+| `POST /api/exit?code=0` | `NameWatcher`, quand le réseau du Pi change (lot 7) | go2rtc sort sans répondre : une connexion coupée est le résultat normal (`Go2rtcApi.restart` ne la lève pas), et systemd le relance (`Restart=always`, `RestartSec=2`) ; un refus HTTP, lui, sort |
 
 Dans `/api/streams`, les sources se reconnaissent à leurs `medias` (la vidéo : `"video, recvonly, H264"`), pas à leur adresse, car le son passe aussi par un `exec:`. Une source qui tourne porte `source`, `medias` et `bytes_recv` ; une source arrêtée seulement `url`. Une caméra qui se fige laisse `bytes_recv` immobile ; une source relancée repart d'un compteur plus bas. Le préchargement est un consommateur dont `format_name` vaut `preload` ; un spectateur du navigateur est un consommateur `webrtc/json` **dont la connexion est établie** : go2rtc écrit alors son `remote_addr` (l'adresse du téléphone, `… host` ou `… prflx`) et un `protocol` en `http+udp` ou `http+tcp`. Une session jamais connectée (la première tentative que la page abandonne, ou un client qui a disparu avant d'appliquer la réponse) est listée dès que go2rtc répond à l'offre, **sans `remote_addr`** et en `http` seulement, jusqu'à l'expiration de son ICE (environ 30 s) : elle n'est pas un spectateur (`parse_stream` ne compte que les consommateurs qui ont un `remote_addr`, préchargement exclu). Vérifié sur go2rtc 1.9.15 (captures `streams_viewer.json` et `streams_unconnected.json`). `consumers` (et toute liste jamais remplie) peut être `null` en JSON : le client le lit comme une liste vide. Un appel qui échoue donne `Go2rtcUnavailable` (injoignable, trop lent, réponse illisible) ou `Go2rtcRefused` (statut HTTP d'erreur) : aucune erreur de `httpx` ne sort du client, et aucun appel ne se fait dans le fil des vues synchrones ni dans un tour de la boucle du web.
 
@@ -135,6 +136,15 @@ go2rtc ne réessaie jamais une caméra qui a échoué quand le préchargement a 
 
 Un changement de réglage est suivi au tour suivant. Ce n'est pas la surveillance du lot 10 (relance de go2rtc lui-même, notification) : juste ce qu'il faut pour qu'une caméra prête un peu tard soit vue.
 
+### Après un changement de réseau (lot 7)
+
+Un Pi qui passe de la box d'une maison au partage de connexion d'un téléphone change d'adresse. go2rtc n'ouvre ses sockets UDP qu'à son démarrage, sur les adresses d'alors : sans relance, il proposerait aux téléphones l'ancienne (entrée 22 du backlog, lue dans le code de la 1.9.15). Deux choses y répondent :
+
+- **La relance** : `NameWatcher` appelle `Go2rtcApi.restart()` quand il confirme un nouveau réseau (une adresse lue deux fois de suite), sauf au tout premier tour. Une adresse IPv6 qui tourne dans le même réseau (la confidentialité d'une box, plusieurs fois par jour) ne relance rien : un live ouvert n'est pas coupé pour si peu. Un live ouvert au moment d'un vrai changement est coupé, et l'app le rouvre seule (`LIVE_RETRY_MS`, 5 s). Quand la relance échoue, le journal le dit (`go2rtc could not be restarted for the new network`) et le nom est tout de même corrigé.
+- **L'adresse retirée** : voir « Le relais », l'adresse en `172.16.0.0/12`.
+
+Le détail du nom, du délai total et de ce que l'alarme de 2 minutes en fait : `docs/features/nom-et-https.md`.
+
 ### La tâche de surveillance
 
 Une tâche `asyncio` du web fait tourner `CameraWatcher.tick()` toutes les `CAMERA_POLL_S` (1 s). Elle démarre et s'arrête avec la boucle du web (`LifespanApp`, définie dans `marmotte/base/utils/lifespan.py` et branchée dans `marmotte/asgi.py`) et **suit son verrou** (`RUN_DIR/web.lock`) : seule l'instance qui le tient interroge go2rtc ; une seconde instance sert l'API sans surveiller, sa caméra reste `unknown` (le watcher oublie tout). `CameraProbe.status()` lit l'état gardé, sans appel réseau. Une erreur de tour (la base, surtout) est journalisée, au plus une fois par minute, et la tâche continue ; à l'arrêt, elle attend le tour en cours, puis ferme la connexion vers go2rtc.
@@ -178,6 +188,7 @@ sequenceDiagram
 *Chaque offre part une seule fois chez go2rtc ; la nouvelle tentative est celle du client, avec une connexion neuve.*
 
 - **`video`** est faux quand la réponse n'apporte pas de vidéo : pas de section `m=video` avec un port non nul et une direction où go2rtc envoie (`sendonly` ou `sendrecv`, celle de la section ou, à défaut, celle de la session). Caméra en panne à la demande, go2rtc répond 200 avec la section vidéo en `a=inactive` et le son en `sendonly` (D111 : il ne refuse que si aucune piste ne répond).
+- **L'adresse que go2rtc retire** (lot 7) : go2rtc 1.9.15 enlève de ses réponses toute adresse `172.16.0.0/12`, qu'il prend pour une adresse de Docker (issue AlexxIT/go2rtc#1859, sans réglage pour l'éviter, 1.10.0 comprise). Or le partage de connexion d'un iPhone donne des adresses en `172.20.10.x` : sans correction, le téléphone ne saurait jamais où est le Pi. Le relais lit l'adresse IPv4 du Pi (`read_ipv4`) et, si elle est dans `172.16.0.0/12` et que la réponse ne l'annonce pas, ajoute à la fin de la première section `m=` deux lignes `a=candidate`, en UDP puis en TCP passif, sur le port 8555 (`with_dropped_candidate`, `live/utils/candidates.py`). Pour toute autre adresse, la réponse passe telle quelle.
 - **Une piste coincée** : quand la caméra tombe alors que go2rtc fait tourner encore sa source vidéo (caméra permanente, ou un autre spectateur présent), go2rtc garde le producteur mort dans sa boucle de reconnexion et répond quand même par une piste vidéo `sendonly` qui ne portera jamais d'image. Le relais interroge `CameraWatcher.video_stuck()` (source vidéo qui tourne et caméra `failed`) et répond alors `video: false`, avec la réponse de go2rtc telle quelle ; le journal dit `Live opened (video: no, the camera's track is stuck)`.
 - **Pourquoi une seule fois** (décision de l'auteur du 2026-12-04, vérifiée avec les journaux de go2rtc et de pion dans Firefox) : poster deux fois la même offre fait tenir à go2rtc 1.9.15 deux sessions WebRTC avec les mêmes identifiants ICE du navigateur sur le même port UDP (8555). La session que personne ne répond résout le candidat mDNS du navigateur et prend son adresse dans la table de pion/ice (le dernier arrivé l'emporte) : les vérifications de consentement du navigateur sont rejetées et le live meurt vers +30 s.
 - **La nouvelle tentative est celle du client** : sur `video: false` au premier essai, il ferme sa `RTCPeerConnection`, attend 1,5 s (plus que `#killtimeout`), ouvre une connexion neuve et propose une nouvelle offre, **une seule fois**. Utile en caméra à la demande : un parent qui ferme puis rouvre aussitôt trouve la caméra encore prise, la source est sautée et la première réponse n'a pas de vidéo ; la seconde tentative trouve la caméra libre. La première connexion, fermée avant que le navigateur ne l'établisse, reste listée par go2rtc environ 30 s (expiration d'ICE) : sans gravité, elle a ses propres identifiants ICE et n'est pas comptée comme spectateur. Un second `video: false` : « Caméra indisponible, son seul », avec le son. La page d'essai applique la règle (`NO_VIDEO_RETRY_DELAY_MS`) ; **l'app du lot 6 doit la suivre**, et ne jamais reposter la même offre.
@@ -195,7 +206,7 @@ Servie quand `MARMOTTE_LIVE_TEST_PAGE=true` (404 sinon, comme `/push-test/`), un
 - suit l'état par le flux SSE (mode, état de la caméra, Jour / Nuit) et applique `grayscale(1)` la nuit ;
 - propose l'interrupteur Jour / Nuit et la case « Caméra à la demande » (`PATCH /api/preferences`).
 
-Elle est servie par le même serveur que l'API : sur le Pi de dev, en HTTPS, par l'installation du lot 3 (port 8443, voir `docs/runbooks/tester-le-live-sur-le-pi.md`).
+Elle est servie par le même serveur que l'API : sur le Pi, derrière nginx, en HTTPS sur le port 443 (`https://sentinelle.<domaine>.fr/live-test/`, voir `docs/runbooks/tester-le-live-sur-le-pi.md`). *Amendé le 2026-12-20 (lot 7)* : elle était servie par Uvicorn en HTTPS sur le port 8443 (installation du lot 3) ; nginx ne lui met pas la `Content-Security-Policy` de l'app, car elle a ses scripts dans la page.
 
 *Amendé le 2026-12-10 (construction du lot 6)* : l'écran du live de l'app existe ; la page d'essai reste un outil de diagnostic, qui ne dépend pas de l'app (un seul fichier, sans construction).
 
@@ -218,6 +229,8 @@ Elle est servie par le même serveur que l'API : sur le Pi de dev, en HTTPS, par
 5. **Micro partagé** : `/etc/asound.conf` : `dsnoop` sur la carte désignée par son nom (`hw:CARD=sndrpigooglevoi,DEV=0`), avec `ipc_gid audio` et `ipc_perm 0660`, car go2rtc et la détection tournent sous deux utilisateurs et partagent la mémoire de `dsnoop`. Le périphérique reste nommé `micro` (`--alsa micro` pour la détection, `ffmpeg:micro` pour go2rtc). L'ancien fichier est gardé une fois dans `/etc/asound.conf.bak`.
 6. **`/boot/firmware/config.txt`** : `dtparam=i2s=on`, `dtoverlay=googlevoicehat-soundcard` et `gpio=17=ip,pn`, ajoutées si absentes, derrière une ligne `[all]` (un `config.txt` qui finirait par un filtre de modèle, `[cm5]` par exemple, ne les réserverait pas à ce modèle ; pas de nouvelle ligne `[all]` quand rien n'est ajouté) ; un redémarrage est alors demandé.
 7. **Service** : `go2rtc.service` (`User=go2rtc`, `Restart=always`, `RestartSec=2`), activé au démarrage et relancé si le binaire, la configuration, l'unité, les groupes ou le micro ont changé.
+
+*Amendé le 2026-12-20 (lot 7)* : le script a sept étapes de plus, pour nginx, le pare-feu, certbot et sa minuterie (`docs/features/nom-et-https.md`, « Préparation du Pi »), et l'unité de go2rtc attend `network-online.target` (go2rtc n'ouvre ses sockets que sur les adresses présentes à son démarrage).
 
 Le reste du script (nos trois services, l'utilisateur de Marmotte, les droits sur le GPIO, NetworkManager, l'image) vient au lot 11 : le web, la détection et les notifications restent lancés à la main sur le Pi de dev.
 
@@ -284,6 +297,8 @@ Limites connues du lot 5 :
 
 - **Le relais et Jour / Nuit ne sont pas protégés avant le lot 8** : n'importe qui sur le réseau local peut ouvrir le live et changer Jour / Nuit (entrée 13 du backlog).
 - **Changement d'IP en pleine sieste** : avec `listen: ":8555"`, go2rtc ouvre ses sockets UDP une fois par adresse à son démarrage ; après un changement d'adresse, l'UDP ne marche plus jusqu'à une relance de go2rtc (le TCP continue). Lu dans le code de go2rtc, non reproduit sur 1.9.15 ; piste pour le lot 7 (entrée 22 du backlog).
+
+  *Amendé le 2026-12-20 (lot 7)* : le web relance go2rtc à chaque changement de réseau du Pi (`NameWatcher`, `POST /api/exit?code=0`, systemd le remet en route), et le relais ajoute l'adresse en `172.16.0.0/12` que go2rtc retire. Le choix de la relance plutôt que d'une plage de ports UDP vient de la lecture du code de go2rtc 1.9.15 ; la panne n'a pas été reproduite sur le Pi (à mesurer sur le Pi (lot 7, tâche 11)). Pendant la relance, la caméra peut passer par « en panne » quelques secondes (la grâce de 15 s ne protège que le premier tour du web) : à relever à la tâche 11.
 - **`rpicam-vid` figé n'est pas relancé** : go2rtc le lit sans délai d'attente, donc un `rpicam-vid` vivant qui n'écrit plus n'est jamais remplacé. La surveillance l'affiche `failed` (compteur figé) ; la relance attend le lot 10 (entrée 23). `POST /api/restart` de go2rtc peut laisser un `rpicam-vid` orphelin : préférer `systemctl restart go2rtc`.
 - **Le flux brut est rose la nuit** : le gris n'existe que dans nos écrans (CSS). Tout autre lecteur du flux le verrait rose.
 - **Un `pinctrl` qui échoue est réessayé à chaque tour, sans pause** : l'erreur n'est journalisée qu'une fois par minute, mais un `pinctrl` qui se bloque retarde chaque tour de la boucle jusqu'à 2 s (`PINCTRL_TIMEOUT_S`).
@@ -334,7 +349,8 @@ Essais à la main déjà faits sur le PC par l'auteur (Firefox, fausse caméra) 
 |---|---|
 | `backend/marmotte/live/utils/go2rtc.py` | Client asynchrone de l'API de go2rtc, `StreamInfo`, `parse_stream`, `answer_has_video` |
 | `backend/marmotte/live/utils/camera_watch.py` | `CameraWatcher` : état de la caméra, préchargement, `video_stuck()` |
-| `backend/marmotte/live/utils/watch_task.py` | Tâche de la surveillance, suit le verrou de la boucle |
+| `backend/marmotte/common/watch_task.py` | Tâche de la surveillance (celle de la caméra, du nom et du certificat), suit le verrou de la boucle |
+| `backend/marmotte/live/utils/candidates.py` | `with_dropped_candidate` : l'adresse en `172.16.0.0/12` que go2rtc retire |
 | `backend/marmotte/live/utils/ircut.py` | `IrCutFilter`, `PinctrlIrCutFilter`, `SimulatedIrCutFilter` |
 | `backend/marmotte/live/utils/relay.py`, `backend/marmotte/live/views/offer.py` | Le relais de la négociation, `POST /api/live/offer` |
 | `backend/marmotte/live/schemas/offer.py` | `LiveOfferIn`, `LiveOfferOut` |

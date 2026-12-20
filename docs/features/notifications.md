@@ -159,7 +159,7 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
     "title": "Bébé pleure",
     "body": "Entendu à 14:32",
     "lang": "fr-FR",
-    "navigate": "https://sentinelle.<domaine>.fr:8443/live",
+    "navigate": "https://sentinelle.<domaine>.fr/live",
     "tag": "0b6f5c1a2d3e4f708192a3b4c5d6e7f8"
   }
 }
@@ -187,6 +187,11 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 | `mic_restored` | Micro rétabli | Les alertes fonctionnent à nouveau | `normal` | 86 400 s | `/` |
 | `mic_restored_silent` | Micro rétabli | Tu peux relancer la sieste | `normal` | 86 400 s | `/` |
 | `recipient_added` | Alertes activées | Tu reçois les alertes du babyphone | `normal` | 86 400 s | `/` |
+| `certificate_late` | Certificat bientôt expiré | Laisse le babyphone branché sur un réseau qui a internet | `normal` | 86 400 s | `/` |
+| `certificate_expired` | Le certificat du babyphone a expiré | L'app ne peut plus s'y connecter | `high` | 86 400 s | `/` |
+| `name_not_updated` | Babyphone difficile à joindre | Son adresse a changé et n'a pas pu être mise à jour | `high` | 600 s | `/` |
+
+*Amendé le 2026-12-20 (lot 7)* : les trois derniers types disent les pannes du certificat et du nom (`docs/features/nom-et-https.md`). Le web les met en file (`CertificateWatcher` et `NameWatcher`, dans un fil, car ils écrivent en base), aux mêmes destinataires que les alertes ; les textes sont provisoires (lot 12). Les deux du certificat partent au plus une fois par semaine chacun (la file garde 7 jours de notifications, ce qui évite de les redire après un redémarrage du web), celle du nom une fois par incident. Celle du nom ne se garde que 10 minutes chez Apple ou Google (`NAME_FAILED_TTL_S`) : sans internet elle ne part pas, et elle ne doit pas arriver une fois le problème réglé.
 
 *Amendé le 2026-12-08 (conception du lot 6, D119)* : la notification de test ouvre `/` (l'app) au lieu de `/push-test/`, et part à **tous les appareils dont l'abonnement est valide**, destinataires des alertes ou non (`enqueue(..., to=...)` dans `views/test_notification.py`) : une tablette qui a passé l'activation des alertes peut vérifier que ses notifications marchent. `recipients` du `POST /test` compte ces appareils. Un abonnement invalide (refusé par le service de push) ne reçoit rien et n'est pas compté. Elle est la seule notification qui part à tous les appareils abonnés. La page `/push-test/`, dont le service worker a la portée `/push-test/`, ouvre alors l'app et non plus la page de test.
 
@@ -207,8 +212,8 @@ Variables d'environnement (voir `backend/.env.example`) :
 
 | Réglage | Défaut | Effet |
 |---|---|---|
-| `MARMOTTE_APP_URL` | obligatoire | Adresse de l'app, sans `/` final, avec le port s'il n'est pas 443 : base des liens `navigate`. Sur le Pi : `https://sentinelle.<domaine>.fr:8443` ; sur le PC, `http://localhost:8000` convient |
-| `MARMOTTE_VAPID_SUBJECT` | `MARMOTTE_APP_URL` | Adresse dont le schéma et le nom forment le `sub` des jetons VAPID. py_vapid refuse une adresse en `http` comme identité VAPID : sur le PC avec `http://localhost:8000`, la mettre à `https://marmotte.example` |
+| `MARMOTTE_APP_URL` | obligatoire | Adresse de l'app, sans `/` final, avec le port s'il n'est pas 443 : base des liens `navigate`. Sur le Pi : `https://sentinelle.<domaine>.fr`, sans port (nginx sert sur 443) ; sur le PC, `http://localhost:4173` (`npm run preview`). *Amendé le 2026-12-20 (lot 7)* : le Pi n'a plus le port 8443 de Uvicorn ; l'adresse change, donc l'app et ses notifications sont à refaire une fois sur chaque appareil |
+| `MARMOTTE_VAPID_SUBJECT` | `MARMOTTE_APP_URL` | Adresse dont le schéma et le nom forment le `sub` des jetons VAPID. py_vapid refuse une adresse en `http` comme identité VAPID : sur le PC avec `http://localhost:4173`, la mettre à `https://marmotte.example` |
 | `MARMOTTE_PUSH_TEST_PAGE` | `false` | Sert la page de test sous `/push-test/` |
 | `DJANGO_ALLOWED_HOSTS` | obligatoire | Doit contenir le nom de `MARMOTTE_APP_URL` |
 | `MARMOTTE_DATA_DIR` | `backend/.data/` | Dossier de la base et de `vapid_private.pem` |
@@ -268,7 +273,7 @@ La page de test (`MARMOTTE_PUSH_TEST_PAGE=true`) est servie hors de l'API : `/pu
   *Amendé le 2026-12-10 (construction du lot 6)* : l'essai sur un vrai Android passe à la recette finale (lot 13) ; Chrome sur le PC tient lieu du chemin de Google. L'app dit quoi faire quand un navigateur ne peut pas s'abonner (« Ce navigateur ne sait pas s'abonner aux notifications. Essaie avec Chrome, Firefox ou Safari »). Brave sur PC a besoin de « Utiliser les services Google pour la messagerie Push » (`brave://settings/privacy`) : l'auteur l'a essayé avec ce réglage (entrée 26 du backlog). Edge sur Windows est refusé par le back (422 : son adresse d'abonnement n'est ni celle d'Apple, ni celle de Google, ni celle de Mozilla), et l'app le dit.
 - **Une alerte touchée ouvre `/live`, qui n'existe pas avant le lot 6** (404 de Django). Sur iOS 27, toucher la notification de test ouvre bien la page de test : `navigate` fonctionne avec le format déclaratif (essai du 2026-11-30). Son comportement hors de la portée de l'app installée n'est pas vérifié.
 
-  *Amendé le 2026-12-10 (construction du lot 6)* : `/live` existe : c'est une route de l'app, que `marmotte.webapp` sert (`index.html`) et que l'app ouvre sur le live, quel que soit le mode. Une alerte touchée met devant la fenêtre de l'app déjà ouverte et l'envoie sur `/live` ; sans fenêtre, une nouvelle s'ouvre (`docs/features/app.md`). Le son du live après ce toucher, sur iPhone, est à confirmer à l'essai.
+  *Amendé le 2026-12-10 (construction du lot 6)* : `/live` existe : c'est une route de l'app, que le serveur sert par `index.html` (`marmotte.webapp` en 2026-12-10, nginx depuis le lot 7) et que l'app ouvre sur le live, quel que soit le mode. Une alerte touchée met devant la fenêtre de l'app déjà ouverte et l'envoie sur `/live` ; sans fenêtre, une nouvelle s'ouvre (`docs/features/app.md`). Le son du live après ce toucher, sur iPhone, est à confirmer à l'essai.
 - **L'heure du Pi peut être fausse au démarrage** (aucune horloge sauvegardée : après une longue extinction, l'heure est en retard jusqu'à la synchronisation NTP). Un jeton VAPID signé par une horloge en retard de plus de 12 h est refusé (403) ; en dessous, il est accepté. Le 403 est retenté et les tentatives s'étalent selon `BACKOFF_S`. Quand l'heure se synchronise et saute au-delà de l'échéance, la livraison dont les tentatives n'ont pas atteint l'échéance est **retardée, pas perdue** : elle est retentée aussitôt (règle « Fin de vie »). Le retard réel est le temps écoulé jusqu'à la synchronisation de l'horloge ; les heures ne sont que l'écart de l'horloge. Plus largement, la règle d'expiration ne borne le retard que tant qu'un envoyeur retente : si les deux s'arrêtent avant que les tentatives d'une livraison n'atteignent l'échéance (service arrêté et détection redémarrée, ou coupure de courant), la livraison n'expire pas, et l'alerte est envoyée une fois quand le service revient, peut-être en retard. Ce retard est assumé : mieux vaut une alerte tardive que pas d'alerte. Un saut d'horloge en arrière n'est pas traité : les livraisons dues attendent le rattrapage.
 - **Deux abonnements possibles avec `/push-test/`** (lot 6) : un appareil qui utilise la page de test en plus de l'app a deux abonnements, un par portée de service worker (`/` pour l'app, `/push-test/` pour la page), donc deux entrées dans Téléphones. Sans gravité : les données d'avant le lot 8 sont jetables. Le champ `help_text` de `Notification.navigate_path` cite encore `/push-test/` (entrée 28 du backlog).
 - **Données du lot 3 jetables** : sans appairage, chaque nouvel abonnement crée un `Phone`, et une app réinstallée (nouvelle adresse d'abonnement) laisse l'ancien téléphone, dont l'abonnement reste valide tant qu'Apple ne répond pas 410. Le runbook explique comment repartir d'une base vide.
