@@ -1,0 +1,10 @@
+# Minuterie du renouvellement du certificat (marmotte-certbot.service), installée par system/prepare-pi.sh.
+[Unit]
+Description=Essai de renouvellement au démarrage, puis deux fois par jour
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=12h
+
+[Install]
+WantedBy=timers.target

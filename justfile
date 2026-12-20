@@ -85,7 +85,7 @@ deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     EOF
 
 # Arguments dans l'ordre : `just prepare-pi <hôte> <clé ssh>`. Le mot de passe de sudo, s'il est demandé, se tape dans ce terminal.
-# Envoie system/ sur le Pi de dev et y lance le script de préparation (ffmpeg, go2rtc, micro partagé, config.txt) ; relançable sans risque
+# Envoie system/ sur le Pi de dev et y lance le script de préparation (ffmpeg, go2rtc, micro partagé, config.txt, nginx, pare-feu, certbot et sa minuterie, dossier de l'app) ; relançable sans risque
 prepare-pi host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     #!/usr/bin/env bash
     set -euo pipefail
