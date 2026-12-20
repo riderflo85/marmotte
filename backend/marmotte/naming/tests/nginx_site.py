@@ -169,7 +169,15 @@ class Site:
         """Every file of the trial build, as an address (the links that leave it are not files of the app)."""
         self.not_before, self.not_after = _read_dates(folder / "certificate" / "fullchain.pem")
         """The dates of the trial certificate."""
+        self.error_log = folder / "error.log"
+        """The error log of nginx, from the level ``info`` (see ``fill_conf``)."""
         self._addresses = itertools.count(2)
+
+    def log_tail(self, lines: int = 40) -> str:
+        """Return the last ``lines`` lines of the error log of nginx, to attach to a failure: what nginx saw."""
+        # `replace`: a stray byte must not raise inside an assert message and hide the failure it explains.
+        text = self.error_log.read_text(encoding="utf-8", errors="replace")
+        return "end of nginx's error.log:\n" + "\n".join(text.splitlines()[-lines:])
 
     def new_address(self) -> str:
         """Return a local address that no test used: ``127.0.0.x`` exist on any Linux, with nothing to set up.
@@ -315,7 +323,9 @@ def fill_conf(text: str, folder: Path, http_port: int, https_port: int, web_port
         # What a user without root cannot do: change user, write in /run and /var, use the folders of the system.
         ("user www-data;", ""),
         ("pid /run/nginx.pid;", f"pid {folder}/nginx.pid;"),
-        ("/var/log/nginx/error.log", f"{folder}/error.log"),
+        # `info`, not `warn`: the refusals of the limits (`notice`) and the clients that leave (`info`) show in the log
+        # that a failure attaches (`Site.log_tail`).
+        ("error_log /var/log/nginx/error.log warn;", f"error_log {folder}/error.log info;"),
         # At the start of its line: a comment may say "http {" too.
         ("\nhttp {\n", "\nhttp {" + temp_paths + "\n"),
     ]:

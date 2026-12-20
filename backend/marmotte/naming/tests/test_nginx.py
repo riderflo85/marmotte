@@ -56,11 +56,15 @@ def client(site: Site, address: str) -> Generator[httpx.Client]:
 
 
 def _open_streams(stack: ExitStack, client: httpx.Client, count: int) -> list[httpx.Response]:
-    """Open ``count`` streams of the state and read the first message of each: nginx holds them open by then."""
+    """Open ``count`` streams of the state, held until ``stack`` closes: nginx counts each one once it has answered.
+
+    Their body is not read. A half-read line iterator that is dropped (``next(response.iter_lines())``) is finalized at
+    once: the ``GeneratorExit`` it throws reaches httpcore, which closes the connection, and nginx frees the place.
+    """
     responses = []
     for _ in range(count):
         response = stack.enter_context(client.stream("GET", STREAM_PATH))
-        assert next(response.iter_lines()) == "data: first"
+        assert response.status_code == 200
         responses.append(response)
     return responses
 
@@ -199,22 +203,27 @@ class TestStream:
         assert first == "data: first"
         assert rest == ["data: second"]
 
-    def test_eleventh_stream_is_refused(self, client: httpx.Client) -> None:
+    def test_eleventh_stream_is_refused(self, site: Site, client: httpx.Client) -> None:
         """An address holds 10 streams at most: the 11th is a 429 with the body of the refusals of the API."""
         # GIVEN
         with ExitStack() as stack:
             _open_streams(stack, client, 10)
             # WHEN
-            response = client.get(STREAM_PATH)
-        # THEN
-        assert response.status_code == 429
-        assert response.json() == TOO_MANY_REQUESTS
+            # A stream: its status comes with the headers, so an 11th stream let through fails here, not at a timeout.
+            response = stack.enter_context(client.stream("GET", STREAM_PATH))
+            # THEN
+            assert response.status_code == 429, site.log_tail()
+            response.read()
+            assert response.json() == TOO_MANY_REQUESTS
 
-    def test_place_comes_back_when_a_stream_closes(self, client: httpx.Client) -> None:
+    def test_place_comes_back_when_a_stream_closes(self, site: Site, client: httpx.Client) -> None:
         """When a stream ends, its place is free again for the next one."""
         # GIVEN
         with ExitStack() as stack:
             streams = _open_streams(stack, client, 10)
+            # The 10 places are taken: one more stream is refused (so the test fails if there is no limit).
+            with client.stream("GET", STREAM_PATH) as refused:
+                assert refused.status_code == 429, site.log_tail()
             # WHEN
             streams[0].close()
             deadline = time.monotonic() + 5
@@ -225,7 +234,7 @@ class TestStream:
                     break
                 time.sleep(0.05)
         # THEN
-        assert status == 200
+        assert status == 200, site.log_tail()
 
 
 class TestHeaders:
