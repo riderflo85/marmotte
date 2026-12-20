@@ -16,4 +16,3 @@ from marmotte.settings.project.live import *  # noqa: E402
 from marmotte.settings.project.naming import *  # noqa: E402
 from marmotte.settings.project.notifications import *  # noqa: E402
 from marmotte.settings.project.runtime import *  # noqa: E402
-from marmotte.settings.project.webapp import *  # noqa: E402

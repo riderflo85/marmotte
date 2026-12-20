@@ -44,7 +44,8 @@ export default defineConfig({
       injectManifest: { globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"] },
       // The patterns above already take the icons of the manifest: without this, the plugin lists them a second time.
       includeManifestIcons: false,
-      // No service worker with `npm run dev`: a cache would hide the changes. To try it: `npm run build`, then `just web`.
+      // No service worker with `npm run dev`: a cache would hide the changes. To try it: `npm run build`, then
+      // `npm run preview` (port 4173, which relays `/api` to `just web`).
       // https://vite-pwa-org.netlify.app/guide/development.html
       devOptions: { enabled: false },
       // https://vite-pwa-org.netlify.app/guide/pwa-minimal-requirements.html

@@ -10,7 +10,7 @@ notifications, and the default of ``VAPID_SUBJECT``. Its host must be in ``ALLOW
 
 VAPID_SUBJECT = get_config_value("MARMOTTE_VAPID_SUBJECT", default=APP_URL)
 """Address whose scheme and host are the ``sub`` of the VAPID tokens: ``APP_URL`` unless set. py_vapid refuses an
-http address: on the PC, where the app is ``http://localhost:8000``, set it to ``https://marmotte.example``."""
+http address: on the PC, where the app is ``http://localhost:4173``, set it to ``https://marmotte.example``."""
 
 PUSH_TEST_PAGE = get_config_value("MARMOTTE_PUSH_TEST_PAGE", default="false", cast=to_bool)
 """Whether Django serves the Web Push test page under ``/push-test/``."""
