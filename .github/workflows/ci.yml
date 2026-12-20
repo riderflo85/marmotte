@@ -63,6 +63,15 @@ jobs:
           DJANGO_ALLOWED_HOSTS: localhost
           MARMOTTE_APP_URL: https://marmotte.example
           MARMOTTE_DATA_DIR: ${{ runner.temp }}/marmotte-data
+      # Les tests de system/nginx/nginx.conf lancent le vrai nginx (sans root, ports libres) : `CI` est défini, donc un
+      # nginx absent les fait échouer au lieu de les sauter. nft ne fait ici que lire les règles du pare-feu
+      # (`-c` : vérification sans les appliquer).
+      - name: nginx et nftables
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nginx nftables
+      - name: Les règles du pare-feu se lisent
+        run: sudo nft -c -f ../system/nftables/nftables.conf
       - run: uv run pytest -m "not hardware and not model and not bench"
 
   # Banc de la détection avec le vrai modèle YAMNet (D81, P67) : un échec bloque la fusion.
