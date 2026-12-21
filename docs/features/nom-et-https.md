@@ -1,6 +1,6 @@
 # Fonction : le nom et le HTTPS (nginx, pare-feu, certificat, nom qui suit le Pi)
 
-Dernière vérification : 2026-12-20 · 5de07f7
+Dernière vérification : 2026-12-21 · 823dac3
 
 > **État** : écrit d'après le code de la branche `feat/9-https` (relu, testé en CI). **Rien n'a encore été mesuré sur le Pi** (il était absent) : chaque valeur qui demande le Pi est marquée « à mesurer sur le Pi (lot 7, tâche 11) » et se remplit au livrable (`docs/runbooks/tester-le-nom-et-le-https.md`).
 
@@ -125,9 +125,9 @@ Le fichier `system/nftables/nftables.conf` vit dans **sa propre table**, `inet m
 | `iif "lo" accept` | Ce qui reste sur la machine (le web lit le certificat de nginx par `127.0.0.1`, nginx parle à Uvicorn) n'est jamais touché |
 | Source hors de `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, ports TCP 80, 443, 8555 et UDP 8555 | Paquet jeté : un voisin d'un autre réseau n'obtient rien |
 | Une nouvelle connexion TCP sur 80 ou 443, alors que la même adresse en a déjà plus de 60 **ouvertes en même temps** (`ct count over 60` : un nombre de connexions ouvertes, pas un débit) | Refusée par un `tcp reset` ; les ensembles `tcp4` et `tcp6` retiennent 4 096 adresses |
-| Réponses IPv6 des ports 80, 443 et 8555 (`output`, `ip6 hoplimit set 1`) | La limite de sauts d'un paquet tombe à 1 |
+| Paquets IPv6 envoyés depuis les ports TCP 80, 443 et 8555, et tous ceux de l'utilisateur `go2rtc` (`output`, `ip6 hoplimit set 1`) | La limite de sauts d'un paquet tombe à 1 |
 
-Le dernier point en pas à pas : un paquet IP porte une « limite de sauts » (`hop limit` en IPv6) que chaque routeur diminue de 1 ; à 0, il est jeté. En la posant à 1 sur les **réponses** du Pi, seul un appareil du même réseau, sans routeur entre les deux, les reçoit. Une connexion venue d'internet ne peut donc jamais s'établir, même si l'opérateur ou la box laissent entrer. C'est nécessaire parce que le partage de connexion demande de publier l'adresse IPv6 du Pi (voir plus bas), une adresse d'internet. **La règle est à vérifier sur le Pi** (si le téléphone fait le routeur entre ses invités au lieu de les relier directement, elle bloquerait l'app et le live : à mesurer sur le Pi (lot 7, tâche 11)).
+Le dernier point en pas à pas : un paquet IP porte une « limite de sauts » (`hop limit` en IPv6) que chaque routeur diminue de 1 ; à 0, il est jeté. En la posant à 1 sur ce que le Pi envoie par ces ports et sur tout ce que go2rtc envoie, seul un appareil du même réseau, sans routeur entre les deux, le reçoit. Une connexion venue d'internet ne peut donc jamais s'établir, même si l'opérateur ou la box laissent entrer. C'est nécessaire parce que le partage de connexion demande de publier l'adresse IPv6 du Pi (voir plus bas), une adresse d'internet. Pour go2rtc, la règle reconnaît **l'utilisateur en plus du port** : quand go2rtc démarre avant que le réseau ait son adresse, il n'ouvre pas son port 8555 et le live passe par des ports UDP au hasard, que seul l'utilisateur couvre ; le port 8555 reste nommé parce que `meta skuid` ne voit pas un paquet sans socket (un SYN-ACK à cookie). nft lit le nom `go2rtc` en chargeant le fichier : l'utilisateur doit exister avant le pare-feu (`prepare-pi.sh` le crée à l'étape 3, le pare-feu est à l'étape 11 ; la CI en crée un avant `nft -c`). **La règle est à vérifier sur le Pi** (si le téléphone fait le routeur entre ses invités au lieu de les relier directement, elle bloquerait l'app et le live : à mesurer sur le Pi (lot 7, tâche 11)).
 
 ### Le nom : `NameWatcher`
 

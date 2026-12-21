@@ -71,7 +71,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends nginx nftables
       - name: Les règles du pare-feu se lisent
-        run: sudo nft -c -f ../system/nftables/nftables.conf
+        run: |
+          # nft résout `meta skuid "go2rtc"` en lisant le fichier : sans cet utilisateur (créé sur le Pi par prepare-pi.sh),
+          # il refuse tout le fichier.
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin go2rtc
+          sudo nft -c -f ../system/nftables/nftables.conf
       - run: uv run pytest -m "not hardware and not model and not bench"
 
   # Banc de la détection avec le vrai modèle YAMNet (D81, P67) : un échec bloque la fusion.
