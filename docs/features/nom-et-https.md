@@ -1,8 +1,10 @@
 # Fonction : le nom et le HTTPS (nginx, pare-feu, certificat, nom qui suit le Pi)
 
-Dernière vérification : 2026-12-21 · 823dac3
+Dernière vérification : 2026-12-21 · 34c5c9b
 
-> **État** : écrit d'après le code de la branche `feat/9-https` (relu, testé en CI). **Rien n'a encore été mesuré sur le Pi** (il était absent) : chaque valeur qui demande le Pi est marquée « à mesurer sur le Pi (lot 7, tâche 11) » et se remplit au livrable (`docs/runbooks/tester-le-nom-et-le-https.md`).
+> **État** : écrit d'après le code de la branche `feat/9-https` (relu, testé en CI). **Les essais à la main de la tâche 1 ont eu lieu sur le Pi le 2026-12-21** : l'API d'Infomaniak, le partage de connexion d'un iPhone avec un Mac invité, la diffusion d'une correction du nom, le live sur la box et sur le partage. Ils se sont faits sur la version 0.1.0 déployée (celle du lot 6), avec un Uvicorn en HTTPS sur le port 8443 et le nom changé à la main par l'API : leurs mesures sont dans `docs/plans/resultats-tests-prealables.md`, section « Lot 7 : nom et HTTPS », et reprises ici.
+>
+> **Rien de ce que la branche ajoute n'a encore été essayé sur le Pi** : nginx, certbot, `just deploy` et `just prepare-pi`, l'unité de go2rtc, `NameWatcher` et `CertificateWatcher`, l'ajout de candidats du relais, la règle d'un seul saut telle qu'elle est maintenant. Chaque valeur qui demande ces essais, ou que la tâche 1 n'a pas pu mesurer (la tenue du live en TCP sur IPv6, un changement d'adresse réel), est marquée « à mesurer sur le Pi (lot 7, tâche 11) » et se remplit au livrable (`docs/runbooks/tester-le-nom-et-le-https.md`).
 
 ## Résumé
 
@@ -10,7 +12,7 @@ L'app s'ouvre en `https://sentinelle.<domaine>.fr`, sans numéro de port, sur to
 
 ## Contexte
 
-Avant le lot 7, tout cela se faisait à la main : Uvicorn servait le HTTPS sur le port 8443, le certificat du lot 3 n'avait pas de renouvellement, et l'enregistrement DNS se changeait avec Postman. Le lot 7 (issue #9) y met de l'automatisme, et le dit quand l'automatisme tombe. Les décisions sont D121 à D126 ; la conception complète est dans `docs/plans/2026-12-15-lot-7-nom-https-design.md`, qui argumente chaque choix (nginx contre Caddy, tâche du web contre déclencheur NetworkManager, limites par adresse).
+Avant le lot 7, tout cela se faisait à la main : Uvicorn servait le HTTPS sur le port 8443, le certificat du lot 3 n'avait pas de renouvellement, et l'enregistrement DNS se changeait avec Postman. Le lot 7 (issue #9) y met de l'automatisme, et le dit quand l'automatisme tombe. Les décisions sont D121 à D126, puis D129 à D132 après les essais à la main (le live d'un invité en IPv6 seul, la portée de la règle d'un seul saut, le `AAAA`, le délai d'un changement d'adresse) ; la conception complète est dans `docs/plans/2026-12-15-lot-7-nom-https-design.md`, qui argumente chaque choix (nginx contre Caddy, tâche du web contre déclencheur NetworkManager, limites par adresse).
 
 Ce que le lot 7 ne fait pas : l'appairage, la clé d'appareil et le plafond exact de 6 appareils (lot 8), le choix du Wi-Fi dans l'app et le DNS local (lot 9), l'affichage d'une heure non synchronisée (lot 10, D126), les services systemd du web, de la détection et des notifications (lot 11 : au lot 7 ils se lancent à la main), l'accès depuis internet (V2, tunnel WireGuard).
 
@@ -85,7 +87,7 @@ Le code est réparti ainsi :
 
 Un chemin qui sort du dossier de l'app (`..`, lien symbolique) ne livre jamais un fichier extérieur (`disable_symlinks on`). Uvicorn croit l'adresse du téléphone et le schéma `https` que nginx lui transmet (`X-Forwarded-For` **remplacé** par l'adresse vue, jamais complété : un client ne choisit pas son adresse), parce qu'ils viennent de la machine elle-même.
 
-**HTTP/1.1 seulement, HTTP/2 éteint.** Quand l'app n'a plus de nouvelles, elle ferme son flux d'état et en ouvre un autre. En HTTP/1.1 c'est une connexion neuve, qui relit l'annuaire et trouve la nouvelle adresse ; en HTTP/2 le navigateur pourrait garder la même connexion, morte, vers l'ancienne adresse (le comportement de Safari dans ce cas n'est pas connu). L'app charge peu de fichiers : HTTP/2 n'apporterait presque rien. **Pas de HSTS** : il interdirait de passer outre un certificat expiré, seul recours ce jour-là, dans un onglet du navigateur (l'app installée ne le permet sans doute pas).
+**HTTP/1.1 seulement, HTTP/2 éteint.** Quand l'app n'a plus de nouvelles, elle ferme son flux d'état et en ouvre un autre. En HTTP/1.1 c'est une connexion neuve, qui relit l'annuaire et trouve la nouvelle adresse (Safari a pourtant gardé la réponse du DNS64 quand le vrai `AAAA` est apparu, jusqu'à ce qu'on le quitte : voir « Points d'attention ») ; en HTTP/2 le navigateur pourrait garder la même connexion, morte, vers l'ancienne adresse (le comportement de Safari dans ce cas n'est pas connu). L'app charge peu de fichiers : HTTP/2 n'apporterait presque rien. **Pas de HSTS** : il interdirait de passer outre un certificat expiré, seul recours ce jour-là, dans un onglet du navigateur (l'app installée ne le permet sans doute pas).
 
 **Le web arrêté, nginx qui tourne** : nginx répond 502 (ou 504 si le web est trop lent) au lieu d'un refus de connexion. L'app les lit comme « Le babyphone ne répond pas » et rouvre au bout de 3 s un flux d'état que le navigateur a fermé pour de bon (`docs/features/app.md`).
 
@@ -127,7 +129,7 @@ Le fichier `system/nftables/nftables.conf` vit dans **sa propre table**, `inet m
 | Une nouvelle connexion TCP sur 80 ou 443, alors que la même adresse en a déjà plus de 60 **ouvertes en même temps** (`ct count over 60` : un nombre de connexions ouvertes, pas un débit) | Refusée par un `tcp reset` ; les ensembles `tcp4` et `tcp6` retiennent 4 096 adresses |
 | Paquets IPv6 envoyés depuis les ports TCP 80, 443 et 8555, et tous ceux de l'utilisateur `go2rtc` (`output`, `ip6 hoplimit set 1`) | La limite de sauts d'un paquet tombe à 1 |
 
-Le dernier point en pas à pas : un paquet IP porte une « limite de sauts » (`hop limit` en IPv6) que chaque routeur diminue de 1 ; à 0, il est jeté. En la posant à 1 sur ce que le Pi envoie par ces ports et sur tout ce que go2rtc envoie, seul un appareil du même réseau, sans routeur entre les deux, le reçoit. Une connexion venue d'internet ne peut donc jamais s'établir, même si l'opérateur ou la box laissent entrer. C'est nécessaire parce que le partage de connexion demande de publier l'adresse IPv6 du Pi (voir plus bas), une adresse d'internet. Pour go2rtc, la règle reconnaît **l'utilisateur en plus du port** : quand go2rtc démarre avant que le réseau ait son adresse, il n'ouvre pas son port 8555 et le live passe par des ports UDP au hasard, que seul l'utilisateur couvre ; le port 8555 reste nommé parce que `meta skuid` ne voit pas un paquet sans socket (un SYN-ACK à cookie). nft lit le nom `go2rtc` en chargeant le fichier : l'utilisateur doit exister avant le pare-feu (`prepare-pi.sh` le crée à l'étape 3, le pare-feu est à l'étape 11 ; la CI en crée un avant `nft -c`). **La règle est à vérifier sur le Pi** (si le téléphone fait le routeur entre ses invités au lieu de les relier directement, elle bloquerait l'app et le live : à mesurer sur le Pi (lot 7, tâche 11)).
+Le dernier point en pas à pas : un paquet IP porte une « limite de sauts » (`hop limit` en IPv6) que chaque routeur diminue de 1 ; à 0, il est jeté. En la posant à 1 sur ce que le Pi envoie par ces ports et sur tout ce que go2rtc envoie, seul un appareil du même réseau, sans routeur entre les deux, le reçoit. Une connexion venue d'internet ne peut donc jamais s'établir, même si l'opérateur ou la box laissent entrer. C'est nécessaire parce que le partage de connexion demande de publier l'adresse IPv6 du Pi (voir plus bas), une adresse d'internet. Pour go2rtc, la règle reconnaît **l'utilisateur en plus du port** : quand go2rtc démarre avant que le réseau ait son adresse, il n'ouvre pas son port 8555 et le live passe par des ports UDP au hasard, que seul l'utilisateur couvre ; le port 8555 reste nommé parce que `meta skuid` ne voit pas un paquet sans socket (un SYN-ACK à cookie). nft lit le nom `go2rtc` en chargeant le fichier : l'utilisateur doit exister avant le pare-feu (`prepare-pi.sh` le crée à l'étape 3, le pare-feu est à l'étape 11 ; la CI en crée un avant `nft -c`). **Essai du 2026-12-21** : sur le partage d'un iPhone, le Mac invité est sur le même lien que le Pi (il est son voisin NDP) et la règle ne le gêne pas : la page s'ouvre, le live aussi. Cet essai a eu lieu avec la règle d'avant, qui visait des ports (80, 443 et, pour l'essai, 8443 ; 8555 en TCP et en UDP) : **celle de l'utilisateur `go2rtc` reste à essayer sur le Pi**, avec le contrôle du `hlim` du runbook (à mesurer sur le Pi (lot 7, tâche 11)). Un partage qui ferait routeur entre ses invités bloquerait l'app et le live ; ce n'est pas le cas de celui d'un iPhone, Android n'a pas été essayé.
 
 ### Le nom : `NameWatcher`
 
@@ -179,28 +181,31 @@ Un téléphone qui partage sa connexion est un réseau comme un autre pour le Pi
 | Le Mac voit ses voisins en IPv6 | Le chemin direct existe |
 | L'annuaire ne bloque pas un nom qui pointe vers une adresse privée | Pas de protection « DNS rebinding » chez cet opérateur |
 
-La réponse : quand le réseau a un **DNS64**, `NameWatcher` publie aussi l'adresse **IPv6** du Pi (enregistrement `AAAA`). Il détecte le DNS64 par la méthode prévue pour cela (RFC 7050) : un résolveur qui donne une adresse IPv6 au nom `ipv4only.arpa`, qui n'a que des adresses IPv4, en a un. Sur un autre réseau (la box de la maison), il retire l'enregistrement `AAAA` : **l'adresse IPv6 de la box n'est jamais publiée**. L'adresse publiée est une adresse d'internet ; la règle d'un seul saut du pare-feu la réserve au même réseau (voir « Le pare-feu »).
+La réponse : quand le réseau a un **DNS64**, `NameWatcher` publie aussi l'adresse **IPv6** du Pi (enregistrement `AAAA`). Il détecte le DNS64 par la méthode prévue pour cela (RFC 7050) : un résolveur qui donne une adresse IPv6 au nom `ipv4only.arpa`, qui n'a que des adresses IPv4, en a un. Sur un autre réseau (la box de la maison), il retire l'enregistrement `AAAA` : **l'adresse IPv6 de la box n'est jamais publiée**. L'adresse publiée est une adresse d'internet ; la règle d'un seul saut du pare-feu la réserve au même réseau (voir « Le pare-feu »). Ce `AAAA` n'est **pas permanent** : l'auteur a écarté un enregistrement publié sur tout réseau (D131, revue le soir des essais), parce qu'il ne règle pas le cas de Safari (voir « Points d'attention »), que le délai mesuré est sous les 2 minutes que le plan fixait pour ce choix, et qu'il publierait l'IPv6 de la maison dans le DNS public, avec une écriture chez Infomaniak et un live coupé à chaque changement de l'adresse IPv6 temporaire du Pi.
 
-Ce qui reste à mesurer, sur le Pi (la tâche 1 du plan : essais à la main avec l'auteur) :
+Ce que la tâche 1 a mesuré (2026-12-21, partage de connexion d'un iPhone, avec un Mac invité ; les chiffres sont dans `docs/plans/resultats-tests-prealables.md`, section « Lot 7 : nom et HTTPS »), et ce qui reste :
 
-| Mesure | Valeur attendue | État |
+| Mesure | Résultat | État |
 |---|---|---|
-| Appareils qui ouvrent l'app avec `A` seul (le téléphone qui partage, un iPad ou un Mac invité) | Les invités échouent avec `A` seul et réussissent avec `A` et `AAAA` (hypothèse tirée de l'essai ci-dessus) | à mesurer sur le Pi (lot 7, tâche 11) |
-| Même essai avec la règle d'un seul saut chargée | L'app et le live passent chez un invité | à mesurer sur le Pi (lot 7, tâche 11) |
-| Le live sur le partage, et son délai | S'ouvre, sous 1 s une fois établi (F-28) | à mesurer sur le Pi (lot 7, tâche 11) |
-| **Délai d'arrivée d'un parent** : l'annuaire de l'opérateur peut garder jusqu'à une heure le souvenir qu'un nom n'a pas d'adresse IPv6 (durée annoncée par les zones d'Infomaniak) ; combien attend un parent qui avait ouvert l'app en 4G juste avant ? | Inférieur à 2 minutes ; sinon, un `AAAA` toujours présent est à décider avec l'auteur (il aurait un coût à la maison) | à mesurer sur le Pi (lot 7, tâche 11) |
-| Android | Un seul partage a été observé (Mac, iPhone) ; Android attend le lot 13 | non essayé |
+| Appareils qui ouvrent l'app avec `A` seul | **Mac** (IPv6 seul sur le partage) : non, le `A` lui est injoignable et le `AAAA` synthétisé par le DNS64 ne mène nulle part. **iPhone** : essai faussé (le web n'écoutait qu'en IPv6), non refait | Mac : mesuré. iPhone : non mesuré |
+| Appareils qui ouvrent l'app avec `A` et `AAAA` | Le Mac invité et l'iPhone qui partage : oui, **une fois Safari quitté** (il gardait la réponse fabriquée par le DNS64) | mesuré |
+| Même essai avec la règle d'un seul saut chargée | L'app et le live passent sur le Mac invité et sur l'iPhone qui partage | mesuré avec la règle d'avant (par ports) ; celle de l'utilisateur `go2rtc` : à mesurer sur le Pi (lot 7, tâche 11) |
+| Le live sur le partage | S'ouvre sur les deux appareils, **en TCP sur IPv6** (voir « go2rtc et `172.16.0.0/12` ») ; première image, puis image figée : des gels de la caméra, cause inconnue, vus seulement sur le partage (section « Gels de la caméra » du fichier de résultats). Sur la box, avec l'iPhone en Wi-Fi à la maison : première image en 0,88 s quand go2rtc, démarré avant l'adresse, n'avait pas de socket 8555 (UDP sur IPv6, ports au hasard), et en 2,02 s une fois relancé, avec sa socket sur l'IPv4 de la box (UDP sur IPv4), vidéo continue dans les deux cas ; au lot 5, la première image était venue à 0,45 s sur Safari (2,12 s sur Chrome), et le délai de F-28 (bout en bout) n'a pas été mesuré à la tâche 1 | Délai et tenue sur le partage : à mesurer sur le Pi (lot 7, tâche 11), avec une caméra stable |
+| **Délai d'arrivée d'un parent** | Le vrai `AAAA` est vu en moins de 2 minutes (voir « Points d'attention » pour les chiffres) ; mais un appareil qui avait cherché le nom avant garde la réponse du DNS64 jusqu'à ce qu'on quitte Safari. L'essai en 4G de l'étape 6 du plan n'a pas été fait | mesuré, sauf la 4G |
+| Android | Un seul partage a été observé (celui d'un iPhone) ; Android attend le lot 13 | non essayé |
 
-Si l'essai montre que `A` seul s'ouvre partout, `AAAA`, le test du DNS64 et la règle d'un seul saut sortent du lot (décision avec l'auteur, tâche 1 du plan).
+**Décision de l'auteur (D132)** : `A` seul n'ouvre pas l'app chez un invité en IPv6 seul, donc `AAAA` (publié seulement avec un DNS64, D131 revue), le test du DNS64 et la règle d'un seul saut restent dans le lot.
 
 ### go2rtc et `172.16.0.0/12`
 
-Deux limites de go2rtc 1.9.15 touchent le partage de connexion d'un iPhone, qui donne des adresses `172.20.10.x` :
+Des limites de go2rtc 1.9.15 touchent le partage de connexion d'un iPhone, qui donne des adresses `172.20.10.x` :
 
-- **go2rtc retire de ses réponses toute adresse `172.16.0.0/12`**, qu'il prend pour une adresse de Docker (issue AlexxIT/go2rtc#1859 ; aucun réglage pour l'éviter, 1.10.0 comprise). Sans correction, le live ne s'y ouvrirait jamais en IPv4. Le **relais du live ajoute** donc lui-même à la réponse deux lignes `a=candidate` (UDP et TCP, port 8555) pour l'adresse IPv4 du Pi quand elle est dans `172.16.0.0/12` (`live/utils/candidates.py`) ; pour toute autre adresse, la réponse passe telle quelle.
-- **go2rtc n'ouvre ses sockets UDP qu'à son démarrage**, sur les adresses d'alors : après un changement d'adresse il annonce l'ancienne (entrée 22 du backlog, lue dans le code de la 1.9.15, **jamais reproduite sur le Pi** : à mesurer sur le Pi (lot 7, tâche 11)). Donc `NameWatcher` **relance go2rtc** à chaque changement de réseau confirmé, par son API locale (`POST /api/exit?code=0`, que systemd remet en route : `/api/exit` est dans `api.allow_paths`, et l'unité attend `network-online.target`). C'est la relance qui est retenue, et non une plage de ports UDP ouverts à chaque live : go2rtc écoute bien sur une adresse reçue avant son démarrage, il oublie seulement de l'annoncer ; avec une plage de ports, il ne l'écouterait même pas.
+- **go2rtc retire de ses réponses toute adresse `172.16.0.0/12`**, qu'il prend pour une adresse de Docker (issue AlexxIT/go2rtc#1859 ; aucun réglage pour l'éviter, 1.10.0 comprise). Sans correction, le live ne s'y ouvrirait jamais en IPv4. Le **relais du live ajoute** donc lui-même à la réponse deux lignes `a=candidate` (UDP et TCP, port 8555) pour l'adresse IPv4 du Pi quand elle est dans `172.16.0.0/12` (`live/utils/candidates.py`) ; pour toute autre adresse, la réponse passe telle quelle. Le Pi d'essai du 2026-12-21 avait le relais d'avant, sans cet ajout : avec `webrtc.candidates` posé à la main dans la configuration de go2rtc, le live a pourtant encore passé en TCP sur IPv6, et la présence de l'adresse `172.20.10.x` dans la réponse de go2rtc n'a **pas été vérifiée** : à mesurer sur le Pi (lot 7, tâche 11).
+- **go2rtc n'ouvre ses sockets UDP qu'à son démarrage**, sur les adresses d'alors : après un changement d'adresse il annonce l'ancienne (entrée 22 du backlog, lue dans le code de la 1.9.15 ; **le changement d'adresse live ouvert n'a jamais été reproduit sur le Pi** : à mesurer sur le Pi (lot 7, tâche 11)). Donc `NameWatcher` **relance go2rtc** à chaque changement de réseau confirmé, par son API locale (`POST /api/exit?code=0`, que systemd remet en route : `/api/exit` est dans `api.allow_paths`, et l'unité attend `network-online.target`). C'est la relance qui est retenue, et non une plage de ports UDP ouverts à chaque live : go2rtc écoute bien sur une adresse reçue avant son démarrage, il oublie seulement de l'annoncer ; avec une plage de ports, il ne l'écouterait même pas. Ce qui a été vu le 2026-12-21 est le cas voisin du démarrage : au redémarrage du Pi, go2rtc démarre 5 s avant le bail DHCP d'`eth0` et n'a **aucun socket UDP 8555**. L'unité de la branche (`After=network-online.target`) règle ce cas une fois `just prepare-pi` passé : à mesurer sur le Pi (lot 7, tâche 11).
+- **go2rtc n'ouvre jamais son UDP 8555 en IPv6** (défaut de go2rtc 1.9.15, le même dans le code de 1.10.0, de 1.11.0 et de la branche principale, lu et non essayé : `newUDPMux` forme l'adresse sans crochets, qu'une IPv6 ne supporte pas). Un invité en IPv6 seul, comme un Mac (un iPad serait dans le même cas, non essayé) sur le partage d'un iPhone, n'a donc que l'ICE-TCP sur le port 8555 : son live passe par TCP (vu sur le Mac ; l'iPhone qui partage a aussi été en TCP, peut-être pour une autre raison : hypothèse du fichier de résultats, section « Le live », non vérifiée). **Sa tenue n'est pas mesurée**, les gels de la caméra ayant faussé les essais : à mesurer sur le Pi (lot 7, tâche 11), sur le partage et avec une caméra stable ; si le TCP ne tient pas, la piste est des ports UDP d'une plage fixe (`listen: ":8555/tcp"` et `filters.udp_ports`, règles nftables étendues) (D129).
+- **Sans socket UDP 8555**, le live passe en UDP sur des ports au hasard, IPv6 compris (vu sur la box, go2rtc démarré avant l'adresse) : c'est pourquoi la règle d'un seul saut vise l'utilisateur `go2rtc` (D130).
 
-Le pare-feu n'a ainsi qu'un port à connaître pour le live, 8555. Un live ouvert au moment du changement est coupé par la relance ; l'app le rouvre seule.
+Pour le live, le pare-feu connaît donc le port 8555 et, pour les ports au hasard, l'utilisateur `go2rtc` (voir « Le pare-feu »). Un live ouvert au moment du changement est coupé par la relance ; l'app le rouvre seule.
 
 ### Le temps d'un changement d'adresse
 
@@ -218,16 +223,16 @@ sequenceDiagram
     W->>I: GET des enregistrements, puis PUT de l'adresse
     I-->>W: 200
     Note over T: le flux d'état se tait, l'app en ouvre un neuf
-    T->>I: résolution du nom, cache de 60 s au plus
+    T->>I: résolution du nom, la correction met 1 à 2 min à arriver
     I-->>T: nouvelle adresse
     T->>NG: HTTPS, connexion neuve
     NG->>W: flux d'état
     T->>G: offre du live, puis WebRTC sur le port 8555
 ```
 
-*Le web corrige le nom et relance go2rtc ; le téléphone retrouve le Pi au plus tard quand son cache de 60 s expire.*
+*Le web corrige le nom et relance go2rtc ; le téléphone retrouve le Pi quand la correction lui est arrivée (mesures de la tâche 1, ci-dessous).*
 
-L'alarme de l'app compte 2 minutes depuis le **dernier message reçu**, qui peut dater de 15 s au moment de la coupure. Budget au pire :
+L'alarme de l'app compte 2 minutes depuis le **dernier message reçu**, qui peut dater de 15 s au moment de la coupure. Budget de conception, au pire :
 
 | Étape | Durée au pire |
 |---|---|
@@ -238,7 +243,7 @@ L'alarme de l'app compte 2 minutes depuis le **dernier message reçu**, qui peut
 | Nouvel essai de l'app | 20 s |
 | **Total** | **102 s**, pour une alarme à 120 s |
 
-Il ne reste que 18 s pour l'attribution de l'adresse par la box et la diffusion chez Infomaniak, que personne n'a mesurées : à mesurer sur le Pi (lot 7, tâche 11). **« L'alarme ne sonne pas » est donc un but, pas un critère** : si la mesure dépasse 120 s, l'alarme sonne, à raison puisque le babyphone est injoignable, et s'arrête seule à son retour. Le critère est que **tout reparte sans geste du parent**. Si la diffusion d'une correction dépasse 18 s, l'alarme sonnera à chaque changement d'adresse, et ce document le dira. Pendant la relance de go2rtc, la caméra peut passer par « en panne » quelques secondes (la grâce de 15 s ne protège que le premier tour du web) : à relever sur le Pi (lot 7, tâche 11).
+Il ne restait que 18 s pour l'attribution de l'adresse par la box et la diffusion chez Infomaniak. La tâche 1 n'a pas mesuré l'attribution de l'adresse au Pi par la box : ses mesures partent de l'appel à l'API d'Infomaniak (2026-12-21, Pi sur la box par câble, un `dig` par seconde depuis un Mac après chaque appel, d'abord sur le serveur DNS d'Infomaniak qui sert la zone, puis sur le résolveur DNS de la box ; détail dans le fichier de résultats, section « Diffusion d'une correction »). Une correction met **environ 1 min 10 à arriver chez Infomaniak et jusqu'à environ 2 minutes sur le résolveur DNS de la box**, l'appel lui-même répondant en 3 s. Les causes de ces délais ne sont pas établies. Le budget est donc dépassé et **l'alarme sonnera à chaque changement d'adresse** (décision de l'auteur, D132) : elle sonne à raison, puisque le babyphone est injoignable, et s'arrête seule à son retour. **« L'alarme ne sonne pas » était un but, pas un critère.** Le critère est que **tout reparte sans geste du parent**, avec une exception probable : Safari (voir « Points d'attention »). Pendant la relance de go2rtc, la caméra peut passer par « en panne » quelques secondes (la grâce de 15 s ne protège que le premier tour du web) : à relever sur le Pi (lot 7, tâche 11).
 
 ### La préparation du Pi
 
@@ -295,7 +300,7 @@ Constantes (dans le code, sans variable ; valeurs de départ) :
 Un exemple, pour voir ce qu'a vu nginx et ce que dit le nom (remplacer `<domaine>`) :
 
 ```bash
-dig +short sentinelle.<domaine>.fr A          # l'adresse du Pi, après au plus 60 s de cache
+dig +short sentinelle.<domaine>.fr A          # l'adresse du Pi ; une correction met 1 à 2 minutes à arriver
 curl -sS --max-time 10 -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr/api/health   # 200
 curl -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}\n' http://sentinelle.<domaine>.fr/   # 301 https://…
 ```
@@ -311,6 +316,7 @@ Mise en place d'un Pi neuf, essais et retour en arrière : `docs/runbooks/tester
 | Avertissement du certificat, ou notification « Certificat bientôt expiré » | Le renouvellement échoue depuis plusieurs jours, ou le Pi n'a pas été branché | `journalctl -u marmotte-certbot -n 50 --no-pager` ; `systemctl list-timers marmotte-certbot.timer` ; `~/.config/marmotte/letsencrypt-logs/letsencrypt.log` |
 | Le renouvellement a réussi mais l'app dit toujours « en retard » | nginx n'a pas rechargé le certificat | `systemctl status marmotte-certbot` ; le fichier `~/.config/marmotte/nginx-reload` existe encore ; `sudo nginx -t` ; `sudo systemctl reload nginx` |
 | Un appareil n'obtient plus rien, les autres si | Il dépasse une limite par adresse, ou n'a pas une adresse privée | `sudo grep limiting /var/log/nginx/error.log` (un refus par ligne `[warn]`) ; `curl -w '%{http_code}'` (429) ; `sudo nft list table inet marmotte` (voir « Les limites, et pourquoi ») |
+| L'app ne s'ouvre pas après un changement de réseau (Safari « mouline », aucune requête) | La correction du nom met 1 à 2 minutes à arriver, et Safari peut garder l'ancienne réponse (vu quand le `AAAA` du DNS64 est devenu le vrai) | Attendre 2 minutes, puis quitter l'app (ou Safari) et la rouvrir ; `dig +short <nom> AAAA` et `A` montrent ce que voit le réseau |
 | Le live ne repart pas après un changement de réseau | go2rtc n'a pas été relancé, ou ne l'a pas été à temps | `journalctl -u go2rtc -n 50 --no-pager` ; le web écrit `go2rtc could not be restarted for the new network` si la relance échoue ; sinon `sudo systemctl restart go2rtc` |
 | nginx ne démarre pas ou ne se recharge pas | Configuration refusée | `sudo nginx -t` ; `journalctl -u nginx -n 30 --no-pager` ; `/var/log/nginx/error.log` (niveau `warn`) |
 | Après `just prepare-pi`, « nginx reste à configurer » | `MARMOTTE_APP_URL` manque ou a un port, ou le premier certificat n'existe pas | Le message dit lequel ; runbook, étapes du premier certificat |
@@ -324,14 +330,15 @@ Les lignes de niveau INFO du web (changement de réseau, `Camera ok`…) n'appar
 - **Internet absent** : le nom ne peut pas être corrigé, et un téléphone l'oublie en une minute environ. Risque déjà accepté (D66) ; le DNS local du lot 9 y répondra en partie. Aucune notification ne peut alors partir pour le dire.
 - **Limites par adresse en IPv6** : un appareil peut y changer d'adresse à volonté, donc les contourner. Seuls les réseaux où une adresse IPv6 est publiée (un DNS64) sont concernés.
 - **Réseaux qui isolent leurs appareils** (Wi-Fi d'hôtel, certains réseaux invités) : le téléphone n'atteint pas le Pi, quel que soit le nom.
-- **Autres opérateurs et Android** : un seul partage de connexion a été observé, depuis un Mac. Android attend le lot 13.
+- **Autres opérateurs et Android** : un seul partage de connexion a été observé, celui d'un iPhone, avec un Mac invité (2026-12-21). Android attend le lot 13.
+- **Safari a gardé une ancienne réponse du nom** : quand le nom est passé du `AAAA` fabriqué par le DNS64 au vrai `AAAA` (vu après 78 s par le Pi et 103 s par le Mac), Safari « mouline » sans envoyer de requête, sur le Mac et sur l'iPhone qui partage, jusqu'à ce qu'on le quitte. L'adresse gardée n'a été relevée que sur le Mac, où une tentative de connexion restait en attente (`SYN_SENT`) vers l'ancien `AAAA` alors que le système donnait déjà le vrai. **Un vrai changement d'adresse du Pi n'a pas été essayé** (à mesurer sur le Pi (lot 7, tâche 11)) : le même effet y est probable, et un `AAAA` permanent n'y changerait rien (D131, revue). **Par précaution, si l'app ne s'ouvre pas au bout de 2 minutes après un changement de réseau, la quitter (ou quitter Safari) et la rouvrir.**
 - **Une adresse IPv6 qui change sur un réseau avec DNS64** compte comme un changement de réseau (elle est publiée) : le nom est réécrit et go2rtc est relancé, ce qui coupe un live ouvert. Ce n'est pas le cas à la maison, où elle n'est pas publiée.
-- **Une zone dont la liste d'enregistrements tient sur plusieurs pages** n'est pas lue : le client refuse une réponse paginée plutôt que d'en lire une partie (il recréerait l'enregistrement à chaque tour). La forme réelle des réponses d'Infomaniak (et sa pagination) est lue dans le code de l'extension de certbot, pas encore confirmée sur le Pi : à mesurer sur le Pi (lot 7, tâche 11).
+- **Une zone dont la liste d'enregistrements tient sur plusieurs pages** n'est pas lue : le client refuse une réponse paginée plutôt que d'en lire une partie (il recréerait l'enregistrement à chaque tour). La forme des réponses d'Infomaniak a été comparée à celle de la vraie API à la tâche 1 (2026-12-21) : aucune pagination vue sur une zone de 15 enregistrements, `per_page` ignoré. Le refus d'une réponse paginée reste comme garde.
 - **Le premier certificat s'obtient à la main**, une fois, et le `.env` du Pi se crée à la main : `just prepare-pi` saute nginx tant que l'un ou l'autre manque.
 - **L'heure du Pi** : sans horloge sauvegardée, un Pi rallumé a une heure fausse jusqu'à la synchronisation. Le certificat est alors « inconnu » et rien n'est dit ; l'affichage d'une heure non synchronisée vient au lot 10 (D126, entrées 8 et 12 du backlog). Le lot 7 vérifie seulement que l'heure se règle (`timedatectl`).
 - **Un certificat expiré** coupe l'app : le seul recours est un onglet du navigateur qui passe outre l'avertissement (il n'y a pas de HSTS), ce que l'app installée ne permet sans doute pas.
 - **Les tests de nginx** (`backend/marmotte/naming/tests/test_nginx.py`) sont sautés sur un Mac et partout où nginx manque, jamais dans la CI (`CI` défini). La CI a nginx 1.24, le Pi 1.26 : la configuration n'emploie que des directives que les deux connaissent. À lancer **sur le Pi**.
-- **go2rtc 1.10** (entrée 24 du backlog) changera peut-être ces deux limites ; à revoir au passage.
+- **go2rtc 1.10** (entrée 24 du backlog) changera peut-être ces limites ; à revoir au passage. Le défaut d'UDP IPv6 y est aussi (lu dans 1.10.0 et 1.11.0, non essayé).
 
 ## Tests & Vérification
 
@@ -345,13 +352,13 @@ cd ../frontend && npx vitest --run
 Tout passe sans réseau, sans attente réelle et sans nginx (horloges et clients injectés ; Infomaniak remplacé par `httpx.MockTransport` ou un faux ; `MARMOTTE_DNS_ZONE` vide dans les tests) :
 
 - **`NameWatcher`** : premier réseau vérifié une fois, adresse lue une seule fois ignorée, adresse nouvelle écrite après deux lectures, réseau qui arrive après le démarrage (le nom est corrigé et le changement dit), enregistrement manquant créé, en double ramené à un seul, rien ne sort tant que l'adresse reste, DNS64 présent puis absent, IPv6 qui tourne à la maison sans effet, délais croissants, notification à 5 minutes une seule fois par incident, relance de go2rtc qui échoue sans arrêter le nom.
-- **Client d'Infomaniak**, sur des réponses écrites d'après le code de l'extension de certbot, pas encore comparées à celles d'Infomaniak (`naming/tests/fixtures/infomaniak/`, valeurs inventées ; à confirmer sur le Pi : à mesurer sur le Pi (lot 7, tâche 11)) : enregistrement absent, jeton refusé, réponse illisible, délai dépassé, jeton jamais dans un message.
+- **Client d'Infomaniak**, sur de fausses réponses (`naming/tests/fixtures/infomaniak/`) alignées sur celles de la vraie API à la tâche 1 (`8e63c81` ; valeurs fictives) : enregistrement absent, jeton refusé, réponse illisible, délai dépassé, jeton jamais dans un message.
 - **Certificat** : seuils pour 90, 64 et 45 jours, silence des 15 premières minutes, certificat inconnu, début dans le futur, expiré, une notification par semaine même après un redémarrage, lecture d'un certificat expiré servi par un petit serveur TLS local.
 - **nginx**, un vrai lancé avec un certificat auto-signé devant un faux Uvicorn : chaque ligne du tableau des adresses, chaque limite, le flux sans tampon, les en-têtes, 502 quand le web est arrêté, et le cas « quatre premières visites en même temps, sans un 429 ».
 - **nftables** : la CI lit le fichier (`sudo nft -c -f system/nftables/nftables.conf`, vérification sans l'appliquer).
 - **Front** : l'avertissement du certificat, le texte du 429, 502 et 504 lus comme « ne répond pas », le flux fermé rouvert après 3 s.
 
-Ce qui n'a **pas** pu être vérifié sans le Pi : le noyau du Pi accepte `ct count` ; les règles chargées ne gênent ni SSH ni l'app d'un invité ; le comportement réel d'Infomaniak (pagination, délais de diffusion) ; la relance de go2rtc en pleine sieste et le temps de reprise ; le renouvellement réel et le rechargement de nginx ; la mémoire et le processeur de nginx. Tout cela est dans `docs/runbooks/tester-le-nom-et-le-https.md`, à mesurer sur le Pi (lot 7, tâche 11).
+Vérifié sur le Pi à la tâche 1 (2026-12-21) : une copie du fichier de règles, où `8443` s'ajoute à `443`, se charge sans erreur (`nft -c` puis `nft -f`, SSH resté ouvert) et ne gêne pas l'app d'un invité ; le comportement réel d'Infomaniak (forme des réponses, délais de diffusion). Ce qui n'a **pas** pu être vérifié sans le Pi : la règle de l'utilisateur `go2rtc` ; la relance de go2rtc en pleine sieste et le temps de reprise ; le renouvellement réel et le rechargement de nginx ; la mémoire et le processeur de nginx. Tout cela est dans `docs/runbooks/tester-le-nom-et-le-https.md`, à mesurer sur le Pi (lot 7, tâche 11).
 
 ## Fichiers clés
 
@@ -377,5 +384,5 @@ Ce qui n'a **pas** pu être vérifié sans le Pi : le noyau du Pi accepte `ct co
 ## Références
 
 - Issue #9 (lot 7) ; plan : `docs/plans/2026-12-15-lot-7-nom-https.md`, conception : `docs/plans/2026-12-15-lot-7-nom-https-design.md`.
-- Décisions : D93 (nom et API d'Infomaniak), D97 (HTTPS dès le lot 3), D121 à D126 (nginx et certbot, pannes dites aux parents, protections, partage de connexion, heure au lot 10) ; exigences F-43, F-44, F-51 ; entrées 13, 22, 27 et 37 du backlog.
+- Décisions : D93 (nom et API d'Infomaniak), D97 (HTTPS dès le lot 3), D121 à D126 (nginx et certbot, pannes dites aux parents, protections, partage de connexion, heure au lot 10), D129 à D132 (essais à la main : live d'un invité en IPv6 seul, portée de la règle d'un seul saut, `AAAA`, délai d'un changement d'adresse) ; exigences F-43, F-44, F-51 ; entrées 13, 22, 27 et 37 du backlog.
 - Voir aussi : `docs/runbooks/tester-le-nom-et-le-https.md` (la procédure), `docs/features/live.md` (go2rtc, le relais), `docs/features/app.md` (l'app, le flux d'état), `docs/features/notifications.md` (les trois notifications), `docs/features/modes-et-etat.md` (le champ `certificate` de l'état), `docs/technique/choix-techniques-et-architecture.md` (§ 6.3, 11, 16.2, 17, 21), `docs/fonctionnel/specs-fonctionnelles.md`, `backend/README.md`.

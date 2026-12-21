@@ -517,7 +517,7 @@ Le plan donne au Pi une autre adresse à la main, rouvre le live, puis relance g
 
 ### Décisions de l'étape 7 (21 décembre 2026)
 
-Les quatre décisions de l'auteur sont D129 à D132 du journal : D129, le live des invités en IPv6 seul ; D130, la portée de la règle d'un seul saut ; D131, le `AAAA` permanent ; D132, le reste du tableau.
+Les quatre décisions de l'auteur sont D129 à D132 du journal : D129, le live des invités en IPv6 seul ; D130, la portée de la règle d'un seul saut ; D131, le `AAAA` ; D132, le reste du tableau. **D131 a été revue le soir même** (voir la ligne « L'étape 6 dépasse 2 minutes »).
 
 | Résultat (plan) | Constat | Décision de l'auteur |
 |---|---|---|
@@ -526,10 +526,10 @@ Les quatre décisions de l'auteur sont D129 à D132 du journal : D129, le live d
 | La règle d'un seul saut bloque un invité | Non : le Mac, sur le même lien, joint le Pi règles chargées. Mais le live peut passer par des ports UDP au hasard, qu'une règle sur `udp sport 8555` ne couvre pas | Règle gardée, et **elle vise tout go2rtc** : `meta skuid` de l'utilisateur go2rtc dans la chaîne `output`, plus seulement le port 8555 (D130) ; le reste de la règle est gardé (D132) |
 | Le live s'ouvre sans `candidates` (par IPv6) | Oui, en TCP sur IPv6 (tenue non mesurée) | Garder l'ajout du relais (tâche 2), un opérateur en IPv4 seul n'ayant pas ce secours (D132). **Rien ne change maintenant pour l'IPv6 seul** : mesurer la tenue du TCP à la tâche 11, sur le partage et avec une caméra stable ; sinon des ports UDP d'une plage fixe (`listen: ":8555/tcp"` et `filters.udp_ports`, règles nftables étendues) (D129) |
 | Le live ne s'ouvre dans aucun cas | Non : il s'ouvre dans tous les cas essayés (TCP sur IPv6, UDP sur IPv6, UDP sur IPv4) | — |
-| L'étape 6 dépasse 2 minutes | Non pour le délai du DNS (78 s au Pi, 103 s au Mac, sous 2 min) ; mais Safari garde l'ancienne réponse jusqu'à ce qu'on le quitte | **`AAAA` permanent**, retenu par l'auteur malgré ce seuil : publié dès que le Pi a une IPv6 globale, sur tout réseau, plus seulement quand il y a un DNS64 (D131) |
+| L'étape 6 dépasse 2 minutes | Non pour le délai du DNS (78 s au Pi, 103 s au Mac, sous 2 min) ; mais Safari garde l'ancienne réponse jusqu'à ce qu'on le quitte | **`AAAA` publié seulement sur un réseau avec DNS64**, comme avant (D131, revue le même soir : l'auteur avait d'abord retenu un `AAAA` permanent, puis l'a écarté parce qu'il ne règle pas le cas de Safari et publierait l'IPv6 de la maison dans le DNS public ; la doc dit de quitter l'app ou Safari au bout de 2 minutes) |
 | Diffusion (étape 3) de plus de 18 s | Oui : environ 1 min 10 chez Infomaniak, environ 2 min sur la box | À écrire dans la doc : un changement d'adresse met environ 2 min à arriver, l'alarme sonnera à ce moment (D132) |
 
-Ces changements (règle nftables, `AAAA` permanent, documentation) sont des tâches suivantes du lot 7.
+La règle nftables est faite (`34c5c9b`). Le `AAAA` ne change pas dans le code. Ces décisions sont portées par `docs/features/nom-et-https.md`.
 
 ### Non mesuré
 
