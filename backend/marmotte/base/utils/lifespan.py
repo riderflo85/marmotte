@@ -6,17 +6,12 @@ so ``LifespanApp`` wraps it: it answers them, and passes everything else to Djan
 
 from collections.abc import Awaitable
 from collections.abc import Callable
-from collections.abc import Mapping
-from typing import Any
+from typing import Literal
 
-type Scope = dict[str, Any]
-"""The scope of an ASGI connection: its ``type`` (``http``, ``websocket``, ``lifespan``) and what it is about."""
-type Receive = Callable[[], Awaitable[Mapping[str, Any]]]
-"""The way an ASGI application gets the next message of the server."""
-type Send = Callable[[Mapping[str, Any]], Awaitable[None]]
-"""The way an ASGI application sends a message to the server."""
-type ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
-"""An ASGI application."""
+from asgiref.typing import ASGI3Application
+from asgiref.typing import ASGIReceiveCallable
+from asgiref.typing import ASGISendCallable
+from asgiref.typing import Scope
 
 
 class LifespanApp:
@@ -24,7 +19,7 @@ class LifespanApp:
 
     def __init__(
         self,
-        app: ASGIApp,
+        app: ASGI3Application,
         on_startup: Callable[[], Awaitable[None]],
         on_shutdown: Callable[[], Awaitable[None]],
     ) -> None:
@@ -32,7 +27,7 @@ class LifespanApp:
         self._on_startup = on_startup
         self._on_shutdown = on_shutdown
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+    async def __call__(self, scope: Scope, receive: ASGIReceiveCallable, send: ASGISendCallable) -> None:
         """Serve the ``lifespan`` scope; any other scope (HTTP, WebSocket) is left to the wrapped application."""
         if scope["type"] != "lifespan":
             await self._app(scope, receive, send)
@@ -48,16 +43,26 @@ class LifespanApp:
                     return
 
     @staticmethod
-    async def _answer(step: str, callback: Callable[[], Awaitable[None]], send: Send) -> bool:
+    async def _answer(
+        step: Literal["startup", "shutdown"], callback: Callable[[], Awaitable[None]], send: ASGISendCallable
+    ) -> bool:
         """Run ``callback`` and tell the server how it went; return whether it went well.
 
         A callback that raises is not an error of the application: the server gets ``lifespan.<step>.failed`` with
         the message (the name of the error if it has none), and decides (Uvicorn stops).
         """
+        # Each message is written out in full: asgiref types its "type" as a literal, which an f-string is not.
         try:
             await callback()
         except Exception as error:
-            await send({"type": f"lifespan.{step}.failed", "message": str(error) or type(error).__name__})
+            message = str(error) or type(error).__name__
+            if step == "startup":
+                await send({"type": "lifespan.startup.failed", "message": message})
+            else:
+                await send({"type": "lifespan.shutdown.failed", "message": message})
             return False
-        await send({"type": f"lifespan.{step}.complete"})
+        if step == "startup":
+            await send({"type": "lifespan.startup.complete"})
+        else:
+            await send({"type": "lifespan.shutdown.complete"})
         return True
