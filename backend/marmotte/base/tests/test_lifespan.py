@@ -1,28 +1,34 @@
 import asyncio
-from collections.abc import Mapping
-from typing import Any
+from typing import Literal
+from typing import cast
 
 import pytest
+from asgiref.typing import ASGIReceiveCallable
+from asgiref.typing import ASGIReceiveEvent
+from asgiref.typing import ASGISendCallable
+from asgiref.typing import ASGISendEvent
+from asgiref.typing import LifespanScope
+from asgiref.typing import Scope
 
 from marmotte.base.utils.lifespan import LifespanApp
-from marmotte.base.utils.lifespan import Receive
-from marmotte.base.utils.lifespan import Scope
-from marmotte.base.utils.lifespan import Send
+
+LIFESPAN_SCOPE: LifespanScope = {"type": "lifespan", "asgi": {"version": "3.0", "spec_version": "2.0"}}
+"""The scope a server opens the lifespan with."""
 
 
 class Server:
     """The end of the ASGI protocol a test plays: it says what the application receives and keeps what it sends."""
 
-    def __init__(self, *incoming: str) -> None:
-        self.incoming = [{"type": kind} for kind in incoming]
+    def __init__(self, *incoming: Literal["lifespan.startup", "lifespan.shutdown"]) -> None:
+        self.incoming = [cast(ASGIReceiveEvent, {"type": kind}) for kind in incoming]
         self.events: list[str] = []
         """What happened, in order: the callbacks called and the types of the messages sent."""
-        self.sent: list[Mapping[str, Any]] = []
+        self.sent: list[ASGISendEvent] = []
 
-    async def receive(self) -> Mapping[str, Any]:
+    async def receive(self) -> ASGIReceiveEvent:
         return self.incoming.pop(0)
 
-    async def send(self, message: Mapping[str, Any]) -> None:
+    async def send(self, message: ASGISendEvent) -> None:
         self.events.append(message["type"])
         self.sent.append(message)
 
@@ -39,7 +45,7 @@ class Django:
     def __init__(self) -> None:
         self.calls: list[Scope] = []
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+    async def __call__(self, scope: Scope, receive: ASGIReceiveCallable, send: ASGISendCallable) -> None:
         self.calls.append(scope)
 
 
@@ -63,7 +69,7 @@ class TestLifespanApp:
         django = Django()
         app = _make_app(server, django)
         # WHEN
-        asyncio.run(app({"type": "lifespan"}, server.receive, server.send))
+        asyncio.run(app(LIFESPAN_SCOPE, server.receive, server.send))
         # THEN
         assert server.events == ["startup", "lifespan.startup.complete", "shutdown", "lifespan.shutdown.complete"]
         assert django.calls == []
@@ -74,7 +80,7 @@ class TestLifespanApp:
         server = Server("lifespan.startup", "lifespan.shutdown")
         app = _make_app(server, Django(), startup_error=RuntimeError("no run folder"))
         # WHEN
-        asyncio.run(app({"type": "lifespan"}, server.receive, server.send))
+        asyncio.run(app(LIFESPAN_SCOPE, server.receive, server.send))
         # THEN
         assert server.sent == [{"type": "lifespan.startup.failed", "message": "no run folder"}]
         assert server.events == ["startup", "lifespan.startup.failed"]
@@ -92,7 +98,7 @@ class TestLifespanApp:
 
         app = LifespanApp(Django(), on_startup, on_shutdown)
         # WHEN
-        asyncio.run(app({"type": "lifespan"}, server.receive, server.send))
+        asyncio.run(app(LIFESPAN_SCOPE, server.receive, server.send))
         # THEN
         assert server.sent[-1] == {"type": "lifespan.shutdown.failed", "message": "the loop is stuck"}
 
@@ -103,7 +109,8 @@ class TestLifespanApp:
         server = Server()
         django = Django()
         app = _make_app(server, django)
-        scope: Scope = {"type": kind, "path": "/api/health"}
+        # Only what LifespanApp reads of a scope, and a path to tell it apart.
+        scope = cast(Scope, {"type": kind, "path": "/api/health"})
         # WHEN
         asyncio.run(app(scope, server.receive, server.send))
         # THEN
