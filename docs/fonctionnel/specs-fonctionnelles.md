@@ -327,7 +327,7 @@ Un téléphone déjà appairé, connecté au réseau de configuration, peut choi
 
 **F-51 Lieux publics** (D13)
 Dans un lieu public, le babyphone et l'autre téléphone se connectent au **partage de connexion d'un téléphone**.
-*Amendé le 2026-12-20 (construction du lot 7, D125)* : le babyphone s'ouvre à `https://sentinelle.<domaine>.fr` sur le partage de connexion d'un téléphone comme sur la box, sans rien régler. Le nom suit l'adresse du babyphone, et, sur un réseau dont l'opérateur est en IPv6 seul (DNS64), le babyphone publie aussi son adresse IPv6, que le pare-feu réserve au même réseau. Le live repart seul après un changement d'adresse. *Mesuré le 2026-12-21/22 (lot 7, tâche 11)* : appareils et délais dans `docs/plans/resultats-tests-prealables.md`, « Lot 7 », « Livrable ». Détail : `docs/features/nom-et-https.md`.
+*Amendé le 2026-12-20 (construction du lot 7, D125)* : le babyphone s'ouvre à `https://sentinelle.<domaine>.fr` sur le partage de connexion d'un téléphone comme sur la box, sans rien régler. Le nom suit l'adresse du babyphone, et, sur un réseau dont l'opérateur est en IPv6 seul (DNS64), le babyphone publie aussi son adresse IPv6, que le pare-feu réserve au même réseau. Le live repart seul après un changement d'adresse. *Mesuré le 2026-12-21/22 (lot 7, tâche 11)* : appareils et délais dans `docs/plans/resultats-tests-prealables.md`, « Lot 7 ». Détail : `docs/features/nom-et-https.md`.
 *Critère* : sieste d'essai complète sur le partage de connexion de chaque téléphone.
 
 ---

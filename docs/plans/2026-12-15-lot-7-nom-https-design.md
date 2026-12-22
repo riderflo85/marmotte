@@ -194,7 +194,7 @@ Le partage de connexion demande de publier une adresse IPv6 (section suivante), 
 
 Une tâche asyncio, `NameWatcher`, démarre et s'arrête avec la boucle du web, sous le même verrou (`LoopLock`).
 
-1. Toutes les **2 s**, elle lit l'adresse que le système utiliserait pour sortir, sans rien envoyer (un socket UDP « connecté » dont on lit l'adresse locale). Linux préfère l'Ethernet au Wi-Fi : la règle des specs est respectée sans code.
+1. Toutes les **2 s**, elle lit l'adresse que le système utiliserait pour sortir, sans rien envoyer (un socket UDP « connecté » dont on lit l'adresse locale). Linux préfère l'Ethernet au Wi-Fi : la règle des specs est respectée sans code. *Amendé le 2026-12-22 (relecture finale)* : ce n'est pas Linux de lui-même mais NetworkManager qui fait passer l'Ethernet avant, par les métriques de route (100 pour l'Ethernet, 600 pour le Wi-Fi).
 2. Elle ne retient qu'une **vraie adresse de réseau local** : `10.0.0.0/8`, `172.16.0.0/12` ou `192.168.0.0/16`. Le test « adresse privée » de Python ne suffit pas : il accepte `192.0.0.2`, l'adresse technique qu'un partage de connexion IPv6 donne à certains appareils.
 3. Une adresse nouvelle, lue deux fois de suite, est comparée à l'enregistrement chez Infomaniak, retrouvé **par son nom** et non par un identifiant écrit en dur. S'il diffère, elle le corrige (TTL de 60 s).
 4. En cas d'échec, elle réessaie après 5 s, puis de plus en plus tard, jusqu'à 60 s.
@@ -244,7 +244,7 @@ Si 2 réussit partout, `AAAA` et la règle d'un seul saut sortent du lot. Si 5 d
 ### Le certificat
 
 - Le web lit toutes les 10 minutes le certificat que **nginx sert vraiment** (connexion à `127.0.0.1:443` avec le nom). Un renouvellement réussi mais jamais chargé se voit donc aussi.
-- **Le renouvellement est en retard** quand il reste moins d'**un cinquième** de la durée du certificat : 13 jours sur 64, 9 sur 45. Il commence au tiers (21 et 15 jours) : il échoue alors depuis plusieurs jours, ou le Pi n'a pas été branché. C'est le seuil de « 14 jours » de D123, rendu indépendant de la durée, qui baissera en 2028.
+- **Le renouvellement est en retard** quand il reste moins d'**un cinquième** de la durée du certificat : 13 jours sur 64, 9 sur 45. Il commence au tiers (21 et 15 jours) : il échoue alors depuis plusieurs jours, ou le Pi n'a pas été branché. C'est le seuil de « 14 jours » de D123, rendu indépendant de la durée, qui baissera en 2028. *Amendé le 2026-12-22 (relecture finale)* : sur 64 jours, le code alerte sous 12,8 jours (64 / `LATE_DIVISOR`, 5), et non sous 13.
 - **Rien n'est dit pendant les 15 premières minutes** après le démarrage : un Pi resté éteint des semaines renouvelle d'abord, sans inquiéter pour rien.
 - `StateOut` gagne `certificate: { expires_in_days: int | null, renewal_late: bool }` ; `null` : inconnu (sur le PC, ou nginx arrêté). C'est le back qui décide, l'app affiche.
 - **En retard** : un bandeau sur l'écran d'état, « Le certificat du babyphone expire dans N jours. Laisse-le branché sur un réseau qui a internet. », et une notification, au plus une par semaine.
