@@ -142,15 +142,17 @@ class TestAddresses:
         assert answer.startswith(b"HTTP/1.1 ")
         assert OUTSIDE_TEXT.encode() not in answer
 
-    @pytest.mark.parametrize("path", ["/link.txt", "/assets/link.js"])
-    def test_link_out_of_the_build_is_not_followed(self, client: httpx.Client, path: str) -> None:
+    @pytest.mark.parametrize(("path", "status"), [("/link.txt", 200), ("/assets/link.js", 404)])
+    def test_link_out_of_the_build_is_not_followed(self, client: httpx.Client, path: str, status: int) -> None:
         """A symbolic link of the build that leads outside it never gives the file it points at."""
         # WHEN
         response = client.get(path)
         # THEN
         assert OUTSIDE_TEXT not in response.text
-        # A refusal, or the page of the app for a path that is no file; never the outside file.
-        assert response.status_code in (403, 404) or (response.status_code == 200 and response.text == INDEX_HTML)
+        # The link is refused: a path of the app falls back on index.html, one under /assets/ is a 404.
+        assert response.status_code == status
+        if status == 200:
+            assert response.text == INDEX_HTML
 
     @pytest.mark.parametrize("path", ["/api/docs", "/api/docs/", "/api/openapi.json"])
     def test_api_docs_are_closed(self, client: httpx.Client, path: str) -> None:
