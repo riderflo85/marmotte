@@ -135,6 +135,7 @@ class TestMakeNameWatcher:
         # THEN
         assert isinstance(watcher, NameWatcher)
         assert watcher.source == "sentinelle"
+        assert watcher.host == "sentinelle.marmotte.example"
 
 
 class TestReadLive:

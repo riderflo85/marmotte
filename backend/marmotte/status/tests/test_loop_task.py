@@ -436,6 +436,7 @@ class TestStartAndStopWebLoop:
         runtime.name_watcher = NameWatcher(
             dns,
             "sentinelle",
+            host="sentinelle.marmotte.example",
             on_change=nothing,
             notify=nothing,
             ipv4=lambda: "192.168.1.10",

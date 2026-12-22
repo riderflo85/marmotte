@@ -253,6 +253,7 @@ Si 2 réussit partout, `AAAA` et la règle d'un seul saut sortent du lot. Si 5 d
 ### Le nom
 
 - Après **5 minutes** d'échecs d'affilée : notification « Babyphone difficile à joindre », « Son adresse a changé et n'a pas pu être mise à jour ».
+- *Amendé le 2026-12-22 (relecture finale, décision de l'auteur)* : avant de prévenir, le web résout le nom ; s'il donne déjà les adresses du Pi, ou si la résolution échoue, pas de notification (nouvelle vérification à l'essai manqué suivant).
 - Sa durée de vie est de **10 minutes** : sans internet elle ne part pas, et elle n'arrive pas une fois le problème réglé.
 - Une seule par incident. Rien dans l'app : elle n'est pas joignable à ce moment-là.
 

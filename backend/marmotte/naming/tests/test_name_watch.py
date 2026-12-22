@@ -6,8 +6,10 @@ import pytest
 
 from marmotte.live.utils.go2rtc import Go2rtcRefused
 from marmotte.naming.tests.fakes import FakeDns
+from marmotte.naming.utils import name_watch
 from marmotte.naming.utils.infomaniak import RECORD_TTL_S
 from marmotte.naming.utils.infomaniak import DnsRecord
+from marmotte.naming.utils.infomaniak import DnsRefused
 from marmotte.naming.utils.infomaniak import DnsUnavailable
 from marmotte.naming.utils.infomaniak import RecordType
 from marmotte.naming.utils.name_watch import SYNC_TIMEOUT_S
@@ -15,6 +17,8 @@ from marmotte.naming.utils.name_watch import NameWatcher
 
 SOURCE = "sentinelle"
 """The name of the babyphone, relative to its zone."""
+HOST = "sentinelle.marmotte.example"
+"""The full name of the babyphone, the one that is resolved."""
 START = 1000.0
 """The instant of the first round on the fake clock, in seconds."""
 OLD = "192.168.1.10"
@@ -84,6 +88,14 @@ class Rig:
         """An error the DNS64 test raises instead of answering."""
         self.restart_error: Exception | None = None
         """An error ``on_change`` raises after it is counted."""
+        self.resolved: dict[socket.AddressFamily, set[str]] = {}
+        """What the name resolves to, by family; nothing for a family that is not there."""
+        self.resolve_error: Exception | None = None
+        """An error the resolution raises instead of answering."""
+        self.resolve_hangs = False
+        """Whether the resolution never answers."""
+        self.resolutions: list[float] = []
+        """The instant of each resolution of the name, in seconds from ``START``."""
         self.now = START
         """The fake clock, in seconds."""
         self.attempts: list[float] = []
@@ -96,11 +108,13 @@ class Rig:
         self.watcher = NameWatcher(
             self.dns,
             SOURCE,
+            host=HOST,
             on_change=self._on_change,
             notify=self._notify,
             ipv4=lambda: self.ipv4,
             ipv6=lambda: self.ipv6,
             dns64=self._dns64,
+            resolve=self._resolve,
             monotonic=lambda: self.now,
             sync_timeout_s=sync_timeout_s,
         )
@@ -118,6 +132,15 @@ class Rig:
         if self.dns64_error is not None:
             raise self.dns64_error
         return self.with_dns64
+
+    async def _resolve(self, host: str, family: socket.AddressFamily) -> set[str]:
+        assert host == HOST
+        self.resolutions.append(self.now - START)
+        if self.resolve_hangs:
+            await asyncio.sleep(3600)
+        if self.resolve_error is not None:
+            raise self.resolve_error
+        return self.resolved.get(family, set())
 
     def tick(self, times: int = 1, *, step_s: float = 0.0) -> None:
         """Run ``times`` rounds, the clock moving ``step_s`` seconds after each."""
@@ -475,9 +498,9 @@ class TestNameWatcher:
         rig = Rig()
         rig.dns.error = DnsUnavailable("down")
         # WHEN / THEN
-        rig.run_to(299)
+        rig.run_to(314)  # the attempts are at 255 s, then at 315 s: the name is resolved after a failed one
         assert rig.notices == 0
-        rig.run_to(300)
+        rig.run_to(315)
         assert rig.notices == 1
         rig.run_to(900)
         assert rig.notices == 1
@@ -487,19 +510,115 @@ class TestNameWatcher:
         # GIVEN
         rig = Rig()
         rig.dns.error = DnsUnavailable("down")
-        rig.run_to(300)
+        rig.run_to(315)
         rig.dns.error = None
         rig.run_to(400)
         # WHEN
         rig.dns.error = DnsUnavailable("down again")
         rig.ipv4 = NEW
-        rig.run_to(701)
+        rig.run_to(716)
         # THEN
         assert rig.notices == 1
         # WHEN
-        rig.run_to(702)
+        rig.run_to(717)
         # THEN
         assert rig.notices == 2
+
+    def test_not_told_while_the_name_gives_the_address_of_the_pi(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Writes that fail on a name that is right tell nothing; once it gives another address, told, once."""
+        # GIVEN
+        rig = Rig()
+        rig.dns.error = DnsUnavailable("down")
+        rig.resolved = {socket.AF_INET: {OLD}}
+        # WHEN
+        with caplog.at_level(logging.WARNING):
+            rig.run_to(500)
+        # THEN
+        assert rig.notices == 0
+        assert rig.resolutions == [315.0, 375.0, 435.0, 495.0]  # after a failed attempt only, not at each round
+        assert any("the parents are not told" in record.message for record in caplog.records)
+        # WHEN
+        rig.resolved = {socket.AF_INET: {NEW}}
+        rig.run_to(900)
+        # THEN
+        assert rig.notices == 1
+
+    def test_not_told_while_the_name_cannot_be_resolved(self) -> None:
+        """Without an answer of the resolver nothing is told yet; once the name gives another address, it is."""
+        # GIVEN
+        rig = Rig()
+        rig.dns.error = DnsUnavailable("down")
+        rig.resolve_error = socket.gaierror(socket.EAI_AGAIN, "try again")
+        # WHEN
+        rig.run_to(500)
+        # THEN
+        assert rig.notices == 0
+        # WHEN
+        rig.resolve_error = None
+        rig.resolved = {socket.AF_INET: {NEW}}
+        rig.run_to(600)
+        # THEN
+        assert rig.notices == 1
+
+    def test_a_resolver_that_never_answers_is_given_up(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A resolution that hangs is ended by its deadline: nothing is told, and the round finishes."""
+        # GIVEN
+        monkeypatch.setattr(name_watch, "RESOLVE_TIMEOUT_S", 0.01)
+        rig = Rig()
+        rig.dns.error = DnsUnavailable("down")
+        rig.resolve_hangs = True
+        rig.run_to(314)
+
+        async def next_round() -> None:
+            await asyncio.wait_for(rig.watcher.tick(), 5)  # fails here if the watcher has no deadline of its own
+
+        # WHEN
+        asyncio.run(next_round())
+        # THEN
+        assert rig.resolutions == [315.0]
+        assert rig.notices == 0
+
+    @pytest.mark.parametrize(("aaaa", "notices"), [(V6, 0), (V6_OTHER, 1)])
+    def test_dns64_network_needs_the_ipv6_too(self, aaaa: str, notices: int) -> None:
+        """On a DNS64 network the name is right only if its ``AAAA`` gives the IPv6 address of the Pi as well."""
+        # GIVEN
+        rig = Rig(ipv6=V6, with_dns64=True)
+        rig.tick()
+        rig.dns.error = DnsUnavailable("down")
+        rig.resolved = {socket.AF_INET: {NEW}, socket.AF_INET6: {aaaa}}
+        # WHEN
+        rig.ipv4 = NEW
+        rig.run_to(400)
+        # THEN
+        assert rig.notices == notices
+
+    def test_told_when_the_name_still_gives_the_old_address(self) -> None:
+        """A new address that cannot be written (a wrong token) is told after 5 minutes, once."""
+        # GIVEN
+        rig = Rig()
+        rig.tick()
+        rig.dns.error = DnsRefused(401)
+        rig.resolved = {socket.AF_INET: {OLD}}
+        # WHEN
+        rig.ipv4 = NEW
+        rig.run_to(299)
+        # THEN
+        assert rig.notices == 0
+        # WHEN
+        rig.run_to(900)
+        # THEN
+        assert rig.notices == 1
+
+    def test_told_without_resolving_when_there_is_no_address_to_publish(self) -> None:
+        """With an IPv6 address only and no DNS64 known there is nothing to compare: told as before."""
+        # GIVEN
+        rig = Rig(ipv4=None, ipv6=V6)
+        rig.dns.error = DnsUnavailable("down")
+        # WHEN
+        rig.run_to(400)
+        # THEN
+        assert rig.notices == 1
+        assert rig.resolutions == []
 
     def test_slow_api_is_a_failure(self) -> None:
         """An API that does not answer in time ends the attempt, which counts as a failure: later, another attempt."""
@@ -576,11 +695,11 @@ class TestNameWatcher:
         rig.run_to(250)
         # WHEN
         rig.watcher.forget()
-        rig.run_to(550)
+        rig.run_to(565)
         # THEN
         assert rig.notices == 0
         # WHEN
-        rig.run_to(551)
+        rig.run_to(566)
         # THEN
         assert rig.notices == 1
 

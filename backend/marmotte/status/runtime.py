@@ -94,6 +94,7 @@ def make_name_watcher(go2rtc: Go2rtcApi) -> NameWatcher | None:
     return NameWatcher(
         InfomaniakClient(settings.DNS_ZONE, settings.DNS_CREDENTIALS),
         host.removesuffix(f".{settings.DNS_ZONE}"),
+        host=host,
         on_change=go2rtc.restart,
         notify=notify,
     )

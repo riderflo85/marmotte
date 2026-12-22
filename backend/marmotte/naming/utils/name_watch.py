@@ -4,12 +4,13 @@ The phones open the babyphone at ``sentinelle.<zone>``, and the Pi moves between
 hotspot of a phone). The web service reads the addresses of the Pi every ``NAME_POLL_S`` seconds, and when the network
 really changed it writes the ``A`` record of the name at Infomaniak (the ``AAAA`` one too on a network with a DNS64).
 When the IPv4 address is a new one it also restarts go2rtc, which opens its UDP sockets at its start. A name that cannot
-be written for ``NAME_FAILED_AFTER_S`` seconds is told to the parents. The rules are in the design of lot 7
-(« Le nom »).
+be written for ``NAME_FAILED_AFTER_S`` seconds is told to the parents, unless the resolver shows that the name already
+gives the addresses of the Pi. The rules are in the design of lot 7 (« Le nom »).
 """
 
 import asyncio
 import logging
+import socket
 import time
 from collections.abc import Awaitable
 from collections.abc import Callable
@@ -25,6 +26,7 @@ from marmotte.naming.utils.infomaniak import DnsRecord
 from marmotte.naming.utils.infomaniak import DnsRefused
 from marmotte.naming.utils.infomaniak import DnsUnavailable
 from marmotte.naming.utils.infomaniak import RecordType
+from marmotte.naming.utils.resolve import resolve_name
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +45,9 @@ SYNC_TIMEOUT_S = 15.0
 NAME_FAILED_AFTER_S = 300.0
 """Seconds of failures in a row after which the parents are told that the name is not updated."""
 
+RESOLVE_TIMEOUT_S = 5.0
+"""Seconds the resolver has to say what the name gives; past them there is no answer."""
+
 type Network = tuple[str | None, str | None, str | None]
 """What tells two networks apart: the IPv4 address, the first 64 bits of the IPv6 address (its network), and the whole
 IPv6 address when the network has a DNS64 (it is published then, so its change is a change of the name). A box that
@@ -56,8 +61,9 @@ class NameWatcher:
     one of the start, once), and a confirmed one that is not the one before is a change: the name is written at once,
     and ``on_change`` is called (go2rtc is restarted) if it has an IPv4 address that the one before did not have. A
     write that fails (Infomaniak, the DNS64 test, the deadline of ``sync_timeout_s``) is tried again after 5, 10, 20,
-    40, then 60 seconds, and ``notify`` is called once when the failures have gone on for ``NAME_FAILED_AFTER_S``
-    seconds. ``ipv4``, ``ipv6``, ``dns64`` and ``monotonic`` are injected so that a test never waits.
+    40, then 60 seconds. Once the failures have gone on for ``NAME_FAILED_AFTER_S`` seconds, each failed attempt asks
+    ``resolve`` what ``host`` gives, and ``notify`` is called, once, when the answer lacks an address of the Pi.
+    ``ipv4``, ``ipv6``, ``dns64``, ``resolve`` and ``monotonic`` are injected so that a test never waits.
     """
 
     name = "name watcher"
@@ -70,22 +76,27 @@ class NameWatcher:
         dns: DnsApi,
         source: str,
         *,
+        host: str,
         on_change: Callable[[], Awaitable[None]],
         notify: Callable[[], Awaitable[None]],
         ipv4: Callable[[], str | None] = read_ipv4,
         ipv6: Callable[[], str | None] = read_ipv6,
         dns64: Callable[[], Awaitable[bool]] = has_dns64,
+        resolve: Callable[[str, socket.AddressFamily], Awaitable[set[str]]] = resolve_name,
         monotonic: Callable[[], float] = time.monotonic,
         sync_timeout_s: float = SYNC_TIMEOUT_S,
     ) -> None:
         self._dns = dns
         self.source = source
         """The name it keeps, relative to the zone (``sentinelle``)."""
+        self.host = host
+        """The full name, the one the phones resolve."""
         self._on_change = on_change
         self._notify = notify
         self._ipv4 = ipv4
         self._ipv6 = ipv6
         self._dns64 = dns64
+        self._resolve = resolve
         self._monotonic = monotonic
         self._sync_timeout_s = sync_timeout_s
         self._limiter = LogLimiter(clock=monotonic)
@@ -117,8 +128,8 @@ class NameWatcher:
     async def tick(self) -> None:
         """Run one round: read the addresses, follow a change of network, write the name, tell a long failure.
 
-        A failure of Infomaniak, of the DNS64 test or of the deadline is counted and logged, and does not come out. Any
-        other error does (a notification that cannot be queued): the caller logs it and goes on.
+        A failure of Infomaniak, of the DNS64 test, of the resolver or of the deadline is counted and logged, and does
+        not come out. Any other error does (a notification that cannot be queued): the caller logs it and goes on.
         """
         ipv4, ipv6 = self._ipv4(), self._ipv6()
         network = self._network(ipv4, ipv6)
@@ -143,13 +154,36 @@ class NameWatcher:
                     logger.exception("go2rtc could not be restarted for the new network")
         if self._pending and self._monotonic() >= self._retry_at:
             await self._write(ipv4, ipv6)
+            await self._tell_long_failure(ipv4, ipv6)
+
+    async def _tell_long_failure(self, ipv4: str | None, ipv6: str | None) -> None:
+        """After an attempt to write: tell an incident that lasts, once, unless the name is right all the same."""
         if (
-            self._failing_since is not None
-            and not self._told
-            and self._monotonic() - self._failing_since >= NAME_FAILED_AFTER_S
+            self._failing_since is None  # the attempt succeeded
+            or self._told
+            or self._monotonic() - self._failing_since < NAME_FAILED_AFTER_S
         ):
-            await self._notify()
-            self._told = True
+            return
+        # The addresses ``_write`` would publish, by family.
+        expected: dict[socket.AddressFamily, str] = {}
+        if ipv4 is not None:
+            expected[socket.AF_INET] = ipv4
+        if self._dns64_known and ipv6 is not None:
+            expected[socket.AF_INET6] = ipv6
+        if expected:
+            try:
+                async with asyncio.timeout(RESOLVE_TIMEOUT_S):
+                    right = all(
+                        [address in await self._resolve(self.host, family) for family, address in expected.items()]
+                    )
+            except OSError:  # no answer (no internet, the deadline): asked again after the next failed attempt
+                return
+            if right:
+                if self._limiter.allow("name right"):
+                    logger.warning("The name already gives the addresses of the Pi: the parents are not told")
+                return
+        await self._notify()
+        self._told = True
 
     def _network(self, ipv4: str | None, ipv6: str | None) -> Network:
         """Return the network of the addresses read: see ``Network``."""
