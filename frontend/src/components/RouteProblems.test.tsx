@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { stubMatchMedia } from "../test/fakeMatchMedia.ts";
 import { renderApp } from "../test/renderApp.tsx";
 import { ErrorScreen } from "./RouteProblems.tsx";
 
@@ -11,7 +12,8 @@ afterEach(() => {
 
 describe("the screen of an address that does not exist", () => {
   it("says so in French and leads back to the state", async () => {
-    // GIVEN the app opened on an address it has no screen for
+    // GIVEN the app opened on a phone, on an address it has no screen for
+    stubMatchMedia();
     const { router } = await renderApp("/nope");
 
     // THEN the parent reads that the page does not exist, not the English text of the router, with the shell around it

@@ -9,9 +9,9 @@ export type FakeMatchMedia = {
 };
 
 /**
- * Gives the page a `window.matchMedia` that the test drives, for the rest of the current test (jsdom has none): a
- * query matches when `initial` says so (`false` for the others), and `set` changes it. Call it inside the test, before
- * the app renders.
+ * Gives the page a `window.matchMedia` that the test drives, for the rest of the current test, in place of the one of
+ * jsdom: a query matches when `initial` says so (`false` for the others), and `set` changes it. Call it inside the
+ * test, before the app renders.
  *
  * https://developer.mozilla.org/en-US/docs/Web/API/Window/matchMedia
  * https://developer.mozilla.org/en-US/docs/Web/API/MediaQueryList/change_event

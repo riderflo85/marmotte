@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { defaultDeviceName, detectCurrentPlatform, detectPlatform } from "./platform.ts";
 
@@ -131,7 +131,12 @@ describe("detectPlatform", () => {
 
 describe("detectCurrentPlatform", () => {
   it("reads the browser of the page, and takes a browser without matchMedia as not installed", () => {
-    // GIVEN the browser of the tests, which has no `matchMedia` (jsdom)
+    // GIVEN the browser of the tests, without `matchMedia`
+    vi.stubGlobal("matchMedia", undefined);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
     // WHEN the platform of the page is detected
     // THEN it is a desktop, not installed
     expect(detectCurrentPlatform()).toEqual({ kind: "desktop", installed: false, iosNotInstalled: false });
