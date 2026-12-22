@@ -289,6 +289,7 @@ Si le babyphone ne répond plus alors que l'app est ouverte, l'app affiche une *
 **F-44 Auto-surveillance** (D26)
 Si la caméra, le micro, l'IA ou l'envoi des notifications plante, le babyphone **relance le composant** et **envoie une notification d'information**.
 *Amendé le 2026-12-20 (construction du lot 7, D123)* : deux pannes qui ne se voient pas viennent s'ajouter, dites par le web sans relancer de composant. Un **certificat dont le renouvellement est en retard** (il reste moins d'un cinquième de sa durée : 13 jours sur 64) : un avertissement sur l'écran d'état de l'app (« Le certificat du babyphone expire dans N jours. Laisse-le branché sur un réseau qui a internet. ») et une notification, au plus une par semaine ; rien n'est dit pendant les 15 premières minutes après le démarrage, et un Pi à l'heure fausse ne dit rien. Un certificat **expiré** a la notification, et le même avertissement dans l'app (« expire aujourd'hui »), mais l'app ne l'affiche normalement pas : le navigateur refuse un certificat expiré, l'app ne peut plus joindre le babyphone (seule une page déjà ouverte, ou un avertissement du navigateur passé outre, le montre). Un **nom qui reste faux** 5 minutes (l'adresse du babyphone a changé et n'a pas pu être mise à jour) : une notification, une seule par incident. Textes dans le tableau du § 15.
+*Amendé le 2026-12-22 (relecture finale)* : le seuil est un cinquième exact, soit 12,8 jours sur 64 (et non 13).
 *Critère* : composant arrêté exprès, il redémarre et la notification arrive.
 
 **F-45 Trou accepté en V1** (D26)
@@ -326,7 +327,7 @@ Un téléphone déjà appairé, connecté au réseau de configuration, peut choi
 
 **F-51 Lieux publics** (D13)
 Dans un lieu public, le babyphone et l'autre téléphone se connectent au **partage de connexion d'un téléphone**.
-*Amendé le 2026-12-20 (construction du lot 7, D125)* : le babyphone s'ouvre à `https://sentinelle.<domaine>.fr` sur le partage de connexion d'un téléphone comme sur la box, sans rien régler. Le nom suit l'adresse du babyphone, et, sur un réseau dont l'opérateur est en IPv6 seul (DNS64), le babyphone publie aussi son adresse IPv6, que le pare-feu réserve au même réseau. Le live repart seul après un changement d'adresse. Les appareils qui s'y ouvrent, le délai d'arrivée d'un parent et le délai du live sont à mesurer sur le Pi (lot 7, tâche 11). Détail : `docs/features/nom-et-https.md`.
+*Amendé le 2026-12-20 (construction du lot 7, D125)* : le babyphone s'ouvre à `https://sentinelle.<domaine>.fr` sur le partage de connexion d'un téléphone comme sur la box, sans rien régler. Le nom suit l'adresse du babyphone, et, sur un réseau dont l'opérateur est en IPv6 seul (DNS64), le babyphone publie aussi son adresse IPv6, que le pare-feu réserve au même réseau. Le live repart seul après un changement d'adresse. *Mesuré le 2026-12-21/22 (lot 7, tâche 11)* : appareils et délais dans `docs/plans/resultats-tests-prealables.md`, « Lot 7 », « Livrable ». Détail : `docs/features/nom-et-https.md`.
 *Critère* : sieste d'essai complète sur le partage de connexion de chaque téléphone.
 
 ---

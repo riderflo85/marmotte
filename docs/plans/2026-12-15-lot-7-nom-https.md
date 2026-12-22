@@ -243,6 +243,8 @@ réseau  = (ipv4, les 64 premiers bits de ipv6, ipv6 entière si le dernier DNS6
 4. échecs d'affilée depuis NAME_FAILED_AFTER_S, incident pas encore dit : notify(), une fois.
 ```
 
+*Amendé le 2026-12-22 (relecture finale)* : l'`AAAA` est écrit avec l'IPv6 si le réseau a un DNS64, laissé tel quel si elle n'est pas encore là (elle arrive souvent quelques secondes après l'IPv4) ; supprimé sans DNS64.
+
 - [ ] **Step 1: Écrire les tests qui échouent** (`FakeDns`, horloge et adresses injectées, `asyncio.run`)
   - Nom : `test_first_network_is_checked_once` (nom déjà juste : une lecture, aucune écriture, `on_change` pas appelé) ; `test_address_read_once_is_ignored` ; `test_new_address_is_written_after_two_readings` ; `test_network_arriving_later_corrects_the_name_and_tells_the_change` ; `test_missing_record_is_created` ; `test_extra_records_are_deleted` ; `test_nothing_goes_out_while_the_address_stays` (100 tours : 1 lecture) ; `test_no_address_asks_nothing`.
   - DNS64 : `test_dns64_publishes_the_ipv6` ; `test_learning_dns64_is_not_a_change` (`on_change` pas rappelé) ; `test_aaaa_is_removed_without_dns64` ; `test_ipv6_arriving_after_ipv4_is_published` ; `test_rotating_ipv6_at_home_does_nothing` (même préfixe, pas de DNS64 : ni appel, ni `on_change`) ; `test_dns64_failure_is_a_failure` (aucune écriture, nouvel essai).

@@ -221,6 +221,8 @@ Avec la seule adresse IPv4, un Mac ou un iPad invité sur ce partage ne trouvera
 
 Quand le réseau a un **DNS64**, `NameWatcher` publie aussi l'adresse **IPv6** du Pi (enregistrement `AAAA`). Il le détecte par la méthode prévue pour cela : une adresse IPv6 pour `ipv4only.arpa` (RFC 7050). Sur un autre réseau, il retire cet enregistrement. À la maison, rien ne change donc : l'adresse IPv6 de la box n'est jamais publiée.
 
+*Amendé le 2026-12-22 (relecture finale)* : l'`AAAA` est écrit avec l'IPv6 si le réseau a un DNS64, laissé tel quel si elle n'est pas encore là (elle arrive souvent quelques secondes après l'IPv4) ; supprimé sans DNS64.
+
 ### À mesurer avant de construire
 
 La règle d'arrêt du plan directeur s'applique : la première tâche du lot est un **essai à la main** sur un partage de connexion, avant d'écrire `NameWatcher`.
