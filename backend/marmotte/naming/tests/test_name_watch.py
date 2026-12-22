@@ -297,6 +297,31 @@ class TestNameWatcher:
         assert rig.held() == [("A", OLD), ("AAAA", V6)]
         assert rig.changes == 1
 
+    def test_ipv6_missing_for_a_moment_keeps_the_aaaa(self) -> None:
+        """On a DNS64 network the IPv6 address that comes after the IPv4 one does not cost the ``AAAA`` record."""
+        # GIVEN
+        held = [_record("A", OLD, 1), _record("AAAA", V6, 2)]
+        rig = Rig(ipv6=V6, with_dns64=True, stored=list(held))
+        rig.tick()
+        # WHEN
+        rig.ipv6 = None
+        rig.tick(2)
+        rig.ipv6 = V6
+        rig.tick(2)
+        # THEN
+        assert [call for call in rig.dns.calls if call[0] == "delete"] == []
+        assert rig.dns.stored == held
+        assert rig.changes == 2  # go2rtc is restarted for each confirmed network: known and accepted
+
+    def test_aaaa_is_removed_without_dns64_and_without_ipv6(self) -> None:
+        """Without a DNS64 the ``AAAA`` record is deleted, even when the Pi has no IPv6 address."""
+        # GIVEN
+        rig = Rig(stored=[_record("A", OLD, 1), _record("AAAA", V6, 2)])
+        # WHEN
+        rig.tick()
+        # THEN
+        assert rig.held() == [("A", OLD)]
+
     def test_rotating_ipv6_at_home_does_nothing(self) -> None:
         """At home the IPv6 address of the box rotates inside its network: nothing is asked, nothing is restarted."""
         # GIVEN

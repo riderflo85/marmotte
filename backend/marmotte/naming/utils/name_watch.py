@@ -162,7 +162,10 @@ class NameWatcher:
                 records = await self._dns.records(self.source)
                 if ipv4 is not None:  # no IPv4 address on this network: the record of the last one stays
                     await self._align("A", ipv4, records)
-                await self._align("AAAA", ipv6 if with_dns64 else None, records)
+                # A DNS64 network whose IPv6 address is not there yet (it often comes seconds after the IPv4):
+                # the record stays.
+                if ipv6 is not None or not with_dns64:
+                    await self._align("AAAA", ipv6 if with_dns64 else None, records)
         except (DnsUnavailable, DnsRefused, OSError) as error:  # the deadline is a TimeoutError, an OSError
             self._fail(error)
             return
