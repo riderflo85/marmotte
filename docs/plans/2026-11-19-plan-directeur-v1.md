@@ -31,6 +31,8 @@ Les cinq situations que la spec implique sans qu'aucun lot ne les teste naturell
 
 1. **Le micro rend du silence parfait** (module débranché, overlay cassé) : la détection doit signaler « micro muet », pas seulement « aucun pleur ». Lot 2 (indicateur), lot 10 (alerte).
 2. **L'heure du Pi est fausse au démarrage** (pas encore synchronisée) : le HTTPS, le certificat et les notifications ne doivent pas échouer en silence ; l'état affiché doit le dire. Lots 7 et 10.
+
+   *Amendé le 2026-12-20 (conception du lot 7, D126)* : **l'affichage d'une heure non synchronisée se fait au lot 10**, avec les entrées 8 et 12 du backlog. Le lot 7 vérifie seulement que l'heure se règle (`timedatectl`), et fait en sorte qu'un Pi à l'heure fausse ne dise rien de faux : un certificat dont le début est dans le futur est « inconnu », sans avertissement ni notification.
 3. **Trois services écrivent dans SQLite en même temps** (web, détection, notifications) : aucune erreur « database is locked » visible ; délai d'attente (`busy_timeout`) configuré. Lots 3 et 4.
 4. **L'IP du Pi change en pleine sieste** (renouvellement DHCP) : le nom du babyphone suit, le live se reconnecte. Lot 7.
 5. **Coupure de courant pendant une mise à jour** : au redémarrage, le Pi revient sur la copie intacte. Lot 11.
@@ -64,6 +66,8 @@ Les cinq situations que la spec implique sans qu'aucun lot ne les teste naturell
 - choisir le serveur web placé devant Django et go2rtc : **nginx ou Caddy**. Présenter d'abord Caddy, que l'auteur ne connaît pas, avec ses pour et ses contre face à nginx (HTTPS et certificats, configuration, fichiers statiques, mémoire sur le Pi, licence, paquet Debian) ;
 - vérifier que le serveur choisi sert aussi bien **la production sur le Pi** que **le développement sur le PC** ;
 - si c'est le cas, **retirer le module `webapp` du back**, pour ne pas garder de code mort, avec son réglage `MARMOTTE_FRONTEND_DIR`.
+
+*Amendé le 2026-12-20 (construction du lot 7, D121 à D126)* : **nginx et certbot** sont retenus (D122) et le module `webapp` est retiré, avec `MARMOTTE_FRONTEND_DIR`. Le nom est tenu par une **tâche du web** (`NameWatcher`) et non par un déclencheur NetworkManager ; l'adresse est `https://sentinelle.<domaine>.fr`, sans port ; le partage de connexion d'un téléphone doit marcher (D125). Voir `docs/plans/2026-12-15-lot-7-nom-https-design.md` et `docs/features/nom-et-https.md`.
 
 ```mermaid
 flowchart LR
@@ -121,7 +125,8 @@ Le délai de la V1 est serré (§ 18.1 des specs techniques). Le calendrier suit
 | 4 | `docs/plans/2026-11-30-lot-4-web-socle.md` (design : `docs/plans/2026-11-30-lot-4-web-socle-design.md`) | Écrit |
 | 5 | `docs/plans/2026-12-02-lot-5-live.md` (design : `docs/plans/2026-12-02-lot-5-live-design.md`) | Écrit |
 | 6 | `docs/plans/2026-12-08-lot-6-app-socle.md` (design : `docs/plans/2026-12-08-lot-6-app-socle-design.md`) | Écrit |
-| 7 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
+| 7 | `docs/plans/2026-12-15-lot-7-nom-https.md` (design : `docs/plans/2026-12-15-lot-7-nom-https-design.md`) | Écrit |
+| 8 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
 
 ---
 

@@ -17,7 +17,7 @@ SIMULATION_FILE_NAME = "simulation.json"
 
 @dataclass(frozen=True)
 class SimulationState:
-    """The simulated boot, camera and network."""
+    """The simulated boot, camera, network and certificate."""
 
     boot_id: str
     """Identifier of the simulated boot."""
@@ -27,6 +27,8 @@ class SimulationState:
     """State of the simulated camera."""
     network: ComponentStatus
     """State of the simulated network."""
+    certificate_days: int | None = None
+    """Days left of the simulated certificate; ``None`` when none is simulated (also in a file written before it)."""
 
 
 def _new_boot_id() -> str:
@@ -40,11 +42,13 @@ def _parse(text: str) -> SimulationState:
     boot_id = data["boot_id"]
     if not isinstance(boot_id, str):
         raise ValueError("boot_id must be a string")
+    certificate_days = data.get("certificate_days")
     return SimulationState(
         boot_id=boot_id,
         boot_monotonic_s=float(data["boot_monotonic_s"]),
         camera=ComponentStatus(data["camera"]),
         network=ComponentStatus(data["network"]),
+        certificate_days=None if certificate_days is None else int(certificate_days),
     )
 
 

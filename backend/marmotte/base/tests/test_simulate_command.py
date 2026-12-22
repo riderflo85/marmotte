@@ -117,3 +117,43 @@ class TestSimulateCommand:
         with pytest.raises(CommandError):
             _simulate("camera", "unknown")
         assert not (_run_dir(settings) / SIMULATION_FILE_NAME).exists()
+
+    def test_certificate(self, settings: Settings) -> None:
+        """The "certificate" command sets the days left of the simulated certificate, or removes the certificate."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        _simulate("certificate", "5")
+        with_days = read_simulation(_run_dir(settings))
+        shown_with_days, _err = _simulate("show")
+        _simulate("certificate", "none")
+        without = read_simulation(_run_dir(settings))
+        shown_without, _err = _simulate("show")
+        # THEN
+        assert with_days.certificate_days == 5
+        assert "certificate: 5 days" in shown_with_days
+        assert without.certificate_days is None
+        assert "certificate: none" in shown_without
+        assert without.camera is with_days.camera
+        assert without.boot_id == with_days.boot_id
+
+    def test_certificate_says_one_day_in_the_singular(self, settings: Settings) -> None:
+        """The command writes "1 day", and "0 days" for an expired certificate."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        one, _err = _simulate("certificate", "1")
+        zero, _err = _simulate("certificate", "0")
+        # THEN
+        assert one.strip() == "certificate: 1 day"
+        assert zero.strip() == "certificate: 0 days"
+
+    @pytest.mark.parametrize("days", ["-1", "soon"])
+    def test_certificate_refuses_what_is_not_a_number_of_days(self, settings: Settings, days: str) -> None:
+        """A negative number or a word other than "none" is refused, and nothing is written."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN / THEN
+        with pytest.raises(CommandError):
+            _simulate("certificate", days)
+        assert not (_run_dir(settings) / SIMULATION_FILE_NAME).exists()

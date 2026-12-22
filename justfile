@@ -61,9 +61,14 @@ go2rtc:
 deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     #!/usr/bin/env bash
     set -euo pipefail
-    # L'app est construite sur le PC (le Pi n'a pas Node.js), puis envoyée à côté du back : le web la sert depuis frontend/dist.
+    # nginx sert l'app depuis /srv/marmotte/frontend, un dossier de fichiers ordinaires (nginx refuse les liens symboliques), créé par `just prepare-pi` : on s'arrête avant de construire s'il n'est pas modifiable ; si ssh échoue, son propre message est affiché au-dessus.
+    if ! ssh -i "{{key}}" "{{host}}" 'test -w /srv/marmotte/frontend'; then
+        echo "/srv/marmotte/frontend n'est pas modifiable sur {{host}} : lancer d'abord \`just prepare-pi\`." >&2
+        exit 1
+    fi
+    # L'app est construite sur le PC (le Pi n'a pas Node.js), puis envoyée à nginx.
     (cd frontend && npm ci && npm run build)
-    rsync -a --delete --mkpath -e "ssh -i {{key}}" frontend/dist/ "{{host}}:marmotte/frontend/dist/"
+    rsync -a --delete --chmod=D755,F644 -e "ssh -i {{key}}" frontend/dist/ "{{host}}:/srv/marmotte/frontend/"
     # Les fichiers exclus ne sont ni envoyés ni effacés par --delete : le Pi garde son modèle téléchargé.
     rsync -a --delete --mkpath -e "ssh -i {{key}}" \
         --exclude .venv --exclude .data --exclude .env --exclude __pycache__ \
@@ -80,7 +85,7 @@ deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     EOF
 
 # Arguments dans l'ordre : `just prepare-pi <hôte> <clé ssh>`. Le mot de passe de sudo, s'il est demandé, se tape dans ce terminal.
-# Envoie system/ sur le Pi de dev et y lance le script de préparation (ffmpeg, go2rtc, micro partagé, config.txt) ; relançable sans risque
+# Envoie system/ sur le Pi de dev et y lance le script de préparation (ffmpeg, go2rtc, micro partagé, config.txt, nginx, pare-feu, certbot et sa minuterie, dossier de l'app) ; relançable sans risque
 prepare-pi host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     #!/usr/bin/env bash
     set -euo pipefail

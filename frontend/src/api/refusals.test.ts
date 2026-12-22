@@ -31,6 +31,15 @@ describe("refusalText", () => {
     expect(text).toBe("Introuvable : la liste a peut-être changé.");
   });
 
+  it("gives its own text for too many requests", () => {
+    // GIVEN the code that nginx gives when an address sends too much (a 429: not a refusal code of the API)
+    // WHEN it is turned into a text
+    const text = refusalText("too_many_requests");
+
+    // THEN it has a text of its own
+    expect(text).toBe("Trop de demandes, réessaie dans quelques secondes.");
+  });
+
   it("gives the generic text for an unknown code", () => {
     // GIVEN a code the app has no text for
     // WHEN it is turned into a text

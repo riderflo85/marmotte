@@ -1,11 +1,13 @@
 """Asynchronous client of the HTTP API of go2rtc, and readers of its answers.
 
-go2rtc relays the image and the sound of the baby (the stream ``baby``) to the phones. Marmotte asks it three things
+go2rtc relays the image and the sound of the baby (the stream ``baby``) to the phones. Marmotte asks it four things
 through this API: how the stream is doing (``GET /api/streams``), whether the stream is preloaded (``/api/preload``),
-and the WebRTC answer to the offer of a phone (``POST /api/webrtc``). Only a coroutine of the camera watcher and the
-relay view call it, never a synchronous view nor a round of the web loop. It does not need Django.
+the WebRTC answer to the offer of a phone (``POST /api/webrtc``), and to restart (``POST /api/exit``). Only a
+coroutine of the camera watcher and the relay view call it, never a synchronous view nor a round of the web loop. It
+does not need Django.
 """
 
+import contextlib
 from dataclasses import dataclass
 from typing import Any
 from typing import Protocol
@@ -177,6 +179,14 @@ class Go2rtcApi(Protocol):
         """Send the WebRTC offer ``sdp`` of a phone and return the answer, waiting at most ``timeout_s`` seconds."""
         ...
 
+    async def restart(self) -> None:
+        """Ask go2rtc to exit so that systemd starts it again, which opens its sockets on the addresses of the moment.
+
+        go2rtc exits without answering: a connection cut (``Go2rtcUnavailable``) is the normal outcome and does not
+        come out. A ``Go2rtcRefused`` does: go2rtc did not exit.
+        """
+        ...
+
     async def aclose(self) -> None:
         """Close the connections to go2rtc."""
         ...
@@ -241,6 +251,11 @@ class Go2rtcClient:
         if not isinstance(answer, str):
             raise Go2rtcUnavailable("go2rtc answered the offer without an sdp")
         return answer
+
+    async def restart(self) -> None:
+        """Ask go2rtc to exit (``POST /api/exit``, code 0): it does not answer, systemd starts it again."""
+        with contextlib.suppress(Go2rtcUnavailable):
+            await self._send("POST", "/api/exit?code=0")
 
     async def aclose(self) -> None:
         """Close the connections to go2rtc."""

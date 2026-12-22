@@ -156,11 +156,12 @@ const DENIED: Failure = { ok: false, reason: "denied" };
 const UNUSABLE_SUBSCRIPTION_STATUS = 422;
 
 /**
- * What a failed call to the babyphone means. No answer (network, timeout) is `unreachable`. A 422 on the registration is
- * the babyphone saying that this browser's subscription is no good (`refused-by-babyphone`). Anything else, a 5xx (the
- * database of the babyphone is locked), a refusal (`ApiRefusal`), a page that is not the babyphone's, is a failure of
- * the babyphone, not of the browser (`babyphone-error`). `status` is that of the answer, when there was one and the call
- * can tell it (the registration; the key never answers 422).
+ * What a failed call to the babyphone means. No answer (network, timeout, a 502 or a 504 of the proxy: `GatewayError`)
+ * is `unreachable`. A 422 on the registration is the babyphone saying that this browser's subscription is no good
+ * (`refused-by-babyphone`). Anything else, another 5xx (the database of the babyphone is locked), a refusal
+ * (`ApiRefusal`), a page that is not the babyphone's, is a failure of the babyphone, not of the browser
+ * (`babyphone-error`). `status` is that of the answer, when there was one and the call can tell it (the registration;
+ * the key never answers 422).
  */
 function failureOfRequest(error: unknown, status?: number): Failure {
   if (isUnreachable(error)) {

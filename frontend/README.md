@@ -35,11 +35,11 @@ L'app s'ouvre sur <http://localhost:5173> et se recharge à chaque modification.
 `npm run dev` n'a **pas de service worker** (un cache cacherait les changements) : ni notifications, ni ouverture hors réseau. Pour essayer l'app construite, avec son service worker :
 
 ```bash
-npm run build   # produit dist/
-just web        # à la racine du dépôt : sert dist/ et l'API sur http://localhost:8000
+npm run build     # produit dist/
+npm run preview   # sert dist/ sur http://localhost:4173 et relaie /api vers `just web` (à la racine du dépôt, port 8000)
 ```
 
-`localhost` est un contexte sécurisé : le service worker y marche en `http`. Sur le Pi, il faut l'HTTPS (`docs/runbooks/tester-l-app.md`).
+`just web` ne sert aucune page de l'app : sans `npm run dev` ni `npm run preview`, il n'y a pas d'app sur le PC. `npm run preview` sert les mêmes en-têtes que nginx sur le Pi (dont la `Content-Security-Policy`), et c'est son adresse que `MARMOTTE_APP_URL` doit porter dans `backend/.env` (`http://localhost:4173`) pour qu'une notification touchée y mène. `localhost` est un contexte sécurisé : le service worker y marche en `http`. Sur le Pi, il faut l'HTTPS (`docs/runbooks/tester-l-app.md`). Arrêter `npm run preview` avant `npm run e2e` : les parcours lancent le leur sur le même port.
 
 ## Le client de l'API
 
@@ -80,7 +80,7 @@ npm run build     # tsc -b, puis Vite : produit dist/
 npm run preview   # sert dist/ en local, pour vérifier
 ```
 
-`just deploy` (à la racine du dépôt) construit l'app sur le PC (**Node dans le shell** : `nvm use`) et envoie `dist/` sur le Pi de dev avec le back, qui la sert (`MARMOTTE_FRONTEND_DIR`, `frontend/dist` par défaut). Le Pi n'a pas besoin de Node.
+`just deploy` (à la racine du dépôt) construit l'app sur le PC (**Node dans le shell** : `nvm use`) et envoie `dist/` dans `/srv/marmotte/frontend/` sur le Pi de dev (créé par `just prepare-pi`), d'où nginx la sert, puis envoie le back. Le Pi n'a pas besoin de Node. Nom, HTTPS et limites : `docs/features/nom-et-https.md`.
 
 ## Organisation
 

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from functools import partial
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.tests.fakes import make_answer
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.go2rtc import Go2rtcRefused
+from marmotte.live.utils.relay import relay_offer
 from marmotte.status.tests.fakes import install_runtime
 
 OFFER_LOGGER = "marmotte.live.views.offer"
@@ -41,6 +43,12 @@ class StubbedWatcher(CameraWatcher):
 
     def video_stuck(self) -> bool:
         return self.stuck
+
+
+@pytest.fixture(autouse=True)
+def no_local_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the relay find no address for the Pi: the answers stay the ones of go2rtc, on any network of the machine."""
+    monkeypatch.setattr("marmotte.live.views.offer.relay_offer", partial(relay_offer, read_address=lambda: None))
 
 
 @pytest.fixture

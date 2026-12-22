@@ -13,6 +13,9 @@ ALERT_TTL_S = 600
 """How long Apple or Google keep an alert for an unreachable phone, in seconds (D98)."""
 INFO_TTL_S = 86_400
 """How long Apple or Google keep an information message for an unreachable phone, in seconds: one day (D98)."""
+NAME_FAILED_TTL_S = 600
+"""How long Apple or Google keep the message about the name that could not be updated, in seconds: ten minutes, so that
+it does not arrive once the problem is over."""
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,22 @@ def notification_content(
             return _information("Micro rétabli", "Tu peux relancer la sieste", "/")
         case NotificationKind.RECIPIENT_ADDED:
             return _information("Alertes activées", "Tu reçois les alertes du babyphone", "/")
+        case NotificationKind.CERTIFICATE_LATE:
+            return _information(
+                "Certificat bientôt expiré", "Laisse le babyphone branché sur un réseau qui a internet", "/"
+            )
+        case NotificationKind.CERTIFICATE_EXPIRED:
+            return _information(
+                "Le certificat du babyphone a expiré", "L'app ne peut plus s'y connecter", "/", urgency=Urgency.HIGH
+            )
+        case NotificationKind.NAME_NOT_UPDATED:
+            return _information(
+                "Babyphone difficile à joindre",
+                "Son adresse a changé et n'a pas pu être mise à jour",
+                "/",
+                urgency=Urgency.HIGH,
+                ttl_s=NAME_FAILED_TTL_S,
+            )
         case _:
             assert_never(kind)
 
@@ -97,6 +116,8 @@ def _alert(title: str, time: str) -> NotificationContent:
     )
 
 
-def _information(title: str, body: str, navigate_path: str, urgency: Urgency = Urgency.NORMAL) -> NotificationContent:
-    """Return the content of an information message: normal urgency unless told otherwise, kept one day."""
-    return NotificationContent(title=title, body=body, navigate_path=navigate_path, urgency=urgency, ttl_s=INFO_TTL_S)
+def _information(
+    title: str, body: str, navigate_path: str, urgency: Urgency = Urgency.NORMAL, ttl_s: int = INFO_TTL_S
+) -> NotificationContent:
+    """Return the content of an information message: normal urgency unless told otherwise, kept one day unless told."""
+    return NotificationContent(title=title, body=body, navigate_path=navigate_path, urgency=urgency, ttl_s=ttl_s)

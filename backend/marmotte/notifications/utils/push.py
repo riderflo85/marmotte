@@ -137,7 +137,7 @@ def outcome_for_status(status: int) -> SendOutcome:
 def vapid_subject(app_url: str) -> str:
     """Return the ``sub`` of the VAPID tokens: scheme and host of ``app_url``, without its port nor path.
 
-    The ``sub`` only says who sends; py_vapid refuses an https address with a port (``https://marmotte.example:8443``).
+    The ``sub`` only says who sends; py_vapid refuses an https address with a port (``https://marmotte.example:4443``).
     """
     parts = urlsplit(app_url)
     return f"{parts.scheme}://{parts.hostname}"

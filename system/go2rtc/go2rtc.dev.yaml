@@ -6,7 +6,9 @@ app:
   modules: [api, exec, ffmpeg, rtsp, webrtc] # ni interface web, ni srtp (port 8443), ni le reste
 api:
   listen: "127.0.0.1:1984"
-  allow_paths: [/api/webrtc, /api/streams, /api/preload]
+  # `/api/exit` : présent pour que les deux fichiers gardent les mêmes clés de sécurité (sur le Pi, le web relance go2rtc
+  # par lui quand l'adresse IPv4 change). Sur le PC, une sortie arrête go2rtc : le relancer par `just go2rtc`.
+  allow_paths: [/api/webrtc, /api/streams, /api/preload, /api/exit]
 rtsp:
   listen: "127.0.0.1:8554" # nécessaire : la source ffmpeg du son publie par lui
 webrtc:

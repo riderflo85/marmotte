@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiRefusal, configureApiClient, fetchWithTimeout, isUnreachable, REQUEST_TIMEOUT_MS } from "./client.ts";
+import {
+  ApiRefusal,
+  configureApiClient,
+  fetchWithTimeout,
+  GatewayError,
+  isUnreachable,
+  REQUEST_TIMEOUT_MS,
+} from "./client.ts";
 import { createClient, createConfig } from "./generated/client";
 import { postSieste } from "./generated";
 
@@ -200,6 +207,35 @@ describe("configureApiClient", () => {
     expect(isUnreachable(error)).toBe(true);
   });
 
+  it.each([502, 504])("counts a 502 or a 504 as unreachable: %i", async (status) => {
+    // GIVEN nginx in front of a web service that is stopped: it answers with an HTML page, not the JSON of the API
+    fetchMock.mockResolvedValue(
+      new Response("<html>Gateway error</html>", { status, headers: { "Content-Type": "text/html" } }),
+    );
+    const client = configuredClient();
+
+    // WHEN the Sieste is asked
+    const error = await postSieste({ client, body: {}, throwOnError: true }).catch((caught: unknown) => caught);
+
+    // THEN the error is a GatewayError with the status, and the babyphone counts as not answering
+    expect(error).toBeInstanceOf(GatewayError);
+    expect(error).not.toBeInstanceOf(ApiRefusal);
+    expect(error).toMatchObject({ status });
+    expect(isUnreachable(error)).toBe(true);
+  });
+
+  it("decides a 502 on its status, before reading the body", async () => {
+    // GIVEN a 502 whose body has the shape of a refusal of the API
+    fetchMock.mockResolvedValue(jsonResponse(502, { detail: "x", code: "no_recipient" }));
+    const client = configuredClient();
+
+    // WHEN the Sieste is asked
+    const error = await postSieste({ client, body: {}, throwOnError: true }).catch((caught: unknown) => caught);
+
+    // THEN it is a GatewayError, not an ApiRefusal
+    expect(error).toBeInstanceOf(GatewayError);
+  });
+
   it("gives every request a signal that aborts after the timeout of the requests", async () => {
     // GIVEN a configured client, a fetch that records the signal it is given, and a spy on the timeout signal
     const timeout = vi.spyOn(AbortSignal, "timeout");
@@ -217,9 +253,9 @@ describe("configureApiClient", () => {
   });
 
   it("leaves a body that is not JSON as the text the babyphone sent", async () => {
-    // GIVEN a proxy that answers 502 with an HTML page
+    // GIVEN a server that answers 500 with an HTML page
     fetchMock.mockResolvedValue(
-      new Response("<html>Bad Gateway</html>", { status: 502, headers: { "Content-Type": "text/html" } }),
+      new Response("<html>Internal Server Error</html>", { status: 500, headers: { "Content-Type": "text/html" } }),
     );
     const client = configuredClient();
 
@@ -228,13 +264,13 @@ describe("configureApiClient", () => {
 
     // THEN the caller gets the raw text, not an ApiRefusal, and it is not "unreachable" (an answer came)
     expect(error).not.toBeInstanceOf(ApiRefusal);
-    expect(error).toBe("<html>Bad Gateway</html>");
+    expect(error).toBe("<html>Internal Server Error</html>");
     expect(isUnreachable(error)).toBe(false);
   });
 
   it("gives an empty object for an error answer without a body", async () => {
-    // GIVEN a babyphone that answers 502 with nothing
-    fetchMock.mockResolvedValue(new Response(null, { status: 502 }));
+    // GIVEN a babyphone that answers 500 with nothing
+    fetchMock.mockResolvedValue(new Response(null, { status: 500 }));
     const client = configuredClient();
 
     // WHEN the Sieste is asked
@@ -273,10 +309,11 @@ describe("isUnreachable", () => {
     const refusal = new ApiRefusal(409, "no_recipient", "x");
 
     // WHEN each is asked whether it means an unreachable babyphone
-    // THEN a network error, a timeout and an abort do, a refusal (the babyphone answered) does not
+    // THEN a network error, a timeout, an abort and a gateway error do, a refusal (the babyphone answered) does not
     expect(isUnreachable(networkError)).toBe(true);
     expect(isUnreachable(timeout)).toBe(true);
     expect(isUnreachable(abort)).toBe(true);
+    expect(isUnreachable(new GatewayError(502))).toBe(true);
     expect(isUnreachable(refusal)).toBe(false);
     expect(isUnreachable({ detail: "x", code: "y" })).toBe(false);
     expect(isUnreachable(undefined)).toBe(false);

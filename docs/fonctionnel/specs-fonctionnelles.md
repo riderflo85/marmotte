@@ -283,10 +283,13 @@ L'app affiche en permanence : **en ligne**, **âge de la dernière image**, **mi
 Si le babyphone ne répond plus alors que l'app est ouverte, l'app affiche une **grosse alerte**.
 *Amendé le 2026-12-08 (conception du lot 6, D116)* : F-43 est **avancée au lot 6** (F-44, la notification envoyée par le babyphone, reste au lot 10 ; F-45, le veilleur, à la V2). L'app distingue trois causes, la plus forte d'abord : l'appareil n'a plus de réseau, le babyphone ne répond pas alors que l'appareil a du réseau, le live est en panne alors que le babyphone répond. Le message arrive en moins de 30 s (20 s de silence du flux d'état, que le babyphone alimente au moins toutes les 15 s). **Sans nouvelles du babyphone pendant 2 minutes, alors qu'il était en service** (Surveillance comprise, Maintenance exclue) et que l'app est visible, **l'appareil qui regarde sonne lui-même** : bips, vibration et grand message, même son coupé et gardé, jusqu'à « Arrêter l'alarme » ou au retour du babyphone. Sur iPhone, il faut un toucher préalable dans l'app pour que le son soit permis, sinon l'alarme est visuelle. App en arrière-plan ou écran verrouillé, rien ne tourne (F-45).
 *Amendé le 2026-12-10 (construction du lot 6)* : le temps passé en arrière-plan ne compte jamais : au retour au premier plan, l'app relance le flux et recompte à partir de ce retour (message au plus 20 s plus tard, alarme 2 minutes plus tard). La valeur de 30 secondes reste « à confirmer en recette » (`docs/runbooks/tester-l-app.md`, étape 7). Détail : `docs/features/app.md`.
+*Amendé le 2026-12-20 (construction du lot 7)* : nginx est devant le web. Un web arrêté ne refuse plus la connexion : nginx répond 502 ou 504, et l'app les lit comme « Le babyphone ne répond pas » ; un flux d'état que le serveur a fermé est rouvert au bout de 3 s, sans attendre les 20 s de silence. Un appareil qui envoie trop de requêtes reçoit « Trop de demandes, réessaie dans quelques secondes » (limites par adresse, `docs/features/nom-et-https.md`).
 *Critère* : babyphone débranché, l'alerte s'affiche dans l'app ouverte en moins de 30 secondes (valeur à confirmer en recette).
 
 **F-44 Auto-surveillance** (D26)
 Si la caméra, le micro, l'IA ou l'envoi des notifications plante, le babyphone **relance le composant** et **envoie une notification d'information**.
+*Amendé le 2026-12-20 (construction du lot 7, D123)* : deux pannes qui ne se voient pas viennent s'ajouter, dites par le web sans relancer de composant. Un **certificat dont le renouvellement est en retard** (il reste moins d'un cinquième de sa durée : 13 jours sur 64) : un avertissement sur l'écran d'état de l'app (« Le certificat du babyphone expire dans N jours. Laisse-le branché sur un réseau qui a internet. ») et une notification, au plus une par semaine ; rien n'est dit pendant les 15 premières minutes après le démarrage, et un Pi à l'heure fausse ne dit rien. Un certificat **expiré** a la notification, et le même avertissement dans l'app (« expire aujourd'hui »), mais l'app ne l'affiche normalement pas : le navigateur refuse un certificat expiré, l'app ne peut plus joindre le babyphone (seule une page déjà ouverte, ou un avertissement du navigateur passé outre, le montre). Un **nom qui reste faux** 5 minutes (l'adresse du babyphone a changé et n'a pas pu être mise à jour) : une notification, une seule par incident. Textes dans le tableau du § 15.
+*Amendé le 2026-12-22 (relecture finale)* : le seuil est un cinquième exact, soit 12,8 jours sur 64 (et non 13).
 *Critère* : composant arrêté exprès, il redémarre et la notification arrive.
 
 **F-45 Trou accepté en V1** (D26)
@@ -324,6 +327,7 @@ Un téléphone déjà appairé, connecté au réseau de configuration, peut choi
 
 **F-51 Lieux publics** (D13)
 Dans un lieu public, le babyphone et l'autre téléphone se connectent au **partage de connexion d'un téléphone**.
+*Amendé le 2026-12-20 (construction du lot 7, D125)* : le babyphone s'ouvre à `https://sentinelle.<domaine>.fr` sur le partage de connexion d'un téléphone comme sur la box, sans rien régler. Le nom suit l'adresse du babyphone, et, sur un réseau dont l'opérateur est en IPv6 seul (DNS64), le babyphone publie aussi son adresse IPv6, que le pare-feu réserve au même réseau. Le live repart seul après un changement d'adresse. *Mesuré le 2026-12-21/22 (lot 7, tâche 11)* : appareils et délais dans `docs/plans/resultats-tests-prealables.md`, « Lot 7 ». Détail : `docs/features/nom-et-https.md`.
 *Critère* : sieste d'essai complète sur le partage de connexion de chaque téléphone.
 
 ---
@@ -459,6 +463,9 @@ Les textes sont définis au moment du développement (D88), lot par lot : ceux d
 | Destinataire retiré | F-35 | Titre « Alertes coupées », texte « Tu ne reçois plus les alertes du babyphone » | Normale | Définitif |
 | Abonnement invalide | F-37 | Titre « `<nom du téléphone>` ne reçoit plus les alertes », texte « Ouvre Marmotte sur ce téléphone pour les réactiver » | Normale | Définitif |
 | Test des notifications | Page de test (lot 3) | Titre « Notification de test », texte « Envoyée à 14:32 » | Normale | Définitif |
+| Certificat bientôt expiré | F-44 (D123) | Titre « Certificat bientôt expiré », texte « Laisse le babyphone branché sur un réseau qui a internet » ; au plus une par semaine | Normale | Provisoire (lot 12) |
+| Certificat expiré | F-44 (D123) | Titre « Le certificat du babyphone a expiré », texte « L'app ne peut plus s'y connecter » ; au plus une par semaine | Haute | Provisoire (lot 12) |
+| Nom pas à jour | F-44 (D123) | Titre « Babyphone difficile à joindre », texte « Son adresse a changé et n'a pas pu être mise à jour » ; une par incident, gardée 10 minutes | Haute | Provisoire (lot 12) |
 | Nouveau téléphone | F-06 | « Nouveau téléphone appairé » | Normale | Exemple |
 | Maintenance | F-16 | « Mise à jour en cours » | Normale | Exemple |
 | Mise à jour réussie | F-53 | « Mise à jour réussie (version 1.2.0) » | Normale | Exemple |

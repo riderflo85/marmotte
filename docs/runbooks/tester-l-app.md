@@ -8,10 +8,12 @@ Cette procédure met l'app du lot 6 (`docs/features/app.md`) à l'épreuve en de
 
 Le nom de domaine réel n'est écrit nulle part dans le dépôt : remplacer `<domaine>` et `<adresse du Pi>` à chaque commande. **Aucune commande de la partie B n'a été rejouée ici** : le livrable sur le Pi, l'iPhone et l'iPad est à faire avec l'auteur, et ses résultats iront dans `docs/plans/resultats-tests-prealables.md`, section « Lot 6 ». La partie A (PC) a été essayée en grande partie par l'auteur le 2026-12-09 dans Brave (voir « Points d'attention » pour ce qui ne l'a pas été).
 
+*Amendé le 2026-12-20 (lot 7)* : l'app n'est plus servie par `just web` (`GET /` y répond 404) ni par Uvicorn en HTTPS sur le port 8443. Sur le PC, l'app construite s'essaie avec `npm run preview` (port 4173, qui relaie `/api` vers `just web`) ; sur le Pi, nginx la sert en HTTPS sur 443, sans port dans l'adresse. Les étapes A1, A7 et B1 à B6 sont à jour de ce changement ; les relevés datent d'avant. Le Pi se met en place par `docs/runbooks/tester-le-nom-et-le-https.md`.
+
 ## Prérequis
 
-- [ ] **Partie A (PC)** : `just`, `uv` et Node 24 (`nvm use` dans `frontend/`, qui lit `.nvmrc`) ; `ffmpeg` (prérequis de `just go2rtc`) ; un navigateur (Brave, Firefox ou Chrome ; Chrome pour les notifications sans réglage). Le port 8000 libre (sinon `curl` attend sans fin : lancer Uvicorn à la main avec `--port` et changer les adresses).
-- [ ] **Partie B (matériel)** : le Pi de dev prêt comme pour `docs/runbooks/tester-le-live-sur-le-pi.md` (go2rtc installé par `just prepare-pi`, caméra et micro branchés ; la nappe de la caméra ne se branche et ne se débranche **jamais sous tension**), le HTTPS du lot 3 (certificat du nom `sentinelle.<domaine>.fr`) et le `.env` du Pi avec `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` et `MARMOTTE_APP_URL=https://sentinelle.<domaine>.fr:8443` (`docs/runbooks/tester-les-notifications-sur-iphone.md`, étapes 1 à 4).
+- [ ] **Partie A (PC)** : `just`, `uv` et Node 24 (`nvm use` dans `frontend/`, qui lit `.nvmrc`) ; `ffmpeg` (prérequis de `just go2rtc`) ; un navigateur (Brave, Firefox ou Chrome ; Chrome pour les notifications sans réglage). Les ports 8000 (l'API) et 4173 (`npm run preview`) libres (sinon `curl` attend sans fin : lancer Uvicorn à la main avec `--port` et changer les adresses).
+- [ ] **Partie B (matériel)** : le Pi de dev prêt comme pour `docs/runbooks/tester-le-live-sur-le-pi.md` (go2rtc installé par `just prepare-pi`, caméra et micro branchés ; la nappe de la caméra ne se branche et ne se débranche **jamais sous tension**), le HTTPS (certificat du nom `sentinelle.<domaine>.fr`, nginx configuré) et le `.env` du Pi avec `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` et `MARMOTTE_APP_URL=https://sentinelle.<domaine>.fr`, sans port (`docs/runbooks/tester-le-nom-et-le-https.md`).
 - [ ] **Node 24 dans le shell du PC** pour `just deploy` : il construit l'app avant de l'envoyer (`cd frontend && nvm use`, puis revenir à la racine).
 - [ ] Un **iPhone** (Safari, iOS 27 comme à l'essai du lot 3), un **iPad Pro** (Safari) et Google Chrome sur le PC, tous sur le même Wi-Fi que le Pi ; un quatrième appareil si on veut filmer.
 - [ ] Un **pleur à jouer** devant le micro : une vidéo ou un son de bébé qui pleure sur un téléphone (le pleur du lot 2 était joué à environ 50 cm), ou, à défaut, le fichier `backend/bench/clips/cry-211528.flac` lu par la détection (étape 4).
@@ -22,12 +24,13 @@ Le nom de domaine réel n'est écrit nulle part dans le dépôt : remplacer `<do
 ```mermaid
 flowchart TD
     subgraph PC["PC"]
-        VITE["npm run dev ou npm run build<br/>et just web : l'app"]
+        VITE["npm run dev, ou npm run build<br/>puis npm run preview : l'app"]
         SIM["just go2rtc, détection sur un fichier :<br/>le babyphone simulé"]
         DEP["just deploy"]
     end
     subgraph Pi["Pi de dev"]
-        WEB["uvicorn en HTTPS, port 8443<br/>app, API, SSE, relais"]
+        NG["nginx, ports 80 et 443<br/>l'app"]
+        WEB["uvicorn, 127.0.0.1:8000<br/>API, SSE, relais"]
         GO["go2rtc, port 8555"]
         DET["marmotte.detection<br/>micro"]
         NOTIF["marmotte.notifications"]
@@ -37,13 +40,14 @@ flowchart TD
     IPAD["iPad Pro"]
     CHROME["Chrome sur le PC"]
     VITE --- SIM
-    DEP -- "rsync : app construite et back" --> WEB
+    DEP -- "rsync : app construite et back" --> NG
+    NG --> WEB
     CAM --> GO
     CAM --> DET
     WEB -- "API locale 127.0.0.1:1984" --> GO
-    IPHONE -- "HTTPS : app, état, offre" --> WEB
-    IPAD -- "HTTPS" --> WEB
-    CHROME -- "HTTPS" --> WEB
+    IPHONE -- "HTTPS : app, état, offre" --> NG
+    IPAD -- "HTTPS" --> NG
+    CHROME -- "HTTPS" --> NG
     GO -- "WebRTC, port 8555" --> IPHONE
     GO -- "WebRTC, port 8555" --> IPAD
     DET --> NOTIF
@@ -79,7 +83,7 @@ flowchart TD
 
 **Provoquer l'état voulu.** Les sons d'essai (`bruit.wav`, `calme.wav`, `silence.wav` dans `backend/.data/essai/`), les deux téléphones factices et les cinq terminaux sont ceux de `docs/features/modes-et-etat.md`, section « Parcours du livrable ». « Relancer la détection » y veut dire : Ctrl+C, puis `uv run python -m marmotte.detection --wav <fichier> --loop --realtime`. Les commandes `simulate` se lancent dans `backend/`.
 
-A1. **Préparer.** Dans `backend/.env` : `MARMOTTE_SIMULATION=true`, `MARMOTTE_APP_URL=http://localhost:8000` et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example` (py_vapid refuse une adresse `http`). Puis :
+A1. **Préparer.** Dans `backend/.env` : `MARMOTTE_SIMULATION=true`, `MARMOTTE_APP_URL=http://localhost:4173` (l'adresse de `npm run preview`, où mène une notification touchée) et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example` (py_vapid refuse une adresse `http`). Puis :
 
    ```bash
    cd backend && uv run python manage.py migrate
@@ -148,17 +152,20 @@ A6. **`just web` arrêté : le message et l'alarme.** Sieste en cours, page touc
    - app ouverte sans le web (F5 avec `just web` arrêté) : l'app reste sur `/`, « Connexion au babyphone… », puis à 8 s « Le babyphone ne répond pas » et « L'état du babyphone n'est pas connu » ; pas d'écran noir et **pas d'alarme** (aucun contact depuis l'ouverture) ;
    - un onglet caché plus d'une minute, ramené au premier plan avec la Sieste en service : l'app s'ouvre de nouveau sur `/live` ; caché moins d'une minute, l'écran reste tel quel.
 
-A7. **L'app construite : service worker, hors réseau, notifications.** Construire l'app ; `just web` tourne encore depuis A2 et A6 et sert `frontend/dist` à chaque requête, sans rien relancer :
+A7. **L'app construite : service worker, hors réseau, notifications.** Construire l'app et la servir ; `just web` tourne encore depuis A2 et A6 (l'API) :
 
    ```bash
    cd frontend && nvm use && npm run build
+   npm run preview        # http://localhost:4173, relaie /api vers `just web`, sert les en-têtes de nginx
    ```
 
-   Ouvrir `http://localhost:8000` (`localhost` est un contexte sécurisé), les outils du navigateur sur Application (Brave, Chrome) ou Stockage (Firefox). Attendu :
+   *Amendé le 2026-12-20 (lot 7)* : l'app était servie par `just web` sur `http://localhost:8000` ; ce port ne sert plus aucune page de l'app.
+
+   Ouvrir `http://localhost:4173` (`localhost` est un contexte sécurisé), les outils du navigateur sur Application (Brave, Chrome) ou Stockage (Firefox). Attendu :
    - **Service Workers** : `sw.js` en « activated and is running » ; **Manifest** : « Marmotte », `start_url` `/`, `display` standalone, les trois icônes sans erreur ; **Cache Storage** : le précache de Workbox, avec `index.html`, le manifeste, les icônes et `assets/*`, et **aucune** adresse `/api/…` ;
-   - **hors réseau** : Ctrl+C dans `just web`, recharger `http://localhost:8000/` et `/live` : l'app s'ouvre quand même (les appels `/api/…` échouent) ; même chose avec « Hors connexion » ; `/api/health` n'est jamais servi par le cache ; relancer ensuite `just web`, dont les deux points suivants ont besoin ;
-   - **notifications** (autorisées pour `localhost:8000`) : activer dans l'app (« Activer », Brave : d'abord « Utiliser les services Google pour la messagerie Push » dans `brave://settings/privacy`), puis « Envoyer un test » avec le service des notifications lancé (`cd backend && uv run python -m marmotte.notifications`) : « Test envoyé à N appareils. » et la notification s'affiche ; la toucher ouvre l'app sur `/`. Pour simuler un push depuis les outils (champ « Push » du service worker, ou `about:debugging#/runtimes/this-firefox` sous Firefox), coller `{"web_push": 8030, "notification": {"title": "Bébé pleure", "body": "Entendu à 14:32", "lang": "fr-FR", "navigate": "http://localhost:8000/live", "tag": "essai"}}` : trois cas, l'app ouverte sur `/phones` (le même onglet passe sur `/live`, aucun second onglet), l'onglet fermé (une fenêtre s'ouvre sur `/live`), une première visite sans rechargement (un seul onglet) ; un contenu `{` affiche « Marmotte » et ouvre `/` ;
-   - **mise à jour** : modifier un texte dans `frontend/src`, `npm run build` (`just web` tourne), recharger : le nouveau worker attend, la page garde l'ancienne version, et le bandeau « Nouvelle version : toucher pour recharger » apparaît ; le toucher recharge. À l'ouverture suivante (fermer l'app, la rouvrir plus d'une minute après), une version qui attend s'installe d'elle-même.
+   - **hors réseau** : Ctrl+C dans `npm run preview` **et** dans `just web`, recharger `http://localhost:4173/` et `/live` : l'app s'ouvre quand même, servie par le service worker (les appels `/api/…` échouent) ; même chose avec « Hors connexion » ; `/api/health` n'est jamais servi par le cache ; relancer ensuite `npm run preview` et `just web`, dont les deux points suivants ont besoin ;
+   - **notifications** (autorisées pour `localhost:4173`) : activer dans l'app (« Activer », Brave : d'abord « Utiliser les services Google pour la messagerie Push » dans `brave://settings/privacy`), puis « Envoyer un test » avec le service des notifications lancé (`cd backend && uv run python -m marmotte.notifications`) : « Test envoyé à N appareils. » et la notification s'affiche ; la toucher ouvre l'app sur `/`. Pour simuler un push depuis les outils (champ « Push » du service worker, ou `about:debugging#/runtimes/this-firefox` sous Firefox), coller `{"web_push": 8030, "notification": {"title": "Bébé pleure", "body": "Entendu à 14:32", "lang": "fr-FR", "navigate": "http://localhost:4173/live", "tag": "essai"}}` : trois cas, l'app ouverte sur `/phones` (le même onglet passe sur `/live`, aucun second onglet), l'onglet fermé (une fenêtre s'ouvre sur `/live`), une première visite sans rechargement (un seul onglet) ; un contenu `{` affiche « Marmotte » et ouvre `/` ;
+   - **mise à jour** : modifier un texte dans `frontend/src`, `npm run build` (`npm run preview` tourne ; le relancer si le nouveau worker n'apparaît pas), recharger : le nouveau worker attend, la page garde l'ancienne version, et le bandeau « Nouvelle version : toucher pour recharger » apparaît ; le toucher recharge. À l'ouverture suivante (fermer l'app, la rouvrir plus d'une minute après), une version qui attend s'installe d'elle-même.
 
 A8. **Téléphones et Réglages.** Deux appareils factices dans la base de développement (le premier reçoit les alertes, le second a un abonnement invalide). Ne pas lancer le service des notifications pendant cet essai : leurs adresses sont fausses.
 
@@ -192,19 +199,19 @@ A8. **Téléphones et Réglages.** Deux appareils factices dans la base de déve
    just deploy
    ```
 
-   Attendu, à la fin : la construction de l'app (`npm ci`, `tsc -b`, Vite, `precache … entries`), `No migrations to apply.`, puis la version `0.1.0`. Le déploiement n'écrase ni `.env`, ni `.data/`, ni le modèle YAMNet, et envoie `frontend/dist/` dans `~/marmotte/frontend/dist/`. Sur le Pi, avoir en marche : go2rtc (`systemctl is-active go2rtc`), et dans trois sessions le web en HTTPS (`docs/runbooks/tester-le-live-sur-le-pi.md`, étape 7), la détection sur le micro (`cd ~/marmotte/backend && uv run python -m marmotte.detection --alsa micro 2>&1 | tee -ia ~/marmotte-detection.log`) et le service des notifications. Contrôler depuis le PC :
+   Attendu, à la fin : la construction de l'app (`npm ci`, `tsc -b`, Vite, `precache … entries`), `No migrations to apply.`, puis la version `0.1.0`. Le déploiement n'écrase ni `.env`, ni `.data/`, ni le modèle YAMNet, et envoie `frontend/dist/` dans `/srv/marmotte/frontend/` (*amendé le 2026-12-20, lot 7* : c'était `~/marmotte/frontend/dist/`, servi par le web ; c'est maintenant le dossier d'où nginx sert l'app, créé par `just prepare-pi`). Sur le Pi, avoir en marche : go2rtc (`systemctl is-active go2rtc`) et nginx (`systemctl is-active nginx`), et dans trois sessions le web (`docs/runbooks/tester-le-live-sur-le-pi.md`, étape 7), la détection sur le micro (`cd ~/marmotte/backend && uv run python -m marmotte.detection --alsa micro 2>&1 | tee -ia ~/marmotte-detection.log`) et le service des notifications. Contrôler depuis le PC :
 
    ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr:8443/
-   curl -s -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr:8443/live
-   curl -s -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr:8443/assets/inexistant.js
-   curl -s --max-time 10 https://sentinelle.<domaine>.fr:8443/api/health
+   curl -s -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr/
+   curl -s -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr/live
+   curl -s -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr/assets/inexistant.js
+   curl -s --max-time 10 https://sentinelle.<domaine>.fr/api/health
    ```
 
-   Attendu : `200` (la page de l'app), `200` (une route de l'app rend `index.html`), `404` (jamais une page à la place d'un script) et `{"status": "ok", "version": "0.1.0"}`. Un `503` « L'app n'est pas construite » veut dire que `frontend/dist` manque sur le Pi : relancer `just deploy`. L'état du babyphone se relève avec la commande de l'étape 7 du runbook du live.
+   Attendu : `200` (la page de l'app), `200` (une route de l'app rend `index.html`), `404` (jamais une page à la place d'un script) et `{"status": "ok", "version": "0.1.0"}`. Un `404` sur `/` ou `/live`, ou la page par défaut de Debian, veut dire que nginx n'a pas la configuration de Marmotte ou que `/srv/marmotte/frontend/` est vide : relancer `just prepare-pi`, puis `just deploy` (*amendé le 2026-12-20, lot 7* : le « 503 L'app n'est pas construite » de l'ancienne vue Django n'existe plus). L'état du babyphone se relève avec la commande de l'étape 7 du runbook du live.
 
 2. **iPhone : installer l'app, premier lancement, notification de test.**
-   - Dans Safari, ouvrir `https://sentinelle.<domaine>.fr:8443/`. Attendu : le premier lancement avec le guide d'installation (Partager, « Sur l'écran d'accueil », « Ouvrir comme app web » activé, « Ajouter »). Installer, puis **ouvrir l'app depuis son icône** (elle a son propre stockage : le premier lancement recommence).
+   - Dans Safari, ouvrir `https://sentinelle.<domaine>.fr/`. Attendu : le premier lancement avec le guide d'installation (Partager, « Sur l'écran d'accueil », « Ouvrir comme app web » activé, « Ajouter »). Installer, puis **ouvrir l'app depuis son icône** (elle a son propre stockage : le premier lancement recommence).
    - Attendu dans l'app installée : l'installation est sautée ; le nom est proposé (« iPhone »), « Continuer » ; « Activer » demande l'autorisation des notifications (« Autoriser »), puis « Les notifications sont activées sur cet appareil. » ; « Envoyer un test » : « Test envoyé à 1 appareil. » (ou plus, si d'autres sont abonnés), et **la notification « Notification de test » arrive** ; la toucher, **encore au premier lancement**, fait ouvrir l'adresse `/` par iOS lui-même, sans le service worker : **l'app se recharge** (un court instant de chargement), et le premier lancement **revient à l'étape des notifications** (« Les notifications », « Étape 2 sur 2 »), pas à la première étape ; le nom n'est pas redemandé, et comme les notifications sont déjà actives, l'étape montre « Les notifications sont activées sur cet appareil. », « Envoyer un test » et « Terminer ». Fin : « Terminer », puis l'état. Sur Chrome (étape 6), la même notification de test, touchée pendant le premier lancement, met seulement la fenêtre ouverte devant : la page n'est pas rechargée.
    - Sur le Pi, dans la session du service : une ligne `Push attempt` avec `kind=test`, `urgency=normal` et `outcome=sent`. Dans Réglages, « Cet appareil » montre le nom et les notifications actives ; dans Téléphones, l'iPhone est « (cet appareil) » avec « Reçoit les alertes ».
    - Noter la version d'iOS et le délai entre le toucher d'« Envoyer un test » et la notification.
@@ -224,7 +231,7 @@ A8. **Téléphones et Réglages.** Deux appareils factices dans la base de déve
 
 5. **iPad Pro : côte à côte, écran allumé, zoom.** Installer et lancer l'app sur l'iPad comme sur l'iPhone (le guide s'affiche aussi sur iPad ; le nom proposé est « iPad » ; « Plus tard » est permis). Régler le verrouillage automatique de l'iPad sur sa valeur la plus courte. En paysage, pendant la Sieste, attendu : l'état et le live **côte à côte**, sur `/` comme sur `/live`, le live tournant seul puisque le babyphone est en service. Laisser le live ouvert **10 minutes** sans toucher l'écran : il reste allumé (l'écran gardé allumé), et l'image ne s'est pas figée. Le zoom : le pincement monte à 4x, le glissement déplace l'image sans découvrir le fond, le double toucher revient à 1x, le titre et les boutons ne bougent pas ; le zoom revient à 1x à la rotation. En portrait, l'iPad Pro 11 pouces (834 px de large) montre la disposition du téléphone : le noter.
 
-6. **Chrome sur le PC : la notification est affichée par le service worker, son clic ouvre `/live`.** Dans Google Chrome, ouvrir `https://sentinelle.<domaine>.fr:8443/` (l'HTTPS est nécessaire au service worker), premier lancement : « Installer » s'il est proposé, le nom « PC », « Activer » puis autoriser. Provoquer une alerte (étape 4) : la notification apparaît, **c'est le service worker qui l'affiche** (Chrome le lance pour un push). Cliquer dessus avec l'app ouverte sur Téléphones : le même onglet passe sur `/live`, sans second onglet ; l'app fermée : une fenêtre s'ouvre sur `/live`.
+6. **Chrome sur le PC : la notification est affichée par le service worker, son clic ouvre `/live`.** Dans Google Chrome, ouvrir `https://sentinelle.<domaine>.fr/` (l'HTTPS est nécessaire au service worker), premier lancement : « Installer » s'il est proposé, le nom « PC », « Activer » puis autoriser. Provoquer une alerte (étape 4) : la notification apparaît, **c'est le service worker qui l'affiche** (Chrome le lance pour un push). Cliquer dessus avec l'app ouverte sur Téléphones : le même onglet passe sur `/live`, sans second onglet ; l'app fermée : une fenêtre s'ouvre sur `/live`.
 
 7. **Coupures.** La Sieste en cours, l'iPhone sur le live (l'app touchée au moins une fois, pour que l'alarme puisse sonner). Pour chaque coupure, chronométrer et noter ; à chaque retour, vérifier que la reconnexion se fait **seule**.
    - *Le Wi-Fi de l'iPhone coupé* (mode avion, ou Wi-Fi coupé sans 4G) : « Cet appareil n'a plus de réseau. Vérifie son Wi-Fi. ». Au retour, le message disparaît et le live repart.
@@ -276,12 +283,12 @@ La procédure est réussie quand :
 ## Points d'attention
 
 - **Ce qui a été essayé.** Par l'auteur le 2026-12-09, dans Brave : le service worker (cache, hors réseau, notification simulée, mise à jour), les notifications réelles (avec le réglage de Brave), l'ouverture, la mise en place avec le test du micro, la Sieste, la Surveillance, « Terminer », le bandeau d'un changement venu d'ailleurs, la caméra et le micro en panne, `just web` arrêté, le live (Jour / Nuit, son, disposition, reprise après un arrêt de go2rtc). **Pas d'essai à la main enregistré** pour le zoom au doigt (reporté au livrable, iPhone et iPad : étape 5) ni pour Téléphones et Réglages (étape A8). **La partie B n'a pas été rejouée** : aucune commande de cette partie n'est présentée comme vérifiée.
-- **L'adresse de l'app est son origine** : le nom de domaine et le port 8443, comme pour les notifications. Le service worker, les notifications et le Wake Lock exigent le HTTPS (`localhost` sur le PC). Le certificat Let's Encrypt dure 90 jours, sans renouvellement automatique avant le lot 7.
+- **L'adresse de l'app est son origine** : le nom de domaine, sans port depuis le lot 7 (il y avait `:8443` avant, et l'app est à réinstaller une fois sur chaque appareil à ce changement d'adresse), comme pour les notifications. Le service worker, les notifications et le Wake Lock exigent le HTTPS (`localhost` sur le PC). Le certificat Let's Encrypt se renouvelle seul depuis le lot 7 (il durait 90 jours, sans renouvellement, avant).
 - **Un iPhone et un iPad installent depuis Safari** : Brave ne sait pas installer une app web sous iOS, et l'app installée a son propre stockage (le premier lancement y recommence).
 - **Le son après une alerte touchée sur iPhone** : un toucher de notification ne compte sans doute pas comme un geste pour le son ; on s'attend à « Toucher pour le son ».
 - **L'alarme demande un toucher** depuis l'ouverture de l'app, sinon elle est visuelle ; **app cachée ou écran verrouillé, ni message ni alarme** (F-45, V2). Garder l'écran de l'iPhone allumé pendant les mesures de coupure.
 - **Brave** demande « Utiliser les services Google pour la messagerie Push » (`brave://settings/privacy`) pour le Web Push ; Edge est refusé par le back (entrée 26 du backlog).
-- **`npm run dev` n'a pas de service worker** : les notifications y sont « non prises en charge ». Pour essayer le service worker, `npm run build` puis `just web`.
+- **`npm run dev` n'a pas de service worker** : les notifications y sont « non prises en charge ». Pour essayer le service worker, `npm run build` puis `npm run preview` (depuis le lot 7 : `just web` ne sert plus l'app).
 - **Le délai de 2 min du démarrage court depuis l'allumage du Pi**, pas depuis le lancement du web : lancer les programmes vite après un redémarrage (`docs/runbooks/tester-le-live-sur-le-pi.md`).
 - **L'API n'est pas protégée avant le lot 8** : pendant l'essai, toute personne sur le réseau local peut ouvrir l'app et agir.
 - **Les journaux INFO du web n'apparaissent pas sous Uvicorn** avant le lot 11 : l'état se lit par `/api/state` ou dans l'app.

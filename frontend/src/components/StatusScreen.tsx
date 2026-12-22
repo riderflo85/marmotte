@@ -16,6 +16,7 @@ import { formatDuration, hasValidRecipient, isInService, modeTitle, remainingSec
 import { useBabyphoneState, useNow, useStreamSnapshot } from "../state/hooks.ts";
 import { noteOwnModeAction } from "../state/ownActions.ts";
 import { isOldState, isReconnecting } from "../state/stateStream.ts";
+import { certificateText } from "./certificateText.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { MicTest } from "./MicTest.tsx";
 import styles from "./StatusScreen.module.css";
@@ -163,6 +164,18 @@ function NoRecipientAlert() {
       <Link to="/phones" className={styles.bigAlertLink}>
         Voir les téléphones
       </Link>
+    </section>
+  );
+}
+
+/**
+ * The certificate that should have been renewed already: the address of the babyphone will stop opening in `days` days.
+ * A warning, not the loud alert of the missing recipient: the live and the alerts still work today.
+ */
+function CertificateAlert({ days }: { days: number }) {
+  return (
+    <section className={styles.warning} aria-label="Certificat">
+      <p className={styles.warningTitle}>{certificateText(days)}</p>
     </section>
   );
 }
@@ -377,6 +390,9 @@ export function StatusScreen() {
           <IndicatorItem label="Réseau" indicator={networkIndicator(state.network.status)} />
         </ul>
         {!hasValidRecipient(state) && <NoRecipientAlert />}
+        {state.certificate.renewal_late && state.certificate.expires_in_days !== null && (
+          <CertificateAlert days={state.certificate.expires_in_days} />
+        )}
         <MicSection failed={isMicFailed(state.mic.status)} />
         {cameraFailedUnaccepted && <CameraSection />}
         <Actions state={state} showLiveLink={!wide} />

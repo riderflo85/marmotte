@@ -70,6 +70,9 @@ class NotificationKind(StrEnum):
     MIC_RESTORED = "mic_restored"
     MIC_RESTORED_SILENT = "mic_restored_silent"
     RECIPIENT_ADDED = "recipient_added"
+    CERTIFICATE_LATE = "certificate_late"
+    CERTIFICATE_EXPIRED = "certificate_expired"
+    NAME_NOT_UPDATED = "name_not_updated"
 
 
 class ComponentStatus(StrEnum):

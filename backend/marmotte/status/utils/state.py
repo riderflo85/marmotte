@@ -12,6 +12,7 @@ from marmotte.modes.models import ModeState
 from marmotte.modes.utils.machine import countdown_remaining_s
 from marmotte.modes.utils.machine import effective_mode
 from marmotte.modes.utils.machine import startup_remaining_s
+from marmotte.naming.utils.certificate import CertificateStatus
 from marmotte.phones.models import Phone
 from marmotte.phones.schemas import phones_out
 from marmotte.phones.utils.recipients import launch_refusal
@@ -19,6 +20,7 @@ from marmotte.preferences.models import Preferences
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.runtime import read_live
 from marmotte.status.schemas import CameraOut
+from marmotte.status.schemas import CertificateOut
 from marmotte.status.schemas import MicOut
 from marmotte.status.schemas import MicTestOut
 from marmotte.status.schemas import NetworkOut
@@ -67,8 +69,8 @@ def build_state(runtime: WebRuntime) -> StateOut:
 
     The exceptions are ``ModeState.load()`` and ``Preferences.load()``, which would create their row if it were
     missing (the migration normally creates them). The boot clock is read once, so that the mode and the durations
-    agree. The state of the camera and of the network comes from the probes; the simulated ones may create the
-    simulation file of the run folder, if it is missing.
+    agree. The state of the camera and of the network comes from the probes, and the one of the certificate from its
+    watcher; the simulated ones may create the simulation file of the run folder, if it is missing.
     """
     boot = runtime.boot_clock.read()
     live = read_live(runtime, boot)
@@ -77,6 +79,7 @@ def build_state(runtime: WebRuntime) -> StateOut:
     mode = effective_mode(snapshot, boot)
     mic = mic_status(live, row.mic_test_failed)
     recipient_refusal = launch_refusal()
+    certificate = CertificateStatus() if runtime.certificate_watcher is None else runtime.certificate_watcher.status()
     return StateOut(
         mode=mode,
         service=snapshot.service,
@@ -90,6 +93,7 @@ def build_state(runtime: WebRuntime) -> StateOut:
             day_night=DayNight(Preferences.load().day_night),
         ),
         network=NetworkOut(status=runtime.network.status()),
+        certificate=CertificateOut(expires_in_days=certificate.expires_in_days, renewal_late=certificate.renewal_late),
         recipients=phones_out(list(Phone.objects.order_by("id"))),
         sieste_blocked_by=sieste_blocked_by(mode, mic, recipient_refusal),
         silent_blocked_by=silent_blocked_by(mode, recipient_refusal),

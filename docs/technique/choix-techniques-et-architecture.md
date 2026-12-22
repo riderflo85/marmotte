@@ -178,6 +178,8 @@ La partie système pourra passer **en lecture seule** pour limiter les dégâts 
 
 Les services tournent sous un utilisateur dédié sans privilèges, avec les seuls accès nécessaires (caméra, son, I²C, GPIO, pilotage de NetworkManager).
 
+*Amendé le 2026-12-20 (construction du lot 7, D122)* : **nginx** (paquet de Debian, ports 80 et 443) s'ajoute aux services : il sert l'app construite, relaie `/api` vers `marmotte-web` (Uvicorn n'écoute plus que sur `127.0.0.1:8000`) et porte les protections contre les abus ; le **pare-feu nftables** (table `inet marmotte`, qui ne touche jamais à SSH) les complète. La ligne « Script de NetworkManager (dispatcher) » ne s'applique plus : la mise à jour du nom est une tâche `asyncio` de `marmotte-web` (`NameWatcher`, module `naming`), de la même forme que la surveillance de la caméra ; sans elle, rien à simuler sur le PC, deux unités système en root de plus et un fichier d'état entre processus. La tâche certbot est la minuterie `marmotte-certbot.timer` (2 minutes après le démarrage, puis deux fois par jour). Les services systemd de Marmotte eux-mêmes restent au lot 11 : au lot 7, le web, la détection et les notifications se lancent à la main. Détail : `docs/features/nom-et-https.md`.
+
 ### 6.4 Construction de l'image
 
 Un **seul script de préparation du système** (P64) installe les paquets, go2rtc, les services, la configuration ALSA et NetworkManager. Il sert à la fois :
@@ -332,6 +334,8 @@ Détail et réglages : `docs/features/notifications.md`.
 *Amendé le 2026-11-30 (conception du lot 4, D100 à D108, P74)* : la machine à états des modes devient : **démarrage** (attente du réseau, de la caméra et du micro, au plus ~2 min ; test automatique du micro) → **mise en place** (le babyphone attend un parent : cadrage avec le live, test du micro avec un bruit, choix du mode ; elle peut être passée) → **compte à rebours** lancé par le parent (durée réglable, 30 s par défaut) → **Sieste**. La **Surveillance silencieuse** est un mode séparé : elle se lance sans compte à rebours ni mise en place, et n'a **pas de durée** (D108, le retour automatique en Sieste de D32 est retiré pour la V1). « **Terminer la sieste** » ou « **Terminer la surveillance** » ramène à la mise en place. Après un redémarrage, le babyphone remet le **mode en service** : la Sieste après le test automatique du micro et le compte à rebours, la Surveillance tout de suite, chacune avec sa notification ; s'il n'était pas en service, il attend la mise en place. **Au moins un destinataire** tant que le babyphone est en service ; lancer un mode sans destinataire est refusé (D107). **Micro en panne** : Sieste impossible, notification en priorité haute, seule la Surveillance peut être lancée ; quand le micro revient, la Sieste retrouve ses alertes, la Surveillance reste en Surveillance. **Caméra en panne** : avertissement dans l'app, que le parent peut accepter ; la Sieste continue. Les étapes de la mise en place sont gérées par l'app ; le flux temps réel porte l'état du micro, de la caméra et du réseau, le résultat des tests du micro et le niveau du son pendant le test avec le parent. Spec : F-11 à F-14, F-32, F-56 à F-60.
 
 *Amendé le 2026-12-08 (conception du lot 6, P60)* : `marmotte-web` sert l'app construite par des **vues Django** (module `marmotte/webapp/`, dossier `MARMOTTE_FRONTEND_DIR`, par défaut `frontend/dist` du dépôt), pas par WhiteNoise, dont l'intergiciel synchrone se placerait devant le flux SSE. `/assets/*` (noms à empreinte) est gardé un an ; `index.html`, `sw.js` et le manifeste ne le sont pas ; toute autre adresse hors de `/api/`, `/push-test/`, `/live-test/` et `/admin/` rend `index.html` (les routes de l'app) ; l'app non construite répond 503. L'app et l'API partagent une origine : ni CORS ni second serveur. Le schéma OpenAPI est exporté par `manage.py export_api_schema` dans `frontend/openapi.json` (versionné, que la CI compare), avec des noms de route courts (le nom de la fonction de vue). La notification de test part à tous les appareils dont l'abonnement est valide et ouvre `/`.
+*Amendé le 2026-12-20 (construction du lot 7, D122)* : le module `webapp` et `MARMOTTE_FRONTEND_DIR` sont **retirés** : nginx sert l'app construite (`/srv/marmotte/frontend/`, où `just deploy` l'envoie) avec les mêmes règles (cache, 404 sous `/assets/`, `index.html` pour une route de l'app), et le web ne sert plus aucune page de l'app. L'app et l'API gardent une origine : nginx relaie `/api`. Sur le PC, l'app construite s'essaie avec `npm run preview` (port 4173).
+
 *Amendé le 2026-12-10 (construction du lot 6)* : un fichier absent sous `/assets/` donne 404 et non `index.html` (un vieil onglet qui demande un script à empreinte disparu ne doit pas recevoir une page HTML), et `index.html` est toujours servi sans cache. Les fichiers sont lus en entier, pas en flux (petits ; un flux synchrone sous ASGI est tamponné par Django). Le module est provisoire : le lot 7 choisit un vrai serveur web (nginx ou Caddy) et le retire si possible (§ 21, D121).
 
 ### 9.3 Données (esquisse)
@@ -384,6 +388,17 @@ Depuis l'app, à la maison, on enregistre le Wi-Fi des grands-parents et le **pa
 - **Ce que voient les tiers** : Infomaniak voit le nom, l'IP privée du moment et l'IP publique du lieu lors des mises à jour ; Let's Encrypt voit le nom ; le nom est public (journaux de certificats). Personne ne voit l'image, le son ou le contenu des notifications.
 - **Risques acceptés** : si internet tombe sur le lieu, le téléphone ne trouve plus le Pi après environ une minute (les notifications tombent aussi) ; certains réseaux refusent un nom public qui pointe vers une IP privée (protection « DNS rebinding »). **Test obligatoire avant d'écrire le code** (D65) ; parades sur le téléphone : « DNS privé » sur Android, profil DNS sur iPhone.
 - **V2** : le nom pointera vers l'adresse fixe du Pi dans le tunnel WireGuard, sans plus de mise à jour.
+
+*Amendé le 2026-12-20 (construction du lot 7, D121 à D126)* : ce que le lot 7 fait de cette section (détail : `docs/features/nom-et-https.md`).
+
+- **Qui sert le HTTPS** : nginx, sur le port 443, sans numéro de port dans l'adresse (`https://sentinelle.<domaine>.fr`). Le nom du site vient du `.env` du Pi (`MARMOTTE_APP_URL`), jamais du dépôt.
+- **Le nom suit l'adresse du Pi** par `NameWatcher`, une tâche du web, et non par un script de NetworkManager : elle lit l'adresse du Pi toutes les 2 s, corrige l'enregistrement `A` chez Infomaniak quand le réseau a vraiment changé (TTL de 60 s), et relance go2rtc, qui n'ouvre ses sockets que sur les adresses présentes à son démarrage. Le sous-domaine est `sentinelle` et non `bebe` (P39 : un nom neutre). Les enregistrements sont retrouvés par leur nom, pas par un identifiant écrit en dur. *Amendé le 2026-12-22* : go2rtc n'est relancé que si l'IPv4 du Pi change.
+- **Le partage de connexion d'un téléphone** (D125) : sur un réseau avec un DNS64 (un opérateur en IPv6 seul), l'appareil enverrait ses paquets à l'opérateur pour un nom sans adresse IPv6 ; le nom publie donc aussi l'adresse **IPv6** du Pi (enregistrement `AAAA`), que le pare-feu limite au même réseau par un seul saut (`hoplimit`). À la maison, l'adresse IPv6 de la box n'est jamais publiée. Les essais l'ont confirmé (D132 : `AAAA` avec un DNS64 seulement, diffusion d'environ 2 minutes, parfois plus) ; chiffres dans `docs/plans/resultats-tests-prealables.md`, « Lot 7 ».
+- **certbot** est installé par `uv` à version fixée (5.10.0, extension 0.3.3 : celle de Debian appelle l'ancienne API d'Infomaniak), et renouvelé par une minuterie systemd qui a sa chance à **chaque démarrage** (le Pi est souvent éteint) ; nginx n'est rechargé que si le certificat a changé. Le premier certificat s'obtient à la main, une fois.
+- **Les pannes se disent** (D123) : un certificat dont le renouvellement est en retard (moins d'un cinquième de sa durée) est dit dans l'app et par notification (au plus une par semaine) ; un nom qui reste faux 5 minutes est dit par notification. L'affichage d'une **heure non synchronisée** vient au lot 10 (D126).
+- **Protections** (D124) : limites **par adresse** dans nginx et nftables, jamais une limite commune à tous ; les 6 appareils exactement viennent au lot 8, avec l'appairage.
+- **Risque nouveau** : le nom d'un site qui change de port (`:8443` devient 443) change l'origine : l'app et ses notifications sont à refaire une fois sur chaque appareil.
+- **Pas de HSTS** : il interdirait de passer outre un certificat expiré, seul recours ce jour-là. HTTP/2 reste éteint (le navigateur pourrait garder une connexion morte vers l'ancienne adresse).
 
 L'explication pas à pas de ce mécanisme est au § 10.7 des notes (« Option A expliquée simplement »).
 
@@ -542,6 +557,7 @@ sequenceDiagram
 
 1. On branche le babyphone. Il essaie l'Ethernet, puis les réseaux connus (dont ceux ajoutés à l'avance, P46).
 2. Il obtient une adresse ; le script de NetworkManager met à jour le nom chez Infomaniak.
+   *Amendé le 2026-12-20 (lot 7)* : c'est `NameWatcher`, une tâche de `marmotte-web`, qui voit l'adresse changer (lue deux fois de suite), corrige le nom chez Infomaniak et relance go2rtc ; sur un réseau avec un DNS64 (le partage de connexion d'un opérateur en IPv6 seul), l'adresse IPv6 est publiée aussi. Le téléphone peut mettre plus que les 60 s de son cache à retrouver le babyphone : un changement d'adresse peut faire sonner l'alarme de l'app, qui part au bout de 2 minutes (D132 ; mesures dans `docs/plans/resultats-tests-prealables.md`, « Lot 7 », « Livrable »). *Amendé le 2026-12-22* : go2rtc n'est relancé que si l'IPv4 du Pi change.
 3. Quand caméra, micro et réseau sont prêts, le compte à rebours de 30 s démarre ; le live est déjà disponible pour orienter la caméra (P20).
    *Amendé le 2026-11-30 (D100, D101)* : le babyphone attend que caméra, micro et réseau soient prêts, au plus ~2 min. Un parent fait alors la **mise en place** dans l'app : cadrage avec le live, test du micro avec un bruit, puis choix du mode. Il peut aussi la passer.
 4. Le babyphone passe en **Sieste**.
@@ -555,11 +571,13 @@ sequenceDiagram
 | Destination | Ce qui part | Quand |
 |---|---|---|
 | Services push d'**Apple** et de **Google** | Notifications **chiffrées de bout en bout** (RFC 8291) ; Apple et Google voient seulement qu'une notification a été envoyée | À chaque notification |
-| **Infomaniak** (DNS du domaine) | Le nom et l'IP privée du moment ; l'IP publique du lieu est visible lors de l'appel | À chaque changement de réseau |
+| **Infomaniak** (DNS du domaine) | Le nom et l'IP privée du moment (et l'IPv6 sur un réseau avec un DNS64) ; l'IP publique du lieu est visible lors de l'appel | À chaque changement de réseau |
 | **Let's Encrypt** | Le nom, les demandes de certificat | Tous les ~60 jours |
 | **GitHub** | Vérification et téléchargement des versions | À la demande et à une fréquence à définir |
 | **Serveurs de temps** (NTP) | Demande de l'heure | Au démarrage ; voir § 20 |
 | **Personne** | Image, son, contenu des notifications, données de température | Jamais |
+
+*Amendé le 2026-12-20 (lot 7)* : le rythme du certificat dépend de sa durée (64 jours à partir du 2027-02-10, 45 jours à partir du 2028-02-16) : certbot renouvelle quand il reste un tiers de la durée, soit tous les ~43 jours puis tous les ~30 jours ; aucune durée n'est écrite en dur. `NameWatcher` n'appelle Infomaniak que quand le réseau change (aucun appel tant que l'adresse ne bouge pas). Le web ne lit le certificat servi que sur la machine (`127.0.0.1:443`) : rien ne sort pour le vérifier.
 
 ---
 
@@ -661,6 +679,8 @@ Ces points sont des détails d'implémentation, à trancher pendant la construct
 - Qui sert le HTTPS sur le Pi : Uvicorn directement, ou un proxy (ex. Caddy) devant Django et go2rtc ; comment les fichiers de l'app sont servis.
 
   *Amendé le 2026-12-08 (construction du lot 6)* : en attendant, des vues Django servent l'app construite (module `webapp`). Le choix entre nginx et Caddy est à trancher avec l'auteur au lot 7, pour le Pi comme pour le PC, et le module `webapp` sera retiré si le serveur choisi le rend inutile (plan directeur, § 1).
+
+  *Amendé le 2026-12-20 (lot 7, D122)* : tranché avec l'auteur : **nginx et certbot** (contre Caddy avec certbot, et Caddy compilé avec le module Infomaniak), et le module `webapp` est retiré (voir § 6.3 et § 9.2). go2rtc n'est pas derrière nginx : son port WebRTC 8555 est ouvert directement, son API reste sur `127.0.0.1`.
 - Les canaux locaux entre les services (socket Unix, requêtes HTTP locales, base SQLite…), dans le respect de la file d'envoi et du filet du § 8.3.
 - L'endroit où vit la logique réseau et le service qui surveille le bouton de réinitialisation, en suivant la préférence de l'auteur pour des services séparés (D82).
 - Les valeurs exactes des seuils de détection (bruit de fond, filet, taille de la fenêtre glissante, pause anti-rafale par défaut), à régler avec le banc d'essai.

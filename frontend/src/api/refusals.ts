@@ -6,6 +6,9 @@ const GENERIC_TEXT = "Le babyphone a refusé. Réessaie.";
 /** The `code` the API gives when an object is missing (404): it is not a `RefusalCode`. */
 const NOT_FOUND_CODE = "not_found";
 
+/** The `code` that nginx gives when an address sends too much (429): it is not a `RefusalCode`, since nginx answers. */
+const TOO_MANY_REQUESTS_CODE = "too_many_requests";
+
 function isRefusalCode(code: string): code is RefusalCode {
   return (Object.values(RefusalCode) as string[]).includes(code);
 }
@@ -53,6 +56,9 @@ export function refusalText(code: string): string {
   }
   if (code === NOT_FOUND_CODE) {
     return "Introuvable : la liste a peut-être changé.";
+  }
+  if (code === TOO_MANY_REQUESTS_CODE) {
+    return "Trop de demandes, réessaie dans quelques secondes.";
   }
   return GENERIC_TEXT;
 }

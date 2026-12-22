@@ -17,6 +17,8 @@ L'auteur a fait les tests sur le Pi de développement les 22 et 23 novembre 2026
 
 La règle d'arrêt n'a jamais été déclenchée.
 
+*Ajouté le 2026-12-22 (lot 7)* : le livrable « nom et HTTPS » est réussi sur le Pi. Deux défauts hors lot restent ouverts : la caméra se fige quand le Pi émet en Wi-Fi 2,4 GHz (entrée 39 du backlog) et l'alerte de pleur part environ 20 s après le début du pleur au vrai micro (entrée 40). Détail : section « Lot 7 : nom et HTTPS », « Livrable ».
+
 ## Tâche 1 : achats
 
 - **Micro** : 3 INMP441, broches à souder.
@@ -164,24 +166,29 @@ Mis à jour dans `docs/technique/choix-techniques-et-architecture.md` : § 5, 7.
 - **Lot 7** (nom et HTTPS) :
   - sous-domaine `sentinelle` ; enregistrement retrouvé par son nom ;
   - le certificat Let's Encrypt du lot 3 a été obtenu à la main (`certbot`, défi DNS-01 par le plugin d'Infomaniak) : le renouvellement automatique reste à écrire.
+  - *Ajouté le 2026-12-22 (lot 7)* : fait (section « Lot 7 : nom et HTTPS », « Livrable »).
+- **Détection** (*ajouté le 2026-12-22, lot 7*) : le délai de l'alerte au vrai micro (environ 20 s, D24 en demande 8) est à expliquer et à corriger (entrée 40 du backlog).
+- **Lot 9** (réseau) et **lot 14** (boîtier) (*ajouté le 2026-12-22, lot 7*) : le Wi-Fi du Pi en 2,4 GHz fige la caméra ; le choix du Wi-Fi et la place de l'antenne et de la nappe en dépendent (entrée 39 du backlog).
 - **Lot 8** (appairage) : F-37 n'est pas garanti avec Apple (section « Lot 3 : notifications (essai sur l'iPhone) ») ; P45, prévenir quand un téléphone destinataire ne s'est pas manifesté depuis longtemps, en s'appuyant sur le renvoi de l'abonnement à chaque ouverture de l'app.
 - **Lot 10** (capteur) : SHT31-D.
-- **Lot 11** (système et mises à jour) : client Mender à installer dans notre image ; la configuration retenue ci-dessous est à reprendre dans le script de préparation. *Ajouté le 2026-12-07 (lot 5)* : la trace `CancelledError` du flux SSE à l'arrêt du web.
+- **Lot 11** (système et mises à jour) : client Mender à installer dans notre image ; la configuration retenue ci-dessous est à reprendre dans le script de préparation. *Ajouté le 2026-12-22 (lot 7)* : le web, la détection et les notifications sont à lancer par systemd (lancés dans des sessions SSH, ils meurent avec elles). *Ajouté le 2026-12-07 (lot 5)* : la trace `CancelledError` du flux SSE à l'arrêt du web.
 - **Lot 14** (boîtier) : fil de commande du filtre IR-Cut.
 
 ## Reste à tester (non bloquant)
 
 | Test | Quand |
 |---|---|
-| Nom du babyphone sur le Wi-Fi d'un autre lieu et sur les partages de connexion des deux téléphones | Par l'auteur, quand l'app saura donner un Wi-Fi au Pi (lot 9), ou plus tôt avec `nmcli` |
+| Nom du babyphone sur le Wi-Fi d'un autre lieu et sur les partages de connexion des deux téléphones | Par l'auteur, quand l'app saura donner un Wi-Fi au Pi (lot 9). *Amendé le 2026-12-21 (lot 7)* : le partage de l'iPhone a été essayé, avec un Mac invité (section « Lot 7 : nom et HTTPS »). Restent le partage de l'autre téléphone (Android) et un autre lieu |
 | Live sur Brave (iPhone) | **Clos** : pas d'essai sur Brave, l'app installée tourne dans le moteur de Safari (D84, décision de l'auteur du 2026-12-02, mention du 2026-12-04) ; le live s'essaie sur Safari (`docs/runbooks/tester-le-live-sur-le-pi.md`) |
 | iCloud Private Relay | Avec un téléphone qui a iCloud+ |
 | Client Mender, mode autonome, retour arrière | Lot 11 |
 | Autres lignes du § 20.1 (portail captif, PWA sur iPhone, partage de connexion de l'iPhone retrouvé, batterie) | Dans leurs lots |
 | Détection avec un vrai bébé, dont un pleur mêlé à une musique ou une berceuse (section « Essai du micro avec des pleurs ») | Par l'auteur, en conditions réelles |
 | Live sur un Android (Chrome) ; niveau du son du live face au lot 0 (section « Lot 5 : live ») | Au lot 6, avec l'app. *Amendé le 2026-12-08 (conception du lot 6)* : l'essai sur un vrai Android passe au dernier lot, avec l'essai final (recette, lot 13), faute d'Android sous la main ; Chrome sur le PC tient lieu du chemin de Google. Le niveau du son se mesure à la livraison du lot 6, avec `volumedetect` (`docs/runbooks/tester-l-app.md`, étape 10) |
-| `rpicam-vid` figé : repart-il seul quand le web remet le préchargement au bout de 30 s ? | Lot 10 (entrée 23 du backlog) |
+| `rpicam-vid` figé : repart-il seul quand le web remet le préchargement au bout de 30 s ? | Lot 10 (entrée 23 du backlog). *Amendé le 2026-12-21 (lot 7)* : vu sur le partage de connexion, sans spectateur, le web remet le préchargement 36 s après le gel et `rpicam-vid` repart 30 s plus tard ; avec des lives ouverts, la vidéo est restée figée environ 7 min (une observation chaque fois, section « Lot 7 : nom et HTTPS »). À confirmer par un essai voulu |
 | Livrable du lot 6, étapes reportées : iPad Pro (côte à côte, écran allumé, zoom), coupures et alarme (bouton silencieux compris), niveau du son du live, reprise du premier lancement après `789ef63` (section « Lot 6 : app ») | Par l'auteur, avec le runbook `docs/runbooks/tester-l-app.md` (partie B, étapes 2, 5, 7, 9 et 10) |
+| Essais du lot 7 restants : adresse `172.20.10.x` du Pi dans la réponse du relais (déduite à la tâche 11, réponse à relire) ; socket UDP 8555 de go2rtc au démarrage du Pi avec l'unité de la branche ; `hlim` du live d'un invité sur le partage (point 2 bis c) ; heure sur le partage ; installation et notifications d'un nouvel appareil pendant une rafale (section « Lot 7 : nom et HTTPS », « Livrable ») | À la prochaine occasion sur le Pi. *Amendé le 2026-12-22 (lot 7)* : au démarrage, relevé le matin, la réponse de go2rtc portait l'UDP 8555 (un seul démarrage, « Livrable ») ; la tenue du live en TCP sur IPv6 avec une caméra stable et le changement d'adresse réel, live ouvert, sont faits |
+| Caméra figée quand le Pi émet en Wi-Fi 2,4 GHz ; délai de l'alerte de pleur au vrai micro | Entrées 39 et 40 du backlog |
 
 ## Configuration retenue
 
@@ -403,7 +410,7 @@ Fait par l'auteur les 4 et 7 décembre 2026, d'après la tâche 10 du plan `docs
   - le niveau du son ;
   - `ss` et la capture des adresses publiques de l'étape 14 (seule la capture STUN a été faite) ;
   - les délais de la caméra à la demande sur le Pi ;
-  - un `rpicam-vid` figé plus de 30 s repart-il seul quand le web remet le préchargement ? Au premier essai, un second « Rouvrir » a ramené l'image et `rpicam-vid`, mais on ne sait pas si un `kill -CONT` avait été lancé avant.
+  - un `rpicam-vid` figé plus de 30 s repart-il seul quand le web remet le préchargement ? Au premier essai, un second « Rouvrir » a ramené l'image et `rpicam-vid`, mais on ne sait pas si un `kill -CONT` avait été lancé avant. *Amendé le 2026-12-21 (lot 7)* : voir la ligne correspondante de « Reste à tester ».
 
 ## Lot 6 : app (livrable sur les appareils)
 
@@ -425,3 +432,151 @@ Fait par l'auteur le 12 décembre 2026, d'après la tâche 18 du plan `docs/plan
 - **F-25** : sur l'iPhone, une alerte touchée ouvre le live avec l'image, et le son vient après un toucher. C'est accepté pour la V1.
 - **Les délais d'une notification** sont d'environ 1 s, test comme alerte.
 - **Reste à faire** (étapes reportées) : l'iPad Pro (côte à côte, écran allumé 10 min, zoom), les coupures (Wi-Fi de l'appareil, câble du Pi avec le message en moins de 30 s et l'alarme à 2 min, go2rtc arrêté), l'alarme avec le bouton silencieux de l'iPhone, le niveau du son du live (`volumedetect`), et la reprise du premier lancement après le correctif `789ef63`. Ces essais suivent les étapes 5, 7, 9 et 10 de la partie B du runbook.
+
+## Lot 7 : nom et HTTPS (essais à la main sur le Pi)
+
+Fait par l'auteur le 21 décembre 2026, d'après la tâche 1 du plan `docs/plans/2026-12-15-lot-7-nom-https.md`. Matériel : le Pi 4 de dev avec la version 0.1.0 déployée (celle du lot 6, avec le module `webapp` : sans les changements de la branche du lot 7, donc sans l'ajout de candidats du relais), un Mac et un iPhone. Deux réseaux : l'après-midi le **partage de connexion de l'iPhone** (le Pi en Wi-Fi sur `172.20.10.3/28`, avec une IPv6 globale, sans aucun profil Wi-Fi de la maison), puis le soir la **box, par câble**. Les sous-sections suivent l'ordre dans lequel chaque sujet a commencé. Le web est lancé comme au lot 5 (Uvicorn en HTTPS sur le port 8443) ; les règles nftables d'essai sont une copie hors du dépôt où `8443` s'ajoute à `443` (`nft -c` puis `nft -f`, sans erreur, SSH resté ouvert). Le filet `systemd-run` de l'étape 1 n'a pas été posé : aucun changement de réseau n'était prévu et le câble en tenait lieu. Sur le partage, le nom `sentinelle.<domaine>.fr` pointait d'abord vers la box (un seul `A`, TTL 60, aucun `AAAA`), et le DNS64 de l'iPhone en tirait un `AAAA` synthétisé (`64:ff9b::…`).
+
+### L'API d'Infomaniak (étape 2)
+
+Mesurée sur un enregistrement d'essai `essai-lot7` (`A`, TTL 60), créé puis supprimé, jamais sur `sentinelle`.
+
+| Appel | Réponse |
+|---|---|
+| Liste de la zone | 200, `{"result":"success","data":[…]}` ; 15 enregistrements |
+| Création (`POST`) | 201 en environ 1,3 s ; `data` est l'enregistrement créé |
+| Lecture d'un enregistrement | 200 ; `data` est l'enregistrement |
+| Correction (`PUT` avec `ttl` et `target`) | 200 en 3,06 s ; `data` est l'enregistrement corrigé |
+| Suppression (`DELETE`) | 200 en environ 1,2 s ; `data` vaut `true` |
+| Lecture d'un enregistrement supprimé | 404, code `dns_record_does_not_exists`, « Dns record does not exists » |
+| Jeton faux | 401, code `not_authorized`, « Not authorized. » |
+| Requête mal formée (`target` absent) | `{"result":"error","error":{"code":"validation_failed","description":"Validation failed","errors":[{"code":"validation_rule_required",…,"context":{"attribute":"target"}}]}}` ; code HTTP non relevé (rien n'a été créé) |
+
+- **Un enregistrement** a les champs `id`, `source`, `target`, `ttl`, `type` et `updated_at` (un entier). `source` est **relatif à la zone** (`sentinelle` ; `.` pour la racine).
+- **Pagination** : aucune vue sur une zone de 15 enregistrements ; `per_page` ignoré.
+- Les fausses réponses de `backend/marmotte/naming/tests/fixtures/infomaniak/` ont pris ces formes (`updated_at`, « Not authorized. »).
+
+### Partage de connexion (étape 5)
+
+Pi sur le partage, go2rtc relancé par l'auteur sur ce réseau (UDP 8555 sur `172.20.10.3` seulement). Après avoir changé le `A` vers `172.20.10.3`, le Pi voit la nouvelle adresse après 81 s (TTL 60).
+
+| Essai | L'app s'ouvre ? | Le live s'ouvre ? En combien de temps ? |
+|---|---|---|
+| `A` seul | **Mac** : non. Le `A` est injoignable (le Mac n'a aucune adresse `172.20.10.x`) et le `AAAA` synthétisé (`64:ff9b::ac14:a03`, un NAT64 qui n'existe nulle part) ne mène nulle part : `curl` dépasse son délai de 20 s. Par l'IPv6 du Pi directement : 200 en 0,66 s. **iPhone** : **faussé** (voir plus bas) | **Non mesuré** : le Mac n'ouvre pas l'app, l'essai de l'iPhone est faussé |
+| `A` et `AAAA` (vers l'IPv6 du Pi), règles nftables chargées | **Mac** : `curl` par le nom, 200 par l'IPv6 du Pi en 0,26 s (la règle `hoplimit` 1 ne gêne pas : le Mac est sur le même lien). **Mac et iPhone** : Safari « mouline » sans aucune requête au web ; l'app s'ouvre sur les deux une fois Safari quitté | Oui sur les deux appareils, **en TCP sur IPv6** ; première image, puis image figée (voir « Gels de la caméra ») ; après trois « Rouvrir », « Caméra indisponible, son seul » et caméra `failed` |
+| `A` et `AAAA`, règles chargées, et `webrtc.candidates: ["172.20.10.3:8555"]` (go2rtc relancé) | Oui : le live a été ouvert sur l'iPhone, puis sur le Mac | Négocié **en TCP sur IPv6** (`prflx`) sur les deux, comme sans la ligne ; **aucune image mesurable**, la caméra était déjà figée avant les ouvertures |
+
+- **L'essai « `A` seul » de l'iPhone est faussé** : Safari disait « connexion au serveur impossible » sans aucune requête dans le journal du web, mais Uvicorn n'écoutait alors qu'en IPv6 (lancé sur `--host ::`, qui pose `IPV6_V6ONLY` ; `--host ""` donne `0.0.0.0` et `[::]`). Web ensuite en double pile : `https://172.20.10.3:8443` fait arriver au web une requête de `172.20.10.1` (réponse 400) : l'iPhone joint donc bien en IPv4 les appareils de son partage. L'essai par le nom n'a pas été refait.
+- **Le Mac est en IPv6 seul sur le partage** : même `/64` que le Pi (il est voisin NDP du Pi), aucune adresse `172.20.10.x`, seulement `192.0.0.2` (l'adresse du CLAT). Hypothèse non vérifiée : l'option DHCP 108 (RFC 8925, « IPv6 seul préféré »), que le Pi sous Linux ignore.
+- **Délai pour voir le `AAAA`** : une fois créé (avant, le `AAAA` était celui que synthétisait le DNS64, TTL 60), le vrai `AAAA` est vu par le Pi après **78 s** et par le Mac après **103 s**. L'étape 6 du plan (attente d'un parent, en 4G) n'a pas été faite comme écrite ; ces deux délais en tiennent lieu.
+- **Safari garde la réponse du DNS64** jusqu'à ce qu'on le quitte. Sur le Mac, une connexion restait en `SYN_SENT` vers l'ancien `AAAA` synthétisé alors que le résolveur du système donnait déjà le vrai `AAAA`. Sur l'iPhone, même symptôme (« mouline », aucune requête au web), cause non relevée.
+
+### Le live
+
+| Situation | Transport vu | Première image, tenue |
+|---|---|---|
+| Partage ; UDP 8555 de go2rtc sur l'IPv4 seulement ; Mac et iPhone en IPv6 vers le Pi | `http+tcp`, candidat `prflx` en IPv6, port TCP 8555 | Voir « Gels de la caméra » ; **tenue du TCP non mesurée** |
+| Box ; go2rtc démarré avant l'adresse, **sans socket UDP 8555** ; iPhone en Wi-Fi à la maison | `http+udp`, `prflx` en IPv6, sur des **ports UDP au hasard** | 0,88 s ; vidéo continue (60 Mo envoyés en environ 2,7 min), aucun gel |
+| Box ; go2rtc relancé (socket UDP 8555 sur l'IPv4 de la box) ; iPhone en Wi-Fi à la maison | `http+udp`, IPv4 (adresse privée de l'iPhone) | 2,02 s ; tient plus de 2 min (46 Mo envoyés), caméra stable |
+
+- **go2rtc n'ouvre jamais son UDP 8555 en IPv6** : `newUDPMux` (`pkg/webrtc/api.go`) forme l'adresse par `fmt.Sprintf("%s:%s", ip, port)`, et une IPv6 sans crochets ne se lie pas. Le journal de 1.9.15 sur le Pi le montre (`listen udp addr=172.20.10.3:8555`, aucune IPv6). Un client en IPv6 seul n'a donc que l'ICE-TCP sur 8555. Le défaut est le même dans le code de 1.10.0, de 1.11.0 et de la branche principale (lu, non essayé).
+- **Sans socket UDP 8555, le live passe en UDP sur un réseau IPv6** (ligne 2 du tableau), sur des ports au hasard. Explication probable : sans `UDPMux`, pion collecte des candidats sur des ports au hasard, IPv6 compris. Avec l'`UDPMux` de 8555, l'IPv6 n'a que le TCP. La règle `udp sport 8555 ip6 hoplimit set 1` ne couvre donc pas ces ports au hasard.
+- **L'adresse `172.16.0.0/12`** : go2rtc retire de ses réponses toute adresse de cette plage (il la prend pour une adresse Docker), celle du partage comprise. Le relais déployé n'a pas l'ajout des candidats. Avec `webrtc.candidates` dans `/var/lib/go2rtc/go2rtc.yaml` (la ligne a été vérifiée par un `grep` après la relance), le live passe pourtant encore en TCP sur IPv6 : la présence du candidat dans la réponse n'a **pas été vérifiée**. Raisonnement, non essayé : le Mac, sans IPv4 sur le partage, ne pourrait pas se servir d'un candidat IPv4. Pour l'iPhone, hypothèse non vérifiée : WebKit sur l'iPhone qui partage ne collecte pas d'adresse sur le pont de son partage.
+- **Ordre de démarrage de go2rtc** : au redémarrage du Pi, go2rtc démarre 5 s avant le bail DHCP d'`eth0` (d'après les horodatages, relevés avant la mise à l'heure du Pi) et n'a **aucun socket UDP 8555**, puisqu'il n'ouvre ses sockets que sur les adresses présentes à son démarrage. L'unité déployée (lot 5) a `After=network.target` ; la branche passe à `After=network-online.target` et ajoute `Wants=network-online.target`, et `NetworkManager-wait-online` a fini au moment du bail : la branche règle ce cas une fois `just prepare-pi` passé (à vérifier à la tâche 11). `NameWatcher` ne relance pas go2rtc à son premier tour, ce qui va avec cet ordre.
+- **Au passage** : après une relance de go2rtc sans spectateur, le préchargement se fait d'abord en son seul (pas de `rpicam-vid`), puis la correction du web remet vidéo et son (`rpicam-vid` démarre, environ 400 Ko/s, stable pendant 40 s). Autour des relances, le web journalise des `ReadTimeout` et `ReadError` sur `PUT` et `DELETE /api/preload`. Une coupure du partage (par un appel sur l'iPhone) rend au Pi les mêmes adresses. Une résolution de `marmotte-dev.local` a échoué une fois (mDNS, passager). À la fin des essais sur le partage, l'API de go2rtc ne répondait plus à l'écoute (cause non relevée).
+
+### Gels de la caméra
+
+La vidéo reçue par go2rtc s'arrête de monter alors que le son continue. **Vus seulement sur le partage de connexion** (Wi-Fi actif), **cause inconnue** ; noté au backlog.
+
+- **Rapporté par l'auteur** : sur le partage, la première image est venue en environ 2 s puis l'image s'est figée, sur les deux appareils (iPhone et Mac) ; l'image n'était pas nette non plus.
+- **Durées avant gel** : 12 s, environ 67 s, environ 2,5 min, environ 3 min, environ 3 min. Entre la veille au soir et le midi du 21, go2rtc n'avait reçu qu'environ 4,4 min de vidéo (web arrêté, personne pour remettre le préchargement).
+- **À l'arrêt** : `rpicam-vid` est vivant mais à 0,3 % de CPU, les octets vidéo reçus par go2rtc restent bloqués (929 666 sur un relevé), les files d'envoi TCP sont à 0, l'alimentation est saine (`throttled=0x0`), rien dans le noyau ni dans le journal de go2rtc. Le symptôme est celui d'un `rpicam-vid` suspendu (`kill -STOP`) du lot 5.
+- **Pas de lien avec un spectateur** : un gel précède de 5 s l'arrivée du premier spectateur ; un autre arrive à 2,5 min sans aucun spectateur. Les coïncidences avec l'ouverture d'un live (3 fois sur 4) étaient fortuites ou un facteur secondaire.
+- **Pas de lien avec le filtre IR-Cut** : une bascule Jour / Nuit (GPIO 17) pendant une surveillance sans spectateur n'a fait aucun à-coup.
+- **Pas de lien avec le TCP** : le gel survient aussi sans spectateur.
+- **Reprise** : sans spectateur, le web remet le préchargement (36 s après le gel), `rpicam-vid` est relancé 30 s plus tard et la vidéo repart ; avec des lives ouverts, la vidéo est restée figée jusqu'à la fin de l'écoute, sans reprise vue (environ 7 min).
+- **Sur la box, par câble** : la caméra est stable depuis le démarrage (`rpicam-vid` pendant plus de 10 min, environ 380 Ko/s, 14 % de CPU).
+- **Logiciel inchangé depuis le lot 5** : derniers paquets installés le 23 novembre 2026 (noyau 6.18.60, `rpicam-apps-lite` 1.15.0 avec `rpicam-apps-core` 1.13.0, `libcamera` 0.7.2). **Pistes** : la nappe de la caméra (le Pi a été transporté depuis), le Wi-Fi actif (le point commun des gels vus).
+- Les mesures du live sur le partage ont été arrêtées à ce stade, faussées par ces gels ; elles sont à refaire avec une caméra stable (tâche 11).
+
+### Diffusion d'une correction (étape 3)
+
+Pi sur la box par câble, `essai-lot7` en TTL 60. Un `dig` toutes les secondes depuis le Mac, à partir de l'appel, d'abord sur le serveur DNS d'Infomaniak qui sert la zone, puis sur la box.
+
+| Opération | Serveur de la zone | Box |
+|---|---|---|
+| Création | 66 s | 1 s de plus que le serveur de la zone |
+| Correction 1 | 69 s | 95 s |
+| Correction 2 | 67 s | 118 s |
+| Correction 3 | 72 s | 119 s |
+
+- Une correction met **environ 1 min 10 à arriver chez Infomaniak, et environ 2 min sur la box** : bien plus que les 18 s du plan. L'alarme sonnera à un changement d'adresse, ce que la doc doit dire. *Amendé le 2026-12-22 (D132)* : elle **peut** sonner, sans certitude (voir « Livrable », point 3). Les causes de ces délais ne sont pas établies.
+
+### Étape 4 : go2rtc sans socket UDP, sur la box
+
+Le plan donne au Pi une autre adresse à la main, rouvre le live, puis relance go2rtc. L'étape a été faite **sur l'état laissé par le démarrage du Pi** (go2rtc sans socket UDP 8555 sur l'adresse du moment, voir « Ordre de démarrage de go2rtc ») : c'est le même mécanisme, sans risquer de perdre le Pi sur le câble. Les mesures sont les lignes 2 et 3 du tableau de la sous-section « Le live ». Le cas du **changement d'adresse** reste à essayer à la tâche 11.
+
+- **Avant la relance de go2rtc** : le plan attendait « pas d'image en UDP » ; on n'a **pas vu** cela. Un réseau avec IPv6 garde le live, en UDP sur IPv6.
+- **Après la relance** (par l'auteur) : l'image est là, en UDP sur IPv4.
+- **Remise en état** (partage puis box) : `A` de `sentinelle` de nouveau vers la box (un seul `A`, TTL 60, aucun `AAAA`, aucun `essai-lot7`), web arrêté, table nftables d'essai effacée par le redémarrage du Pi, `go2rtc.yaml` d'origine remis.
+
+### Décisions de l'étape 7 (21 décembre 2026)
+
+Les quatre décisions de l'auteur sont D129 à D132 du journal : D129, le live des invités en IPv6 seul ; D130, la portée de la règle d'un seul saut ; D131, le `AAAA` ; D132, le reste du tableau. **D131 a été revue le soir même** (voir la ligne « L'étape 6 dépasse 2 minutes »).
+
+| Résultat (plan) | Constat | Décision de l'auteur |
+|---|---|---|
+| L'app s'ouvre partout avec `A` seul | Non : le Mac en IPv6 seul ne l'ouvre pas ; iPhone non mesuré (essai faussé) | Plan inchangé : `AAAA`, test du DNS64 et règle d'un seul saut gardés (D132) |
+| L'app ne s'ouvre chez un invité qu'avec `AAAA` | Oui, pour le Mac | Plan inchangé (D132) |
+| La règle d'un seul saut bloque un invité | Non : le Mac, sur le même lien, joint le Pi règles chargées. Mais le live peut passer par des ports UDP au hasard, qu'une règle sur `udp sport 8555` ne couvre pas | Règle gardée, et **elle vise tout go2rtc** : `meta skuid` de l'utilisateur go2rtc dans la chaîne `output`, plus seulement le port 8555 (D130) ; le reste de la règle est gardé (D132) |
+| Le live s'ouvre sans `candidates` (par IPv6) | Oui, en TCP sur IPv6 (tenue non mesurée) | Garder l'ajout du relais (tâche 2), un opérateur en IPv4 seul n'ayant pas ce secours (D132). **Rien ne change maintenant pour l'IPv6 seul** : mesurer la tenue du TCP à la tâche 11, sur le partage et avec une caméra stable ; sinon des ports UDP d'une plage fixe (`listen: ":8555/tcp"` et `filters.udp_ports`, règles nftables étendues) (D129) |
+| Le live ne s'ouvre dans aucun cas | Non : il s'ouvre dans tous les cas essayés (TCP sur IPv6, UDP sur IPv6, UDP sur IPv4) | — |
+| L'étape 6 dépasse 2 minutes | Non pour le délai du DNS (78 s au Pi, 103 s au Mac, sous 2 min) ; mais Safari garde l'ancienne réponse jusqu'à ce qu'on le quitte | **`AAAA` publié seulement sur un réseau avec DNS64**, comme avant (D131, revue le même soir : l'auteur avait d'abord retenu un `AAAA` permanent, puis l'a écarté parce qu'il ne règle pas le cas de Safari et publierait l'IPv6 de la maison dans le DNS public ; la doc dit de quitter l'app ou Safari au bout de 2 minutes) |
+| Diffusion (étape 3) de plus de 18 s | Oui : environ 1 min 10 chez Infomaniak, environ 2 min sur la box | À écrire dans la doc : un changement d'adresse met environ 2 min à arriver, l'alarme sonnera à ce moment (D132). *Amendée le 2026-12-22* : elle **peut** sonner, sans certitude ; sur la box, retour après 1 min 47 s, sous les 2 minutes de l'alarme, qui n'a pas sonné, et la diffusion du nom tombe autour de ce seuil (« Livrable », point 3) |
+
+La règle nftables est faite (`34c5c9b`). Le `AAAA` ne change pas dans le code. Ces décisions sont portées par `docs/features/nom-et-https.md`.
+
+### Non mesuré
+
+*Amendé le 2026-12-22* : état au soir de la tâche 1. La suite est dans « Livrable » ci-dessous, cause probable des gels comprise.
+
+- **Faute d'essai** : Android ; l'essai « `A` seul » de l'iPhone (faussé, non refait) ; l'étape 6 telle qu'écrite (en 4G) ; les relevés prévus à l'étape 5 sur le partage (`getent ahostsv6 ipv4only.arpa`, `timedatectl`), dont les résultats n'ont pas été notés.
+- **À la tâche 11** : la tenue du live en TCP sur IPv6 ; la présence de `172.20.10.3` dans la réponse de go2rtc quand `candidates` est posé (à la tâche 11, avec l'ajout du relais : déduite, réponse non relue, « Livrable », point 4) ; un changement d'adresse réel du Pi, live ouvert ; le démarrage de go2rtc avec l'unité de la branche, après `just prepare-pi`.
+- **Sans cause établie** : les gels de la caméra (on ne sait pas non plus si le Wi-Fi était actif pendant les essais sur la box) et les délais de diffusion.
+
+### Livrable (tâche 11, 21 et 22 décembre 2026)
+
+Fait par l'auteur sur le Pi avec la branche déployée (`just prepare-pi` puis `just deploy`, `.env` sans port), d'après `docs/runbooks/tester-le-nom-et-le-https.md`, avec un iPhone et un Mac (Chrome). Contrôles de départ bons : nginx, nftables, go2rtc et la minuterie de certbot actifs, 80, 443 et 8555 ouverts en IPv4 et IPv6, `http` en 301, `/api/health` 200 par nginx, Uvicorn sur `127.0.0.1:8000` seulement, `A` à l'adresse du Pi et aucun `AAAA` sur la box.
+
+Le Pi n'avait **aucun Wi-Fi de la maison** (Ethernet et profil du partage seulement) : les points 2 à 4 ont été adaptés (filet : rebrancher le câble). Passer le Mac sur le partage a coupé les trois sessions SSH, et le web, la détection et les notifications sont **morts avec elles** ; ils ont été relancés détachés (`setsid nohup`).
+
+| Point | Fait | Résultat et délais |
+|---|---|---|
+| 1. Box | App réinstallée sur l'iPhone, ouverte aussi sur le Mac ; pleur enregistré devant le micro ; live | **Réussi.** Alerte reçue par les deux téléphones (envoi en 139 et 161 ms) ; première image en 2 s environ sur l'iPhone, 1 s sur le Mac |
+| 4. Câble retiré (Pi sur le partage et en Ethernet, puis câble débranché) | Relevé toutes les 2 s | **Réussi.** go2rtc relancé par le web 11 s après, sans geste, UDP 8555 sur l'adresse `172.20.10.x` ; vidéo de la caméra revenue 36 s plus tard environ ; `A` et `AAAA` justes chez Infomaniak en 2 min 4 s au plus ; nouvel `A` au résolveur du partage en **2 min 25 s** (le `AAAA` y était encore celui du DNS64 à 3 min 12 s). Le Mac n'a pas joint le Pi pendant environ 7 min (ni mDNS, ni IPv6 du même `/64`), cause non établie. Une session de l'iPhone qui partage s'est établie en UDP depuis `172.20.10.1` (2,4 GHz : son reçu, image figée par la caméra) ; on en déduit que l'adresse `172.20.10.x` du Pi était dans la réponse du relais, qui n'a pas été relue. Câble rebranché : go2rtc relancé **deux fois** à 8 s d'écart ; délai de retour du nom non relevé |
+| 2. Partage, live en **5 GHz** | Partage relancé sans « Maximiser la compatibilité » ; live sur l'iPhone qui partage et sur le Mac invité (IPv6 seul) | **Réussi.** Première image en moins de 1 s ; toutes les sessions en **TCP sur IPv6** (`prflx`) ; caméra stable ; la session du Mac a tenu **9 min 19 s**, jusqu'à un geste de l'auteur : le TCP tient (D129). Au raccrochage du Pi, go2rtc relancé **deux fois** à 6 s d'écart (caméra revenue 35-40 s après la dernière relance) ; le Mac n'a pas joint le Pi en IPv6 pendant environ 1 min 30, cause non établie |
+| 2 bis a. Utilisateur `go2rtc` | Datagramme UDP IPv6 vers `2001:db8::1` | **Réussi** : `hlim 1` pour `go2rtc`, `hlim 64` pour le témoin `root` |
+| 2 bis b. SYN-ACK à cookie | `tcp_syncookies=2` (puis remis à 1), capture dans les deux sens | **Réussi** : SYN entrant `hlim 64`, SYN-ACK `[S.E]` et FIN `hlim 1`. Une première capture en `-Q out` n'avait pas vu le SYN-ACK (cause non trouvée) |
+| 2 bis c. Live d'un invité sur le partage | Sauté | a et b couvrent les deux règles ; il demandait le Wi-Fi rallumé |
+| 3. Adresse changée en pleine Sieste, live ouvert (par le câble, radio Wi-Fi coupée) | Autre bail dans la box, `down` puis `up` du profil Ethernet, détachés | **Réussi, sans geste.** Nouvelle adresse en 7 s ; go2rtc relancé une fois, en 11 s ; vidéo de la caméra revenue en 51 s ; résolveur de la box : nouvelle adresse en 85 s, puis alternance avec l'ancienne jusqu'à 1 min 50 s ; `/api/health` par le nom en échec pendant **1 min 47 s** ; live de l'iPhone revenu en **2 min 4 s**. **Pas d'alarme** ; la caméra n'est pas passée par « en panne » ; l'app a montré le Pi « injoignable » |
+| 5. Renouvellement | À blanc, puis forcé avec le live ouvert | **Réussi.** À blanc hors terminal : 10 min, dont **7 min 37 s d'attente au hasard** de certbot et 2 min de propagation DNS. Forcé : numéro de série changé, fichier témoin effacé, `marmotte-certbot.service` en succès, live jamais coupé. Après redémarrage, l'état donne 89 jours, `renewal_late` faux |
+| 6. Heure | `sudo reboot`, sur la box | **Réussi.** Horloge en retard d'environ 13 s au réveil, **synchronisée 37 s après l'allumage** (timesyncd) ; NTP actif ; nginx, go2rtc, nftables et la minuterie actifs ; Sieste reprise, micro et caméra bons. Partage non essayé (radio coupée ; l'heure ne dépend pas du réseau) |
+| 7. Jeton faux | Jeton inventé, puis adresse changée ; bon jeton remis | **Réussi.** go2rtc relancé en 6 s ; `DnsRefused: … HTTP 401`, au plus une ligne par minute ; zone inchangée ; **une** notification après **5 min 7 s**, sur les deux téléphones. Bon jeton : zone corrigée en une minute environ, sans relancer le web ; nom juste sur la box 2 min 30 s environ après. Pas d'alarme malgré environ 8 min de coupure en Sieste : app en arrière-plan et page cachée, comportement prévu (F-45). Aucun live ouvert |
+| 8. Rafale en Sieste, live ouvert sur l'iPhone | Lancée **depuis le Pi lui-même** ; Mac en fenêtre Invité comme nouvel appareil | **Réussi.** 12 flux : 10 en 200, 2 en 429 ; `/api/health` : 1 683 en 200, 937 en 429 ; refus de nginx pour la seule adresse du Pi ; live et caméra intacts ; app ouverte jusqu'au live sur le Mac, sans « Trop de demandes ». Installation et notifications du nouvel appareil non essayées |
+| 9. Par adresse IP, ports, 4G | Depuis le Mac sur la box, puis sur le partage (4G, IPv6) | **Réussi.** Par IP : TLS refusé (curl 35), HTTP fermé (curl 52) ; en IPv4 et IPv6, seuls 22, 80, 443 et 8555 répondent ; 1984, 8000 et 8554 sur `127.0.0.1`. Depuis la 4G : ping, 22 et 8555 sans réponse ; sur 80 et 443 la connexion TCP s'établit sans aucune réponse, **comme vers une adresse inexistante du même `/64`** : un intermédiaire (box ou opérateur), pas le Pi. IPv4 publique non essayée (aucun port redirigé) |
+| 10. Charge de nginx, live sur l'iPhone | `ps`, `top`, `free`, `vcgencmd` | **Réussi.** nginx : maître 10,6 Mo, ouvriers 7 à 9 Mo, 0 % de processeur ; `rpicam-vid` 9 %, `ffmpeg` 9 % ; 7,2 Go disponibles, 51,6 °C, charge 0,5. Après un rechargement, deux anciens ouvriers restent « is shutting down », tenus par les flux d'état ouverts avant. Live essayé sur un seul appareil |
+
+*Ajouté le 2026-12-22* : la double relance de go2rtc (point 2) est corrigée par la règle nouvelle, il n'est relancé que si l'IPv4 du Pi change.
+
+*Mesuré le 2026-12-22 au matin* (Pi sur la box par câble, radio Wi-Fi coupée) :
+
+- **Règle de la relance** : une adresse IPv6 ajoutée à `eth0` à la main (`sudo ip -6 addr add fd00:db8::cafe/64 dev eth0`, adresse fictive), **sans relancer go2rtc** (même processus, `NRestarts=0`) : la réponse de go2rtc à une offre porte un candidat TCP 8555 de type `host` sur cette adresse (4 candidats : UDP 8555 IPv4, TCP 8555 IPv4, TCP 8555 sur l'IPv6 de la box, TCP 8555 sur l'adresse ajoutée), et son port TCP 8555 (écoute `*:8555`) accepte une connexion sur elle. **Non rejoué** : un vrai live d'un invité après un vrai changement d'IPv6 seul.
+- **Démarrage** : au démarrage du Pi, go2rtc a démarré dans la même seconde que `NetworkManager-wait-online`, sans relance (`NRestarts=0`), et sa réponse porte l'UDP 8555 sur l'IPv4 de la box : `network-online` a suffi à ce démarrage (un seul démarrage observé).
+
+*Mesuré le 2026-12-22* (anciens processus de nginx du point 10 ; Pi sur la box par câble, branche déployée à `991dcdb`, `worker_shutdown_timeout 30s` installé, web lancé à la main, `/api/health` en 200 par nginx) : flux d'état (`/api/state/events`) ouvert par nginx avec `curl`, depuis le Pi, à 10:00:20 ; `sudo systemctl reload nginx` à 10:00:37, deux nouveaux processus ; l'ancien reste « is shutting down », ferme le flux à 10:01:07 (30 s après le rechargement) et a disparu à 10:01:09. Aucune erreur ni avertissement dans le journal du web. **Non mesuré** : le retour du flux d'une vraie app après cette fermeture (c'est le navigateur qui le rouvre, après son propre délai : le flux n'envoie pas de `retry:`).
+
+#### Constats hors du lot
+
+- **La caméra se fige quand le Pi émet en Wi-Fi 2,4 GHz** (entrée 39 du backlog). Preuves : sur le partage en 2,4 GHz, sans aucun live, l'envoi de 300 Mo du Pi au Mac (environ 26 Mbit/s) a mis la vidéo à 0 en 2 s, figée à chaque reprise tant que l'envoi durait, repartie seule à la fin ; les mêmes 300 Mo en **5 GHz** (24 s, environ 96 Mbit/s) n'ont rien figé ; sur le câble, radio allumée mais déconnectée (recherche de réseaux), la caméra s'est figée en boucle ; radio coupée, stable. Le gel est très probablement dû à l'émission en 2,4 GHz ; le mécanisme n'est pas établi. La radio Wi-Fi du Pi est restée coupée à la fin des essais.
+- **L'alerte de pleur part environ 20 s après le début du pleur** au vrai micro (entrée 40 ; D24 en demande 8) : environ 20 à 30 s pendant une rafale, environ 22 s sur le témoin sans rafale (délais notés par l'auteur). **Biais de la rafale** : lancée depuis le Pi, elle ajoutait le TLS des `curl` à celui de nginx (charge de 12 à 15 sur 4 cœurs, vagues ralenties à 20 ou 30 s) ; la rafale n'est pas la cause du délai. Une première rafale n'avait donné aucune alerte : le micro ne recevait presque rien (−70 à −80 dBFS), et le pleur rejoué sans rafale l'a déclenchée.

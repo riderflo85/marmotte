@@ -35,12 +35,13 @@ uv run python -c "from django.core.management.utils import get_random_secret_key
 | `DJANGO_SECRET_KEY` | Clé secrète de Django (obligatoire) | Une clé générée |
 | `DJANGO_ALLOWED_HOSTS` | Noms acceptés par le serveur, séparés par des virgules | `127.0.0.1,localhost` |
 | `MARMOTTE_DATA_DIR` | Dossier des données du babyphone : base SQLite, clé VAPID (facultatif) | `backend/.data/` par défaut |
-| `MARMOTTE_APP_URL` | Adresse de l'app, sans « / » final, port compris (obligatoire) : base des liens ouverts par les notifications | `https://marmotte.example` (`.env.example`), ou `http://localhost:8000` pour essayer la page de test |
-| `MARMOTTE_VAPID_SUBJECT` | Contact des jetons VAPID (facultatif) ; py_vapid refuse une adresse en `http` : sur le PC avec `http://localhost:8000`, y mettre une adresse https | `MARMOTTE_APP_URL` par défaut |
+| `MARMOTTE_APP_URL` | Adresse de l'app, sans « / » final, port compris s'il n'est pas 443 (obligatoire) : base des liens ouverts par les notifications ; sur le Pi, `https://<nom>` sans port | `https://marmotte.example` (`.env.example`), ou `http://localhost:4173` (`npm run preview`) pour essayer l'app construite |
+| `MARMOTTE_VAPID_SUBJECT` | Contact des jetons VAPID (facultatif) ; py_vapid refuse une adresse en `http` : sur le PC avec `http://localhost:4173`, y mettre une adresse https | `MARMOTTE_APP_URL` par défaut |
 | `MARMOTTE_PUSH_TEST_PAGE` | Sert la page de test des notifications sous `/push-test/` (facultatif) | `false` par défaut |
 | `MARMOTTE_GO2RTC_URL` | API de go2rtc, qui diffuse l'image et le son du live (facultatif) | `http://127.0.0.1:1984` par défaut |
 | `MARMOTTE_LIVE_TEST_PAGE` | Sert la page d'essai du live sous `/live-test/` (facultatif) | `false` par défaut |
-| `MARMOTTE_FRONTEND_DIR` | Dossier de l'app construite, que le web sert à la même adresse que l'API (facultatif) ; un chemin absolu | `frontend/dist` du dépôt par défaut |
+| `MARMOTTE_DNS_ZONE` | Zone chez Infomaniak (facultatif) : remplie, le web tient à jour les enregistrements du nom de `MARMOTTE_APP_URL`, qui doit en être un sous-nom | vide par défaut (le PC) |
+| `MARMOTTE_DNS_CREDENTIALS` | Fichier du jeton d'Infomaniak, celui de certbot (facultatif) | `~/.config/marmotte/infomaniak.ini` par défaut |
 | `MARMOTTE_RUN_DIR` | Dossier d'exécution, en mémoire vive : état en direct de la détection, verrou du web, fichier de simulation (facultatif) | `$XDG_RUNTIME_DIR/marmotte`, sinon `.data/run` |
 | `MARMOTTE_SIMULATION` | Simule l'horloge du démarrage, la caméra et le réseau (facultatif ; PC seulement) | `false` par défaut ; `true` pour essayer les modes |
 
@@ -130,11 +131,11 @@ Le service des notifications envoie les notifications Web Push de la file d'envo
 uv run python -m marmotte.notifications    # jusqu'à Ctrl+C ou SIGTERM
 ```
 
-Sans téléphone, `MARMOTTE_PUSH_TEST_PAGE=true` sert la page `/push-test/` du serveur de dev, qui abonne un navigateur et lui envoie un test (sur le PC, avec Google Chrome : `MARMOTTE_APP_URL=http://localhost:8000` et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`). L'essai sur un iPhone demande un certificat HTTPS : `docs/runbooks/tester-les-notifications-sur-iphone.md`. Fonctionnement, réglages et limites : `docs/features/notifications.md`.
+Sans téléphone, `MARMOTTE_PUSH_TEST_PAGE=true` sert la page `/push-test/` du serveur de dev, qui abonne un navigateur et lui envoie un test (sur le PC, avec Google Chrome : `MARMOTTE_APP_URL=http://localhost:4173` et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`). L'essai sur un iPhone demande un certificat HTTPS : `docs/runbooks/tester-les-notifications-sur-iphone.md`. Fonctionnement, réglages et limites : `docs/features/notifications.md`.
 
 ## L'app et le client de l'API
 
-`marmotte-web` sert aussi l'app construite à la même adresse que l'API, par des vues Django (module `marmotte/webapp/`) : un fichier de `frontend/dist/` (produit par `npm run build` ; `just deploy` le construit et l'envoie sur le Pi), ou `index.html` pour une route de l'app, hors de `/api/`, `/push-test/`, `/live-test/` et `/admin/`. Tant que l'app n'est pas construite, ses pages répondent 503 ; `MARMOTTE_FRONTEND_DIR` désigne un autre dossier. Ce module est provisoire : le lot 7 choisit un vrai serveur web (nginx ou Caddy) et le retire si possible.
+`marmotte-web` ne sert plus aucune page de l'app (`GET /` répond 404) : sur le Pi, nginx la sert (`/srv/marmotte/frontend/`, où `just deploy` l'envoie) et relaie `/api/` vers Uvicorn, qui n'écoute que sur `127.0.0.1:8000` ; sur le PC, l'app construite (`npm run build`) s'essaie avec `npm run preview` (port 4173, qui relaie `/api` vers `just web`). Le module `webapp/` et `MARMOTTE_FRONTEND_DIR` ont été retirés au lot 7. `just deploy` demande GNU rsync 3.2.3 ou plus (`--mkpath`, `--chmod`) : le `rsync` d'un Mac (openrsync) ne convient pas, `brew install rsync` puis `/usr/local/bin` (ou `/opt/homebrew/bin`) avant `/usr/bin` dans le `PATH`. Lancement sur le Pi, en attendant les services systemd du lot 11 : `uv run uvicorn marmotte.asgi:application --timeout-graceful-shutdown 3`. Le nom, le certificat, nginx et le pare-feu : `docs/features/nom-et-https.md`.
 
 Le client de l'app est généré à partir du schéma OpenAPI de l'API. `just api`, à la racine du dépôt, écrit le schéma puis génère le client :
 
@@ -180,7 +181,8 @@ backend/
     phones/           les téléphones des parents (modèle Phone), règles et API des destinataires (/api/phones)
     notifications/    file d'envoi (modèles, migrations), service (python -m marmotte.notifications), API des
                       abonnements, page de test (push_test/) ; utils/ : file, envoi, textes, clé VAPID
-    webapp/           sert l'app construite (vue app_file, MARMOTTE_FRONTEND_DIR) ; provisoire jusqu'au lot 7
+    naming/           le nom et le certificat : NameWatcher (enregistrements DNS chez Infomaniak), CertificateWatcher
+                      (certificat servi par nginx), client de l'API d'Infomaniak, test du DNS64 ; pas de modèle ni d'API
   bench/              sons du banc (FLAC), manifest.toml, CREDITS.md
   models/             models.toml ; les modèles téléchargés n'entrent pas dans Git
 ```

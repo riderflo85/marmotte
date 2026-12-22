@@ -8,6 +8,13 @@ import { configDefaults } from "vitest/config";
 // cannot read a CSS variable. `--color-background` is the background of the app, the one of its splash screen.
 const BACKGROUND_COLOR = "#f7f5f2";
 
+// The `Content-Security-Policy` of the pages and files of the app: the one that nginx sends in production
+// (`system/nginx/nginx.conf`, where a test compares the two), given to `npm run preview` so that the Playwright journeys
+// run under it, WebKit included. The app asks for nothing outside its own origin, and has no inline script or style.
+// https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy
+const CONTENT_SECURITY_POLICY =
+  "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -37,7 +44,8 @@ export default defineConfig({
       injectManifest: { globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"] },
       // The patterns above already take the icons of the manifest: without this, the plugin lists them a second time.
       includeManifestIcons: false,
-      // No service worker with `npm run dev`: a cache would hide the changes. To try it: `npm run build`, then `just web`.
+      // No service worker with `npm run dev`: a cache would hide the changes. To try it: `npm run build`, then
+      // `npm run preview` (port 4173, which relays `/api` to `just web`).
       // https://vite-pwa-org.netlify.app/guide/development.html
       devOptions: { enabled: false },
       // https://vite-pwa-org.netlify.app/guide/pwa-minimal-requirements.html
@@ -71,6 +79,8 @@ export default defineConfig({
     // back-end behind it, so the proxy is off for them (`undefined` leaves the default).
     // https://vite.dev/config/preview-options#preview-proxy
     proxy: process.env.MARMOTTE_E2E === "1" ? {} : undefined,
+    // https://vite.dev/config/preview-options#preview-headers
+    headers: { "Content-Security-Policy": CONTENT_SECURITY_POLICY },
   },
   test: {
     environment: "jsdom",

@@ -5,6 +5,7 @@ import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import { fakeEventSources, FakeEventSource } from "../test/fakeEventSource.ts";
 import { makeState } from "../test/stateFixture.ts";
 import {
+  CLOSED_RETRY_MS,
   isOldState,
   isReconnecting,
   SSE_SILENCE_MS,
@@ -170,6 +171,79 @@ describe("StateStream", () => {
     expect(stream.snapshot().status).toBe("silent");
     expect(stream.snapshot().reachedSinceOpening).toBe(false);
     expect(instances).toHaveLength(3);
+  });
+
+  it("reopens a closed source after 3 s", () => {
+    // GIVEN a stream whose source the browser gave up on (nginx answered 502: the source is closed for good)
+    const { instances } = startedStream();
+    instances[0]!.fail();
+
+    // WHEN 2 s pass
+    vi.advanceTimersByTime(CLOSED_RETRY_MS - 1_000);
+
+    // THEN it waits: a web service that is restarting gets a moment, the source is not replaced at once
+    expect(instances).toHaveLength(1);
+
+    // WHEN the 3 s since the source was opened are over
+    vi.advanceTimersByTime(1_000);
+
+    // THEN a new source is open
+    expect(instances).toHaveLength(2);
+    expect(instances[1]!.url).toBe("/api/state/events");
+
+    // WHEN that one fails as well, and 3 s pass
+    instances[1]!.fail();
+    vi.advanceTimersByTime(CLOSED_RETRY_MS);
+
+    // THEN it is replaced in turn, 3 s after it opened
+    expect(instances).toHaveLength(3);
+  });
+
+  it("still tells the silence 20 s after the last message while it reopens closed sources", () => {
+    // GIVEN a live stream whose source then fails for good
+    const { stream, instances } = startedStream();
+    instances[0]!.emit(makeState());
+    instances[0]!.fail();
+
+    // WHEN 3 s pass
+    vi.advanceTimersByTime(CLOSED_RETRY_MS);
+
+    // THEN a new source is open, and the status and the last message are untouched
+    expect(instances).toHaveLength(2);
+    expect(stream.snapshot()).toEqual({ status: "live", lastMessageAt: START.getTime(), reachedSinceOpening: true });
+
+    // WHEN the 20 s since the last message are not quite over
+    vi.advanceTimersByTime(SSE_SILENCE_MS - CLOSED_RETRY_MS - 100);
+
+    // THEN it is still live
+    expect(stream.snapshot().status).toBe("live");
+
+    // WHEN they are over
+    vi.advanceTimersByTime(100);
+
+    // THEN it is silent, with the last message still known (the reopening did not restart the count)
+    expect(stream.snapshot()).toEqual({ status: "silent", lastMessageAt: START.getTime(), reachedSinceOpening: true });
+  });
+
+  it("leaves a source that is connecting to the browser until the silence", () => {
+    // GIVEN a stream whose source lost its connection: the browser is connecting it again by itself
+    const { stream, instances } = startedStream();
+    instances[0]!.emit(makeState());
+    instances[0]!.readyState = FakeEventSource.CONNECTING;
+
+    // WHEN 19.9 s pass
+    vi.advanceTimersByTime(SSE_SILENCE_MS - 100);
+
+    // THEN the source is not replaced
+    expect(instances).toHaveLength(1);
+    expect(stream.snapshot().status).toBe("live");
+
+    // WHEN the 20 s are over
+    vi.advanceTimersByTime(100);
+
+    // THEN the silence replaces it, as before
+    expect(instances).toHaveLength(2);
+    expect(stream.snapshot().status).toBe("silent");
   });
 
   it("restarting the silence clock gives 20 s again", () => {

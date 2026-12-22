@@ -16,6 +16,20 @@ const STREAM_URL = "/api/state/events";
 const SILENCE_CHECK_MS = 1_000;
 
 /**
+ * How long a source that the browser closed for good (`readyState` 2: the web service answered 502 to the stream)
+ * waits, counted from its opening, before the stream opens a new one: a web service that restarts gets a moment, and a
+ * web service that stays down is not asked more than every 3 s.
+ */
+export const CLOSED_RETRY_MS = 3_000;
+
+/**
+ * The `readyState` of an `EventSource` that is closed: the browser does not connect it again by itself.
+ *
+ * https://developer.mozilla.org/en-US/docs/Web/API/EventSource/readyState
+ */
+const EVENT_SOURCE_CLOSED = 2;
+
+/**
  * How far the clock may be from the last silence check (1 s earlier) before the stream no longer trusts what it
  * counted: a page that was frozen (phone locked, tab hidden) wakes up with its timer firing before the app knows it came
  * back to the front, and the time it slept through is not a silence of the babyphone. The check then does what
@@ -63,14 +77,19 @@ export function isOldState(snapshot: StreamSnapshot): boolean {
  * The part of `EventSource` that the stream uses, so that a test gives a fake.
  *
  * There is no `error` listener: after a cut the browser connects again by itself (`readyState` goes back to
- * `CONNECTING`); after a failure it does not recover from (`CLOSED`), the silence check or `restartSilenceClock` opens
- * a new source.
+ * `CONNECTING`); after a failure it does not recover from (`CLOSED`, which nginx causes with a 502), the silence check
+ * (`CLOSED_RETRY_MS`) or `restartSilenceClock` opens a new source.
  *
  * https://developer.mozilla.org/en-US/docs/Web/API/EventSource
- * https://developer.mozilla.org/en-US/docs/Web/API/EventSource/readyState
  * https://developer.mozilla.org/en-US/docs/Web/API/EventSource/error_event
  */
 export type EventSourceLike = {
+  /**
+   * 0 while it connects (or connects again), 1 open, 2 closed for good.
+   *
+   * https://developer.mozilla.org/en-US/docs/Web/API/EventSource/readyState
+   */
+  readonly readyState: number;
   /** https://developer.mozilla.org/en-US/docs/Web/API/EventSource/close */
   close(): void;
   /** https://developer.mozilla.org/en-US/docs/Web/API/EventSource/message_event */
@@ -105,7 +124,9 @@ function parseState(data: unknown): StateOut | null {
  * The babyphone sends a state at the connection, at each change and at least every 15 s. The stream writes each into the
  * cache, where the screens read it with `useQuery`. When nothing arrives for `SSE_SILENCE_MS`, it is `silent`: the
  * `EventSource` of a connection that died without closing (the babyphone unplugged) never notices, so the stream closes
- * its source and opens a new one, and does so again every `SSE_SILENCE_MS` until a message arrives.
+ * its source and opens a new one, and does so again every `SSE_SILENCE_MS` until a message arrives. A source that the
+ * browser closed for good (nginx answers 502 while the web service is stopped) is replaced after `CLOSED_RETRY_MS`,
+ * without touching the status: the silence is still counted from the last message.
  *
  * Its `snapshot` and `subscribe` fit `useSyncExternalStore` (`useStreamSnapshot`).
  */
@@ -120,6 +141,8 @@ export class StateStream {
   #timer: ReturnType<typeof setInterval> | null = null;
   /** The instant the silence is counted from: the last message, the last restart of the clock, or the last new source. */
   #silenceFrom = 0;
+  /** The instant the current source was opened, for `CLOSED_RETRY_MS`. */
+  #openedAt = 0;
   /** The instant of the last silence check, to see that the timer slept (`SUSPENDED_GAP_MS`). */
   #lastCheckAt = 0;
   #snapshot: StreamSnapshot = { status: "connecting", lastMessageAt: null, reachedSinceOpening: false };
@@ -188,6 +211,7 @@ export class StateStream {
   #open(): void {
     const source = this.#createEventSource(STREAM_URL);
     this.#source = source;
+    this.#openedAt = this.#now();
     source.addEventListener("message", (event) => {
       // A source that was replaced may still deliver what it had in flight: only the current one counts.
       if (source === this.#source) {
@@ -239,6 +263,12 @@ export class StateStream {
       return;
     }
     if (now - this.#silenceFrom < SSE_SILENCE_MS) {
+      // A source the browser gave up on never connects again by itself, and a source in `CONNECTING` is left to the
+      // browser. The new source touches neither the silence clock nor the status: the silence still counts from the
+      // last message.
+      if (this.#source?.readyState === EVENT_SOURCE_CLOSED && now - this.#openedAt >= CLOSED_RETRY_MS) {
+        this.#open();
+      }
       return;
     }
     this.#silenceFrom = now;

@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Prépare le Pi pour le live : ffmpeg, go2rtc (utilisateur et service), micro partagé (ALSA dsnoop), lignes de
-# /boot/firmware/config.txt. Le reste (nos trois services, l'utilisateur de Marmotte, le GPIO, NetworkManager, l'image)
-# viendra au lot 11.
+# /boot/firmware/config.txt ; puis pour le nom et le HTTPS (lot 7) : nginx, le pare-feu (nftables), un réglage du noyau,
+# le dossier de l'app, certbot et sa minuterie. Le reste (nos trois services, l'utilisateur de Marmotte, le GPIO,
+# NetworkManager, l'image) viendra au lot 11.
 #
-# À lancer sur le Pi avec les droits de root : `sudo bash system/prepare-pi.sh` (depuis le PC : `just prepare-pi`).
+# À lancer sur le Pi avec les droits de root, depuis le compte de l'utilisateur de Marmotte (celui de `just deploy`, pas
+# root : certbot et le dossier de l'app sont à lui) : `sudo bash system/prepare-pi.sh` (du PC : `just prepare-pi`).
 # Relançable sans risque : chaque étape vérifie avant d'agir et dit ce qu'elle a fait ; un second passage ne change rien,
 # sauf si go2rtc a réécrit sa configuration entre-temps (le web change le préchargement) : le script la remet comme dans
 # le dépôt et relance go2rtc.
 # Aucune mise à jour du système (`apt upgrade`) : seul ce qui manque est installé (D71).
 set -euo pipefail
+# Bash 5.2 remplace un « & » du texte de remplacement (${texte//a/b&c}) par le texte trouvé : éteint, pour les noms et
+# les chemins remplis dans les unités et dans nginx.conf.
+shopt -u patsub_replacement 2>/dev/null || true
 
 GO2RTC_VERSION="1.9.15"
 GO2RTC_URL="https://github.com/AlexxIT/go2rtc/releases/download/v${GO2RTC_VERSION}/go2rtc_linux_arm64"
@@ -24,17 +29,34 @@ ASOUND_CONF="/etc/asound.conf"
 BOOT_CONFIG="/boot/firmware/config.txt"
 # Lignes à garder dans config.txt : le micro I2S, et GPIO 17 (filtre IR-Cut) relâché au démarrage, donc en mode jour.
 BOOT_LINES=("dtparam=i2s=on" "dtoverlay=googlevoicehat-soundcard" "gpio=17=ip,pn")
+# Le nom et le HTTPS : le dossier d'où nginx sert l'app (celui où `just deploy` l'envoie), les fichiers installés, et la
+# version de certbot et de son extension Infomaniak (installés par uv : celle de Debian est trop ancienne).
+APP_DIR="/srv/marmotte/frontend"
+SYSCTL_CONF="/etc/sysctl.d/60-marmotte.conf"
+NFTABLES_CONF="/etc/nftables.conf"
+NGINX_CONF="/etc/nginx/nginx.conf"
+CERTBOT_SERVICE="/etc/systemd/system/marmotte-certbot.service"
+CERTBOT_TIMER="/etc/systemd/system/marmotte-certbot.timer"
+CERTBOT_VERSION="5.10.0"
+CERTBOT_INFOMANIAK_VERSION="0.3.3"
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_config="${script_dir}/go2rtc/go2rtc.yaml"
 source_unit="${script_dir}/go2rtc/go2rtc.service"
 source_asound="${script_dir}/alsa/asound.conf"
+source_sysctl="${script_dir}/sysctl/60-marmotte.conf"
+source_nftables="${script_dir}/nftables/nftables.conf"
+source_certbot_service="${script_dir}/certbot/marmotte-certbot.service"
+source_certbot_timer="${script_dir}/certbot/marmotte-certbot.timer"
+source_nginx="${script_dir}/nginx/nginx.conf"
 
 # Étape en cours, écrite devant chaque message.
 step="démarrage"
 # Passent à 1 quand le redémarrage du Pi, ou celui de go2rtc, devient nécessaire.
 reboot_needed=0
 restart_needed=0
+# Fichier de travail (unité ou nginx.conf rempli, vérifié avant d'être copié) : créé plus bas, effacé à la sortie.
+scratch=""
 
 say() {
     printf '[%s] %s\n' "$step" "$*"
@@ -46,8 +68,11 @@ die() {
 }
 
 cleanup() {
-    # Un téléchargement interrompu ou refusé ne reste pas là.
+    # Un téléchargement interrompu ou refusé ne reste pas là, ni le fichier de travail.
     rm -f -- "$GO2RTC_PART"
+    if [ -n "$scratch" ]; then
+        rm -f -- "$scratch"
+    fi
 }
 trap cleanup EXIT
 
@@ -60,10 +85,20 @@ sha256_of() {
 say "machine préparée : $(hostname)"
 [ "$(id -u)" -eq 0 ] || die "droits de root requis : sudo bash ${BASH_SOURCE[0]}"
 [ "$(uname -m)" = "aarch64" ] || die "ce script prépare un Raspberry Pi en 64 bits (aarch64), pas $(uname -m)"
-for file in "$source_config" "$source_unit" "$source_asound"; do
+for file in "$source_config" "$source_unit" "$source_asound" "$source_sysctl" "$source_nftables" \
+    "$source_certbot_service" "$source_certbot_timer" "$source_nginx"; do
     [ -f "$file" ] || die "fichier introuvable : ${file} (le dossier system/ est-il complet ?)"
 done
 [ -f "$BOOT_CONFIG" ] || die "${BOOT_CONFIG} est introuvable : ce n'est pas un Raspberry Pi OS récent ?"
+# L'utilisateur de Marmotte : celui qui a lancé sudo. Le certificat, le dossier de l'app et le back sont à lui.
+marmotte_user="${SUDO_USER:-}"
+if [ -z "$marmotte_user" ] || [ "$marmotte_user" = "root" ]; then
+    die "lancer ce script par sudo depuis le compte de l'utilisateur de Marmotte (celui de just deploy), pas depuis root"
+fi
+# `|| true` : un utilisateur inconnu (getent sort en 2) doit arriver au die ci-dessous, pas arrêter le script sans un mot.
+marmotte_home="$(getent passwd "$marmotte_user" | cut -d : -f 6 || true)"
+[ -n "$marmotte_home" ] && [ -d "$marmotte_home" ] || die "le dossier personnel de ${marmotte_user} est introuvable"
+marmotte_group="$(id -gn "$marmotte_user")"
 
 # --- 1. ffmpeg (la source du son de go2rtc) ---
 
@@ -231,9 +266,263 @@ sleep 3
 systemctl is-active --quiet go2rtc.service || die "go2rtc ne reste pas actif : journalctl -u go2rtc -n 30 --no-pager"
 say "actif"
 
+# --- 8. Les paquets nginx et nftables ---
+
+step="paquets nginx et nftables"
+missing_packages=()
+for package in nginx nftables; do
+    if [ "$(dpkg-query --show --showformat="\${Status}" "$package" 2>/dev/null)" = "install ok installed" ]; then
+        say "${package} déjà installé"
+    else
+        missing_packages+=("$package")
+    fi
+done
+if [ "${#missing_packages[@]}" -gt 0 ]; then
+    say "installation de ${missing_packages[*]} (sans mise à jour du reste du système)"
+    if ! DEBIAN_FRONTEND=noninteractive apt-get install --no-upgrade -y "${missing_packages[@]}"; then
+        die "l'installation a échoué ; si les listes de paquets sont périmées : sudo apt-get update, puis relancer"
+    fi
+    say "installé : ${missing_packages[*]}"
+    case " ${missing_packages[*]} " in
+        *" nginx "*)
+            say "nginx démarre aussitôt avec la page par défaut de Debian (port 80) ; la dernière étape y met la configuration"
+            say "de Marmotte, une fois le certificat obtenu"
+            ;;
+        *) ;;
+    esac
+fi
+
+# --- 9. Le dossier de l'app ---
+
+step="dossier de l'app"
+# Il est à l'utilisateur, et pas seulement modifiable par lui : `just deploy` l'envoie par rsync -a --chmod=D755,F644,
+# qui change l'heure et les droits du dossier lui-même. nginx (www-data) y lit des dossiers 0755 et des fichiers 0644.
+if [ "$(stat -c '%U:%G %a' "$APP_DIR" 2>/dev/null)" = "${marmotte_user}:${marmotte_group} 755" ]; then
+    say "${APP_DIR} déjà à ${marmotte_user}, droits 0755"
+else
+    install -d -o root -g root -m 0755 "$(dirname -- "$APP_DIR")"
+    install -d -o "$marmotte_user" -g "$marmotte_group" -m 0755 "$APP_DIR"
+    say "${APP_DIR} prêt : à ${marmotte_user}, droits 0755 (just deploy y envoie l'app)"
+fi
+
+# --- 10. Le réglage du noyau (sysctl) ---
+
+step="sysctl"
+if cmp -s -- "$source_sysctl" "$SYSCTL_CONF"; then
+    say "${SYSCTL_CONF} déjà identique à celui du dépôt"
+else
+    install -o root -g root -m 0644 -- "$source_sysctl" "$SYSCTL_CONF"
+    sysctl --load="$SYSCTL_CONF" || die "sysctl refuse ${SYSCTL_CONF}"
+    say "${SYSCTL_CONF} installé depuis le dépôt et appliqué"
+fi
+
+# --- 11. Le pare-feu (nftables) ---
+
+step="pare-feu"
+firewall_changed=0
+firewall_loaded=0
+if cmp -s -- "$source_nftables" "$NFTABLES_CONF"; then
+    say "${NFTABLES_CONF} déjà identique à celui du dépôt"
+else
+    # Vérifié (par le noyau aussi) avant de remplacer l'ancien : un fichier refusé laisse le pare-feu comme il est.
+    if ! nft_output="$(nft --check --file "$source_nftables" 2>&1)"; then
+        printf '%s\n' "$nft_output" >&2
+        die "nft refuse ${source_nftables} : ${NFTABLES_CONF} et le pare-feu sont inchangés"
+    fi
+    if [ -f "$NFTABLES_CONF" ]; then
+        if [ -e "${NFTABLES_CONF}.bak" ]; then
+            say "l'ancien ${NFTABLES_CONF} diffère, mais ${NFTABLES_CONF}.bak existe déjà : il n'est pas écrasé"
+        else
+            cp -p -- "$NFTABLES_CONF" "${NFTABLES_CONF}.bak"
+            say "l'ancien ${NFTABLES_CONF} est gardé dans ${NFTABLES_CONF}.bak"
+        fi
+    fi
+    install -o root -g root -m 0644 -- "$source_nftables" "$NFTABLES_CONF"
+    firewall_changed=1
+    say "${NFTABLES_CONF} installé depuis le dépôt (vérifié par nft --check avant la copie)"
+fi
+if systemctl is-enabled --quiet nftables.service; then was_enabled=1; else was_enabled=0; fi
+if systemctl is-active --quiet nftables.service; then was_active=1; else was_active=0; fi
+systemctl enable --now nftables.service || die "nftables ne démarre pas : journalctl -u nftables -n 30 --no-pager"
+if [ "$was_enabled" -eq 0 ]; then
+    say "activé au démarrage du Pi"
+fi
+if [ "$was_active" -eq 0 ]; then
+    firewall_loaded=1
+    say "démarré : les règles de Marmotte sont chargées"
+else
+    # Le fichier a changé, ou une relance précédente a copié le fichier sans que le rechargement ait réussi (ou nftables
+    # tournait déjà avec le fichier de Debian) : la table n'est alors pas dans le noyau.
+    firewall_reload=""
+    if [ "$firewall_changed" -eq 1 ]; then
+        firewall_reload="le fichier a changé"
+    elif ! nft list table inet marmotte >/dev/null 2>&1; then
+        firewall_reload="la table inet marmotte n'est pas chargée dans le noyau"
+    fi
+    if [ -n "$firewall_reload" ]; then
+        # reload relit le fichier d'un seul bloc (jamais sans règles) ; restart viderait aussi celles de NetworkManager.
+        systemctl reload nftables.service || die "nftables ne se recharge pas : journalctl -u nftables -n 30 --no-pager"
+        firewall_loaded=1
+        say "rechargé (${firewall_reload}) : les règles de Marmotte sont en place"
+    else
+        say "déjà actif, rien à changer"
+    fi
+fi
+if [ "$firewall_loaded" -eq 1 ]; then
+    say "ATTENTION : avant de fermer cette session SSH, en ouvrir une seconde : le pare-feu doit la laisser entrer"
+fi
+
+# --- 12. certbot (installé par uv, comme l'utilisateur) ---
+
+step="certbot"
+uv_bin="${marmotte_home}/.local/bin/uv"
+[ -x "$uv_bin" ] || die "uv est absent de ${uv_bin} : l'installer pour ${marmotte_user} (just deploy s'en sert aussi)"
+certbot_wanted="certbot v${CERTBOT_VERSION} [with: certbot-dns-infomaniak==${CERTBOT_INFOMANIAK_VERSION}]"
+tool_list="$(sudo -u "$marmotte_user" -H -- "$uv_bin" tool list --show-with 2>/dev/null || true)"
+if grep -qxF -- "$certbot_wanted" <<<"$tool_list"; then
+    say "${certbot_wanted} déjà installé"
+else
+    say "installation de certbot ${CERTBOT_VERSION} et de son extension Infomaniak ${CERTBOT_INFOMANIAK_VERSION}"
+    say "par uv, pour ${marmotte_user}"
+    if ! sudo -u "$marmotte_user" -H -- "$uv_bin" tool install "certbot==${CERTBOT_VERSION}" \
+        --with "certbot-dns-infomaniak==${CERTBOT_INFOMANIAK_VERSION}"; then
+        die "l'installation a échoué (réseau ?), relancer pour un nouvel essai"
+    fi
+    say "installé dans ${marmotte_home}/.local/bin/certbot"
+fi
+
+# --- 13. La minuterie du renouvellement ---
+
+step="minuterie du certificat"
+units_changed=0
+timer_changed=0
+# L'unité du dépôt a deux champs : l'utilisateur et son dossier.
+unit_text="$(<"$source_certbot_service")"
+unit_text="${unit_text//@USER@/$marmotte_user}"
+unit_text="${unit_text//@HOME@/$marmotte_home}"
+scratch="$(mktemp)"
+printf '%s\n' "$unit_text" >"$scratch"
+if cmp -s -- "$scratch" "$CERTBOT_SERVICE"; then
+    say "${CERTBOT_SERVICE} déjà identique à celle du dépôt (remplie pour ${marmotte_user})"
+else
+    install -o root -g root -m 0644 -- "$scratch" "$CERTBOT_SERVICE"
+    units_changed=1
+    say "${CERTBOT_SERVICE} installée (utilisateur ${marmotte_user}, dossier ${marmotte_home})"
+fi
+if cmp -s -- "$source_certbot_timer" "$CERTBOT_TIMER"; then
+    say "${CERTBOT_TIMER} déjà identique à celle du dépôt"
+else
+    install -o root -g root -m 0644 -- "$source_certbot_timer" "$CERTBOT_TIMER"
+    units_changed=1
+    timer_changed=1
+    say "${CERTBOT_TIMER} installée"
+fi
+if [ "$units_changed" -eq 1 ]; then
+    systemctl daemon-reload
+    say "systemd relu"
+fi
+if systemctl is-enabled --quiet marmotte-certbot.timer; then was_enabled=1; else was_enabled=0; fi
+if systemctl is-active --quiet marmotte-certbot.timer; then was_active=1; else was_active=0; fi
+systemctl enable --now marmotte-certbot.timer
+if [ "$was_enabled" -eq 0 ]; then
+    say "activée au démarrage du Pi"
+fi
+if [ "$was_active" -eq 0 ]; then
+    say "démarrée"
+elif [ "$timer_changed" -eq 1 ]; then
+    # Un daemon-reload ne change pas le calendrier d'une minuterie qui tourne.
+    systemctl restart marmotte-certbot.timer
+    say "relancée (son calendrier a changé)"
+else
+    say "déjà active, rien à changer"
+fi
+
+# --- 14. nginx ---
+
+step="nginx"
+# Le nom du site est celui de MARMOTTE_APP_URL, dans le .env du back que `just deploy` envoie sur le Pi : cette seule
+# ligne est lue, la dernière si elle y est deux fois (comme python-dotenv).
+env_file="${marmotte_home}/marmotte/backend/.env"
+app_url=""
+if [ -f "$env_file" ]; then
+    app_url="$(sed -n -E "s/^(export[[:space:]]+)?MARMOTTE_APP_URL[[:space:]]*=[[:space:]]*[\"']?([^\"'#[:space:]]*).*/\2/p" "$env_file" | tail -n 1)"
+fi
+server_name="${app_url#https://}"
+server_name="${server_name%/}"
+cert_dir="${marmotte_home}/.config/marmotte/letsencrypt/live/${server_name}"
+nginx_skip=""
+if [ -z "$app_url" ]; then
+    nginx_skip="MARMOTTE_APP_URL manque dans ${env_file} : y écrire MARMOTTE_APP_URL=https://<nom>, sans port"
+elif [ "$server_name" = "$app_url" ] || ! [[ "$server_name" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
+    nginx_skip="MARMOTTE_APP_URL vaut ${app_url} : y écrire https://<nom>, sans port (nginx sert sur 443) ni chemin"
+elif [ ! -f "${cert_dir}/fullchain.pem" ] || [ ! -f "${cert_dir}/privkey.pem" ]; then
+    nginx_skip="pas de certificat dans ${cert_dir} : l'obtenir à la main une première fois (voir le runbook du lot 7,"
+    nginx_skip+=" docs/runbooks/tester-le-nom-et-le-https.md)"
+fi
+if [ -n "$nginx_skip" ]; then
+    say "étape sautée : ${nginx_skip}"
+    say "nginx garde sa configuration actuelle"
+else
+    nginx_text="$(<"$source_nginx")"
+    nginx_text="${nginx_text//@SERVER_NAME@/$server_name}"
+    nginx_text="${nginx_text//@CERT_DIR@/$cert_dir}"
+    printf '%s\n' "$nginx_text" >"$scratch"
+    nginx_changed=0
+    if cmp -s -- "$scratch" "$NGINX_CONF"; then
+        say "${NGINX_CONF} déjà identique à celle du dépôt (remplie pour ${server_name})"
+    else
+        # Vérifiée avant de remplacer l'ancienne : un fichier refusé laisse nginx sur celle qu'il sert déjà.
+        if ! nginx_output="$(nginx -t -c "$scratch" 2>&1)"; then
+            printf '%s\n' "$nginx_output" >&2
+            die "nginx refuse la configuration pour ${server_name} : ${NGINX_CONF} est inchangée, nginx garde l'ancienne"
+        fi
+        if [ -f "$NGINX_CONF" ]; then
+            if [ -e "${NGINX_CONF}.bak" ]; then
+                say "l'ancienne ${NGINX_CONF} diffère, mais ${NGINX_CONF}.bak existe déjà : elle n'est pas écrasée"
+            else
+                cp -p -- "$NGINX_CONF" "${NGINX_CONF}.bak"
+                say "l'ancienne ${NGINX_CONF} est gardée dans ${NGINX_CONF}.bak"
+            fi
+        fi
+        install -o root -g root -m 0644 -- "$scratch" "$NGINX_CONF"
+        nginx_changed=1
+        say "${NGINX_CONF} installée pour ${server_name} (vérifiée par nginx -t avant la copie)"
+    fi
+    if systemctl is-enabled --quiet nginx.service; then was_enabled=1; else was_enabled=0; fi
+    if systemctl is-active --quiet nginx.service; then was_active=1; else was_active=0; fi
+    systemctl enable --now nginx.service || die "nginx ne démarre pas : journalctl -u nginx -n 30 --no-pager"
+    if [ "$was_enabled" -eq 0 ]; then
+        say "activé au démarrage du Pi"
+    fi
+    if [ "$was_active" -eq 0 ]; then
+        say "démarré"
+    else
+        # Le fichier a changé, ou une relance précédente l'a copié sans que le rechargement ait réussi : nginx sert alors
+        # encore l'ancienne configuration, et rien n'écoute sur 443.
+        nginx_reload=""
+        if [ "$nginx_changed" -eq 1 ]; then
+            nginx_reload="le fichier a changé"
+        elif [ -z "$(ss -Hltn 'sport = :443')" ]; then
+            nginx_reload="rien n'écoute sur le port 443"
+        fi
+        if [ -n "$nginx_reload" ]; then
+            # Un rechargement garde les connexions en cours (un live ouvert).
+            systemctl reload nginx.service || die "nginx ne se recharge pas : journalctl -u nginx -n 30 --no-pager"
+            say "rechargé (${nginx_reload})"
+        else
+            say "déjà actif, rien à changer"
+        fi
+    fi
+fi
+
 step="fin"
 if [ "$reboot_needed" -eq 1 ]; then
     say "TERMINÉ, mais le redémarrage est nécessaire : sudo reboot"
-else
+fi
+if [ -n "$nginx_skip" ]; then
+    say "TERMINÉ, mais nginx reste à configurer : ${nginx_skip}"
+    say "à faire, puis relancer just prepare-pi"
+fi
+if [ "$reboot_needed" -eq 0 ] && [ -z "$nginx_skip" ]; then
     say "terminé, rien d'autre à faire"
 fi

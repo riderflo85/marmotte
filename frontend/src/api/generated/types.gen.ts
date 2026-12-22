@@ -36,6 +36,20 @@ export const CameraStatus = {
 export type CameraStatus = typeof CameraStatus[keyof typeof CameraStatus];
 
 /**
+ * CertificateOut
+ */
+export type CertificateOut = {
+    /**
+     * Expires In Days
+     */
+    expires_in_days: number | null;
+    /**
+     * Renewal Late
+     */
+    renewal_late: boolean;
+};
+
+/**
  * ComponentStatus
  *
  * State of a part of the babyphone that the web service cannot see for itself (camera, network).
@@ -376,6 +390,7 @@ export type SiesteIn = {
  */
 export type StateOut = {
     camera: CameraOut;
+    certificate: CertificateOut;
     /**
      * Countdown Remaining S
      */

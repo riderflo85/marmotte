@@ -1,0 +1,16 @@
+# Renouvellement du certificat par certbot, installé par system/prepare-pi.sh, qui remplace chaque nom entre « @ » de
+# cette unité par l'utilisateur de Marmotte (celui de certbot) ou par son dossier.
+[Unit]
+Description=Renouvellement du certificat du babyphone Marmotte
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+ExecStart=@HOME@/.local/bin/certbot renew --config-dir @HOME@/.config/marmotte/letsencrypt --work-dir @HOME@/.config/marmotte/letsencrypt-work --logs-dir @HOME@/.config/marmotte/letsencrypt-logs --no-random-sleep-on-renew --deploy-hook "touch @HOME@/.config/marmotte/nginx-reload"
+# « + » : en root. Le témoin n'existe que si le certificat a changé, et reste si nginx refuse de se recharger.
+ExecStartPost=+/bin/sh -c 'if [ -e @HOME@/.config/marmotte/nginx-reload ]; then systemctl reload nginx && rm -f @HOME@/.config/marmotte/nginx-reload; fi'
+# Un Pi branché avant que le réseau soit là : nouvel essai, sans attendre 12 h.
+Restart=on-failure
+RestartSec=15min

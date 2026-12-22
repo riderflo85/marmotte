@@ -1,20 +1,24 @@
 """What the web service holds in memory between two requests: its clocks, its probes, go2rtc and the last state.
 
 One ``WebRuntime`` serves the whole process. The requests and the loop of the web (a thread of the same process) share
-it: the noise test is started by a request and followed by the loop, the camera watcher (a task of the same process)
-keeps the state of the camera that the requests and the loop read, and the state built by the loop is read by the
-requests and by the event stream.
+it: the noise test is started by a request and followed by the loop, the camera watcher and the certificate watcher
+(tasks of the same process) keep the state of the camera and of the certificate that the requests and the loop read, and
+the state built by the loop is read by the requests and by the event stream.
 """
 
 import threading
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.utils import timezone
 
 from marmotte.common.boot import BootClock
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import make_boot_clock
 from marmotte.common.enums import DayNight
+from marmotte.common.enums import NotificationKind
 from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import LiveStatus
 from marmotte.common.live_status import fresh_live_status
@@ -25,6 +29,11 @@ from marmotte.live.utils.go2rtc import Go2rtcApi
 from marmotte.live.utils.go2rtc import Go2rtcClient
 from marmotte.live.utils.ircut import IrCutFilter
 from marmotte.live.utils.ircut import make_ircut_filter
+from marmotte.naming.utils.certificate import CertificateWatcher
+from marmotte.naming.utils.certificate import make_certificate_watcher
+from marmotte.naming.utils.infomaniak import InfomaniakClient
+from marmotte.naming.utils.name_watch import NameWatcher
+from marmotte.notifications.utils.queue import enqueue
 from marmotte.status.schemas import StateOut
 from marmotte.status.utils.mic_test import MicTester
 from marmotte.status.utils.probes import CameraProbe
@@ -50,6 +59,10 @@ class WebRuntime:
     """The IR-cut filter of the camera: the one of the board on the Pi, a simulated one on the PC."""
     camera_watcher: CameraWatcher | None = None
     """The watcher that the task of the web service runs; ``None`` when nothing watches the camera (some tests)."""
+    certificate_watcher: CertificateWatcher | None = None
+    """The watcher of the certificate that is served; ``None`` when there is none to watch (an address in http)."""
+    name_watcher: NameWatcher | None = None
+    """The watcher that keeps the name on the address of the Pi; ``None`` without a DNS zone, and in simulation."""
     latest_state: StateOut | None = None
     """The last state built by the loop of the web; ``None`` until it has built one."""
     latest_at_s: float | None = None
@@ -64,22 +77,52 @@ _runtime_lock = threading.Lock()
 """Covers the creation and the replacement of ``_runtime``."""
 
 
+def make_name_watcher(go2rtc: Go2rtcApi) -> NameWatcher | None:
+    """Return the watcher of the name of the app in ``settings.DNS_ZONE``; ``None`` without a zone, and in simulation.
+
+    The name it keeps is the host of ``settings.APP_URL`` without the zone (``sentinelle``): the settings refuse a host
+    that is not a sub-name of the zone. A new IPv4 address restarts go2rtc, and a name left out of date is told to the
+    parents by a notification, queued in a thread (it writes to the database).
+    """
+    if not settings.DNS_ZONE or settings.SIMULATION:
+        return None
+    host = urlsplit(settings.APP_URL).hostname or ""
+
+    async def notify() -> None:
+        await sync_to_async(enqueue)(NotificationKind.NAME_NOT_UPDATED, timezone.now())
+
+    return NameWatcher(
+        InfomaniakClient(settings.DNS_ZONE, settings.DNS_CREDENTIALS),
+        host.removesuffix(f".{settings.DNS_ZONE}"),
+        host=host,
+        on_change=go2rtc.restart,
+        notify=notify,
+    )
+
+
 def _create_runtime() -> WebRuntime:
     """Build the runtime of the settings: simulated clock and network on the PC in simulation, real ones otherwise.
 
     The camera is the same watcher of go2rtc in both cases: on the PC go2rtc runs a fake camera that follows the
-    simulation file. The IR-cut filter is simulated in simulation, and the one of the board otherwise.
+    simulation file. The IR-cut filter is simulated in simulation, and the one of the board otherwise. The certificate
+    is the simulated one in simulation, and the one served at the address of the app otherwise. The name is kept only
+    with a DNS zone, outside simulation.
     """
     go2rtc = Go2rtcClient(settings.GO2RTC_URL)
     watcher = CameraWatcher(go2rtc, read_camera_on_demand)
+    boot_clock = make_boot_clock(settings.SIMULATION, settings.RUN_DIR)
     return WebRuntime(
-        boot_clock=make_boot_clock(settings.SIMULATION, settings.RUN_DIR),
+        boot_clock=boot_clock,
         camera=watcher,
         network=make_network_probe(settings.SIMULATION, settings.RUN_DIR),
         tester=MicTester(),
         go2rtc=go2rtc,
         ircut=make_ircut_filter(settings.SIMULATION),
         camera_watcher=watcher,
+        certificate_watcher=make_certificate_watcher(
+            settings.SIMULATION, settings.RUN_DIR, settings.APP_URL, boot_clock
+        ),
+        name_watcher=make_name_watcher(go2rtc),
     )
 
 

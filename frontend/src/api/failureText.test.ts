@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { failureText } from "./failureText.ts";
-import { ApiRefusal } from "./client.ts";
+import { ApiRefusal, GatewayError } from "./client.ts";
 
 const FALLBACK = "Ça n'a pas marché. Réessaie.";
 
@@ -19,11 +19,21 @@ describe("failureText", () => {
     ["a network failure", new TypeError("Failed to fetch")],
     ["a timeout", new DOMException("The operation timed out.", "TimeoutError")],
     ["an abort", new DOMException("The operation was aborted.", "AbortError")],
+    ["a 502 of the proxy", new GatewayError(502)],
   ])("says the babyphone does not answer: %s", (_case, error) => {
     // GIVEN a request that got no answer
     // WHEN it is turned into a text
     // THEN the babyphone does not answer
     expect(failureText(error, FALLBACK)).toBe("Le babyphone ne répond pas.");
+  });
+
+  it("gives the text of the 429 of nginx", () => {
+    // GIVEN an address that sends too much, which nginx refuses with a body in the format of the API
+    const error = new ApiRefusal(429, "too_many_requests", "Too many requests.");
+
+    // WHEN it is turned into a text
+    // THEN the text asks to wait
+    expect(failureText(error, FALLBACK)).toBe("Trop de demandes, réessaie dans quelques secondes.");
   });
 
   it("says the babyphone does not answer in the words of the caller", () => {

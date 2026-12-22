@@ -36,6 +36,25 @@ export class ApiRefusal extends Error {
   }
 }
 
+/** The statuses with which nginx answers when the web service does not: 502 (stopped), 504 (too slow). */
+const GATEWAY_STATUSES = [502, 504];
+
+/**
+ * A request that nginx answered for a web service that did not: 502 or 504, with an HTML page of nginx, not the
+ * `ErrorOut` of the API. For the app it is a babyphone that does not answer (`isUnreachable`). A 503 stays a refusal of
+ * the API when it carries `ErrorOut` (the API uses it for its own refusals).
+ */
+export class GatewayError extends Error {
+  readonly status: number;
+
+  // No parameter properties: `erasableSyntaxOnly` refuses them.
+  constructor(status: number) {
+    super(`The web service of the babyphone did not answer (${status}).`);
+    this.name = "GatewayError";
+    this.status = status;
+  }
+}
+
 /**
  * Gives a signal that aborts with the reason of the first of `signals` to abort.
  *
@@ -73,9 +92,16 @@ export function fetchWithTimeout(timeoutMs: number, baseFetch: typeof fetch = fe
   };
 }
 
-/** Turns the body of a refusal into an `ApiRefusal`; any other error (network, timeout, other body) stays as it is. */
+/**
+ * Turns a 502 or a 504 into a `GatewayError`, whatever its body (the status decides, before the body is read: the body
+ * of nginx is HTML), and the body of a refusal into an `ApiRefusal`; any other error (network, timeout, other body)
+ * stays as it is.
+ */
 function refusalInterceptor(error: unknown, response: Response | undefined): unknown {
   // `response` is missing when no answer came (network, timeout): that error is not a refusal.
+  if (response && GATEWAY_STATUSES.includes(response.status)) {
+    return new GatewayError(response.status);
+  }
   if (response && isRefusalBody(error)) {
     return new ApiRefusal(response.status, error.code, error.detail);
   }
@@ -95,10 +121,13 @@ export function configureApiClient(apiClient: Client = client): void {
   }
 }
 
-/** Whether the request failed without any answer from the babyphone: network error, timeout or abort. */
+/** Whether the request failed without any answer: network error, timeout, abort or `GatewayError` (502, 504). */
 export function isUnreachable(error: unknown): boolean {
   if (error instanceof TypeError) {
     // `fetch` rejects with a TypeError when the network fails.
+    return true;
+  }
+  if (error instanceof GatewayError) {
     return true;
   }
   return error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError");

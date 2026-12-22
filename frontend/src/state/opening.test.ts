@@ -73,10 +73,10 @@ describe("openingTarget", () => {
 });
 
 /**
- * What a state read of the babyphone gives to the opening: a state, a refusal to answer, no answer at all, or an answer
- * (the sieste) that the test lets through when it calls `release()`.
+ * What a state read of the babyphone gives to the opening: a state, an error, a 502 of the proxy (`gateway`), no answer
+ * at all, or an answer (the sieste) that the test lets through when it calls `release()`.
  */
-type StateRead = StateOut | "error" | "never" | "deferred";
+type StateRead = StateOut | "error" | "gateway" | "never" | "deferred";
 
 /**
  * An opening on a real router (in memory) at `path`, whose babyphone answers `GET /api/state` as `read` says (and
@@ -110,6 +110,10 @@ async function openingAt(
       }
       if (read === "deferred") {
         return gate.then(() => Response.json(IN_SERVICE));
+      }
+      if (read === "gateway") {
+        // nginx in front of a web service that is stopped: an HTML page, not the JSON of the API.
+        return new Response("<html>502 Bad Gateway</html>", { status: 502, headers: { "Content-Type": "text/html" } });
       }
       return read === "error" ? new Response(null, { status: 500 }) : Response.json(read);
     },
@@ -203,6 +207,20 @@ describe("OpeningController.open", () => {
 
     // THEN the app stays on the state (an error is no state)
     expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("a 502 of the proxy reading the state leads where a babyphone that does not answer does", async () => {
+    // GIVEN nginx that answers 502 because the web service is stopped, at the launch and at the end of the welcome
+    const launch = await openingAt("/", { read: "gateway" });
+    const afterWelcome = await openingAt("/welcome", { read: "gateway" });
+
+    // WHEN the app opens
+    await launch.opening.open();
+    await afterWelcome.opening.open();
+
+    // THEN both stay on the state, which tells the cut (an error is no state)
+    expect(launch.router.state.location.pathname).toBe("/");
+    expect(afterWelcome.router.state.location.pathname).toBe("/");
   });
 
   it("reads the state once, whatever the retries of the app", async () => {

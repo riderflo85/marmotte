@@ -205,7 +205,6 @@ describe("enableNotifications", () => {
   it.each<[string, FakeRoute]>([
     ["a 500 with no body", { status: 500 }],
     ["a 500 with a page of text", () => new Response("database is locked", { status: 500 })],
-    ["a 502 from a proxy", () => new Response("<html>Bad gateway</html>", { status: 502 })],
     ["a 409 refusal", { status: 409, body: { detail: "The babyphone is in maintenance.", code: "maintenance" } }],
     ["a 503 refusal", { status: 503, body: { detail: "Not ready.", code: "detection_starting" } }],
     ["a 404", { status: 404, body: { detail: "Not Found" } }],
@@ -261,6 +260,20 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN the result says the babyphone did not answer
+    expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "unreachable" });
+    expect(getPhoneId(localStorage)).toBeNull();
+  });
+
+  it("a 502 from nginx is an unreachable babyphone: the web service is stopped", async () => {
+    // GIVEN nginx that answers 502 with its HTML page when the subscription is sent
+    useFakeApi({
+      ...pushRoutes(),
+      "POST /api/notifications/subscriptions": () => new Response("<html>Bad gateway</html>", { status: 502 }),
+    });
+    const { env } = makeFakePush();
+
+    // WHEN the notifications are enabled
+    // THEN the result says the babyphone did not answer (not that it failed to register the device)
     expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "unreachable" });
     expect(getPhoneId(localStorage)).toBeNull();
   });

@@ -6,12 +6,14 @@ Dernière vérification : 2026-12-07 · 1807bfd
 
 Cette procédure met le live du lot 5 en route sur le Pi de dev et le passe au crible avec un iPhone (Safari) et un Android (Chrome) : préparation du Pi (go2rtc, micro partagé), page d'essai en HTTPS, puis chacun des points du livrable : délai sous 1 seconde, son, Jour / Nuit, caméra à la demande, pannes, ports fermés, première image. Elle sert à vérifier de bout en bout ce que décrit `docs/features/live.md`. Le HTTPS et le certificat sont ceux du lot 3 (D97) : cette procédure y renvoie au lieu de les répéter.
 
+*Amendé le 2026-12-20 (lot 7)* : le web n'est plus servi en HTTPS par Uvicorn sur le port 8443 : nginx sert sur 443, sans port dans l'adresse, et Uvicorn n'écoute plus que sur `127.0.0.1:8000`. Les étapes 7, 8 et 14 et les adresses ci-dessous sont à jour de ce changement ; les relevés « rejoués » datent d'avant. La mise en place du nom, du certificat et de nginx : `docs/runbooks/tester-le-nom-et-le-https.md`.
+
 Le nom de domaine réel n'est écrit nulle part dans le dépôt : remplacer `<domaine>` et `<adresse du Pi>` à chaque commande. Une commande **non rejouée ici** n'est pas présentée comme vérifiée ; les étapes 1 à 5 l'ont été sur le Pi de dev le 2026-12-04, les étapes 6 à 17 le 2026-12-07 (voir « Points d'attention »).
 
 ## Prérequis
 
 - [ ] Le Pi de dev répond en SSH : `ssh -i ~/.ssh/id_ed25519_raspi marmotte-dev.local` (le nom et la clé par défaut de `just deploy` et de `just prepare-pi`). Plusieurs étapes demandent plusieurs sessions à la fois : ouvrir un nouveau terminal sur le PC et relancer cette commande.
-- [ ] Le HTTPS du lot 3 est en place : certificat Let's Encrypt du nom `sentinelle.<domaine>.fr` obtenu sur le Pi (`docs/runbooks/tester-les-notifications-sur-iphone.md`, étapes 1 à 3) et `.env` du Pi avec `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` et `MARMOTTE_APP_URL=https://sentinelle.<domaine>.fr:8443` (même runbook, étape 4). Le certificat dure 90 jours : vérifier sa date (`openssl x509 -noout -enddate -in ~/.config/marmotte/letsencrypt/live/sentinelle.<domaine>.fr/fullchain.pem`).
+- [ ] Le HTTPS est en place : certificat Let's Encrypt du nom `sentinelle.<domaine>.fr` obtenu sur le Pi, nginx configuré, et `.env` du Pi avec `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` et `MARMOTTE_APP_URL=https://sentinelle.<domaine>.fr` (sans port) : tout cela est dans `docs/runbooks/tester-le-nom-et-le-https.md` (le certificat se renouvelle seul depuis le lot 7 ; sa date se lit par `openssl x509 -noout -enddate -in ~/.config/marmotte/letsencrypt/live/sentinelle.<domaine>.fr/fullchain.pem`).
 - [ ] La caméra et le micro sont branchés sur le Pi (la nappe de la caméra ne se branche et ne se débranche **jamais sous tension**).
 - [ ] Un iPhone (Safari) et un Android (Chrome) sur le même Wi-Fi que le Pi ; un troisième appareil pour filmer ; une pièce qu'on peut rendre sombre.
 - [ ] `just`, `rsync` et `ssh` sur le PC, et la branche à tester dans le dossier du dépôt. `tcpdump` sur le Pi pour l'étape 14 (`sudo apt-get install --no-upgrade tcpdump` s'il manque).
@@ -28,7 +30,8 @@ flowchart TD
     subgraph Pi["Pi de dev"]
         PREP["prepare-pi.sh<br/>go2rtc, micro partagé"]
         GO["go2rtc<br/>service systemd"]
-        WEB["uvicorn en HTTPS, port 8443<br/>relais et page d'essai"]
+        NG["nginx, ports 80 et 443"]
+        WEB["uvicorn, 127.0.0.1:8000<br/>relais et page d'essai"]
         DET["marmotte.detection<br/>micro"]
         SVC["marmotte.notifications"]
         CAM["Caméra et micro"]
@@ -40,14 +43,15 @@ flowchart TD
     CAM --> GO
     CAM --> DET
     WEB -- "API locale 127.0.0.1:1984" --> GO
-    IPHONE -- "HTTPS : offre et état" --> WEB
-    ANDROID -- "HTTPS : offre et état" --> WEB
+    NG --> WEB
+    IPHONE -- "HTTPS : offre et état" --> NG
+    ANDROID -- "HTTPS : offre et état" --> NG
     GO -- "WebRTC, port 8555" --> IPHONE
     GO -- "WebRTC, port 8555" --> ANDROID
-    CHECK --> WEB
+    CHECK --> NG
 ```
 
-*Le PC prépare le Pi ; les deux téléphones négocient par le web en HTTPS, puis reçoivent l'image et le son directement de go2rtc.*
+*Le PC prépare le Pi ; les deux téléphones négocient par nginx et le web en HTTPS, puis reçoivent l'image et le son directement de go2rtc.*
 
 ## Étapes
 
@@ -77,7 +81,7 @@ flowchart TD
    just deploy
    ```
 
-   Attendu, à la fin : `Applying preferences.0003_preferences_day_night... OK` (« No migrations to apply » à un redéploiement), puis la version `0.1.0`. Le déploiement n'écrase ni `.env`, ni `.data/`, ni le modèle YAMNet. Le dossier `system/` n'est pas envoyé par `just deploy` : c'est `just prepare-pi` qui le fait. Rejoué sur le Pi de dev le 2026-12-04.
+   Attendu, à la fin : `Applying preferences.0003_preferences_day_night... OK` (« No migrations to apply » à un redéploiement), puis la version `0.1.0`. Le déploiement n'écrase ni `.env`, ni `.data/`, ni le modèle YAMNet. Le dossier `system/` n'est pas envoyé par `just deploy` : c'est `just prepare-pi` qui le fait. Rejoué sur le Pi de dev le 2026-12-04. *Amendé le 2026-12-20 (lot 7)* : `just deploy` envoie aussi l'app dans `/srv/marmotte/frontend/`, et s'arrête avant de construire si ce dossier n'est pas modifiable (« lancer d'abord `just prepare-pi` ») : sur un Pi qui n'a pas encore passé le script du lot 7, faire l'étape 3 d'abord, puis `just deploy`.
 
 2. **Arrêter ce qui tient le micro ou les ports, sur le Pi.** Avant le premier `just prepare-pi` : la détection, le web, le service des notifications et tout go2rtc lancé à la main (les essais du lot 0 en ont laissé un). Ctrl+C dans leurs sessions, puis :
 
@@ -96,7 +100,7 @@ flowchart TD
    just prepare-pi
    ```
 
-   (`just prepare-pi <hôte> <clé ssh>` pour d'autres valeurs : arguments dans l'ordre, sans `nom=`.) Le script s'exécute sur le Pi avec `sudo`, dans le terminal de la commande. Attendu, une ligne par étape, préfixée de son nom : la machine préparée (`marmotte-dev`), ffmpeg (« installé » ou « déjà installé »), go2rtc 1.9.15 installé dans `/usr/local/bin/go2rtc`, l'utilisateur `go2rtc` créé, `/var/lib/go2rtc/go2rtc.yaml` copié, l'ancien `/etc/asound.conf` du lot 0 gardé dans `/etc/asound.conf.bak` avec l'avertissement sur l'ancien `dsnoop`, les trois lignes de `config.txt` « déjà présente » (elles y sont depuis le lot 0 ; sinon « [all] écrite avant les lignes de Marmotte », « ajoutée » et « redémarrage nécessaire »), `go2rtc.service` installée, activée, « démarré », puis « actif » et « terminé, rien d'autre à faire ». Un échec s'arrête avec `ERREUR :` et la cause (réseau, empreinte inattendue, listes de paquets à rafraîchir par `sudo apt-get update`). Si le script finit par « le redémarrage est nécessaire », faire `sudo reboot`, attendre que le Pi réponde, puis relancer `just prepare-pi`. Rejoué sur le Pi de dev le 2026-12-04 : tout s'installe au premier passage, sans redémarrage.
+   (`just prepare-pi <hôte> <clé ssh>` pour d'autres valeurs : arguments dans l'ordre, sans `nom=`.) Le script s'exécute sur le Pi avec `sudo`, dans le terminal de la commande. Attendu, une ligne par étape, préfixée de son nom : la machine préparée (`marmotte-dev`), ffmpeg (« installé » ou « déjà installé »), go2rtc 1.9.15 installé dans `/usr/local/bin/go2rtc`, l'utilisateur `go2rtc` créé, `/var/lib/go2rtc/go2rtc.yaml` copié, l'ancien `/etc/asound.conf` du lot 0 gardé dans `/etc/asound.conf.bak` avec l'avertissement sur l'ancien `dsnoop`, les trois lignes de `config.txt` « déjà présente » (elles y sont depuis le lot 0 ; sinon « [all] écrite avant les lignes de Marmotte », « ajoutée » et « redémarrage nécessaire »), `go2rtc.service` installée, activée, « démarré », puis « actif » et, depuis le lot 7, les étapes de nginx, du pare-feu et de certbot (`docs/features/nom-et-https.md`) ; tant que le premier certificat n'existe pas, le script finit par « TERMINÉ, mais nginx reste à configurer » (et non plus « terminé, rien d'autre à faire »), ce qui n'empêche pas go2rtc. Un échec s'arrête avec `ERREUR :` et la cause (réseau, empreinte inattendue, listes de paquets à rafraîchir par `sudo apt-get update`). Si le script finit par « le redémarrage est nécessaire », faire `sudo reboot`, attendre que le Pi réponde, puis relancer `just prepare-pi`. Rejoué sur le Pi de dev le 2026-12-04 : tout s'installe au premier passage, sans redémarrage.
 
 4. **Second passage, web arrêté.**
 
@@ -104,7 +108,7 @@ flowchart TD
    just prepare-pi
    ```
 
-   Attendu : seulement des lignes « déjà … », « déjà actif, rien à changer » et « terminé, rien d'autre à faire » ; aucune relance. Si le web avait tourné et changé le préchargement, go2rtc a réécrit sa configuration : une ligne « copiée depuis le dépôt » puis « relancé » est alors normale. Rejoué le 2026-12-04.
+   Attendu : seulement des lignes « déjà … », « déjà actif, rien à changer » et « terminé, rien d'autre à faire » (ou « nginx reste à configurer » tant que le premier certificat manque : voir le runbook du lot 7) ; aucune relance. Si le web avait tourné et changé le préchargement, go2rtc a réécrit sa configuration : une ligne « copiée depuis le dépôt » puis « relancé » est alors normale. Rejoué le 2026-12-04.
 
 5. **Contrôler go2rtc, sur le Pi.**
 
@@ -116,34 +120,34 @@ flowchart TD
    curl -s 'http://127.0.0.1:1984/api/streams?src=baby'
    ```
 
-   Attendu : le service est `active (running)` et `enabled` ; `id go2rtc` montre les groupes `video` et `audio` ; 1984 et 8554 en TCP sur `127.0.0.1` seulement, 8555 en TCP et UDP sur toutes les interfaces, rien sur 8443 ; `/api/config` répond `404` ; `/api/streams?src=baby` montre un producteur vidéo `video, recvonly, H264` dont `bytes_recv` monte d'un appel à l'autre et un producteur son `audio, recvonly, OPUS/48000/2` (le flux est préchargé, la caméra tourne). Ne jamais ajouter `video` ni `audio` à cette adresse : go2rtc compterait un spectateur de plus.
+   Attendu : le service est `active (running)` et `enabled` ; `id go2rtc` montre les groupes `video` et `audio` ; 1984 et 8554 en TCP sur `127.0.0.1` seulement, 8555 en TCP et UDP sur toutes les interfaces (les 80 et 443 de nginx, eux, ne sont pas ceux de go2rtc) ; `/api/config` répond `404` ; `/api/streams?src=baby` montre un producteur vidéo `video, recvonly, H264` dont `bytes_recv` monte d'un appel à l'autre et un producteur son `audio, recvonly, OPUS/48000/2` (le flux est préchargé, la caméra tourne). Ne jamais ajouter `video` ni `audio` à cette adresse : go2rtc compterait un spectateur de plus.
 
    Le micro est bien partagé : go2rtc tournant, lancer la détection sur le micro un instant (`cd ~/marmotte/backend && uv run python -m marmotte.detection --alsa micro --print`, Ctrl+C après quelques secondes) : aucune erreur « device busy » ni de droits, et `ipcs -m` montre le segment `0x00001092` aux droits `660` (`ipcs -m -c`, sans la colonne de la clé, donne son propriétaire et son groupe : `audio`). Enfin, les trois tests du vrai matériel, **le web arrêté ou la caméra permanente** (avec la caméra à la demande, la surveillance du web retire le préchargement que le test met, et le test peut échouer) : `cd ~/marmotte/backend && uv run pytest -m hardware marmotte/live` donne `3 passed` (caméra `ov5647` listée ; `pinctrl` bascule et relâche GPIO 17 ; go2rtc reçoit de la vidéo) et laisse GPIO 17 en jour. Si la caméra ne s'ouvre pas sous l'utilisateur `go2rtc` : `journalctl -u go2rtc -n 50 --no-pager`, `ls -l /dev/video* /dev/media* /dev/dma_heap/` et `id go2rtc` (un groupe de plus peut manquer : le noter). Rejoué sur le Pi de dev le 2026-12-04.
 
 6. **Ajouter la page d'essai au `.env` du Pi.** Ne **pas** remplacer le fichier (la commande de création du lot 3 l'écraserait) : `nano ~/marmotte/backend/.env`, y ajouter `MARMOTTE_LIVE_TEST_PAGE=true`. `MARMOTTE_GO2RTC_URL` reste absent (la valeur par défaut est la bonne) et `MARMOTTE_SIMULATION` aussi : le Pi lit son vrai matériel. Vérifier sans montrer la clé : `cut -d= -f1 ~/marmotte/backend/.env` donne les noms, dont `MARMOTTE_LIVE_TEST_PAGE`. Le `.env` n'est lu qu'au démarrage de chaque programme : à relancer s'ils tournent déjà.
 
-7. **Lancer le web en HTTPS, la détection et le service des notifications, sur le Pi, dans trois sessions SSH** (le web en HTTPS est celui du lot 3, étape 6).
+7. **Lancer le web, la détection et le service des notifications, sur le Pi, dans trois sessions SSH** (nginx est déjà devant : `docs/runbooks/tester-le-nom-et-le-https.md`).
 
    Session A, le web (`--timeout-graceful-shutdown 3` : la page d'essai garde une connexion SSE ouverte, que l'arrêt attendrait sinon) :
 
    ```bash
    cd ~/marmotte/backend
-   uv run uvicorn marmotte.asgi:application --host 0.0.0.0 --port 8443 --timeout-graceful-shutdown 3 \
-     --ssl-certfile ~/.config/marmotte/letsencrypt/live/sentinelle.<domaine>.fr/fullchain.pem \
-     --ssl-keyfile ~/.config/marmotte/letsencrypt/live/sentinelle.<domaine>.fr/privkey.pem
+   uv run uvicorn marmotte.asgi:application --timeout-graceful-shutdown 3
    ```
+
+   *Amendé le 2026-12-20 (lot 7)* : sans `--host`, `--port` ni certificat : Uvicorn écoute sur `127.0.0.1:8000` en HTTP, et nginx lui transmet les requêtes. Avant le lot 7, la commande portait `--host 0.0.0.0 --port 8443` et le certificat de Let's Encrypt.
 
    Session B, la détection sur le micro : `cd ~/marmotte/backend && uv run python -m marmotte.detection --alsa micro 2>&1 | tee -ia ~/marmotte-detection.log`. Session C, le service des notifications : `cd ~/marmotte/backend && uv run python -m marmotte.notifications 2>&1 | tee -ia ~/marmotte-notifications.log`.
 
-   Attendu : `Uvicorn running on https://0.0.0.0:8443` ; depuis le PC, `curl --max-time 10 https://sentinelle.<domaine>.fr:8443/api/health` répond `{"status": "ok", "version": "0.1.0"}`. Puis, depuis le PC, l'état de la caméra (**la commande de cette procédure pour lire l'état**, à rejouer à chaque étape) :
+   Attendu : `Uvicorn running on http://127.0.0.1:8000` ; depuis le PC, `curl --max-time 10 https://sentinelle.<domaine>.fr/api/health` répond `{"status": "ok", "version": "0.1.0"}`. Puis, depuis le PC, l'état de la caméra (**la commande de cette procédure pour lire l'état**, à rejouer à chaque étape) :
 
    ```bash
-   curl -s --max-time 5 https://sentinelle.<domaine>.fr:8443/api/state | python3 -c "import json, sys; d = json.load(sys.stdin); print(d['mode'], d['camera'])"
+   curl -s --max-time 5 https://sentinelle.<domaine>.fr/api/state | python3 -c "import json, sys; d = json.load(sys.stdin); print(d['mode'], d['camera'])"
    ```
 
    Attendu, quelques secondes après le lancement du web : `setup {'status': 'ok', 'failure_accepted': False, 'day_night': 'day'}` (la caméra est `ok` dès le premier tour de la surveillance si go2rtc envoie déjà des images ; sinon `unknown` pendant la grâce de 15 s au plus, puis `ok`). Les lignes INFO des programmes (`Camera ok`, `Live opened …`) n'apparaissent pas sous Uvicorn avant le lot 11 : on lit l'état par cette commande ou par la page d'essai.
 
-8. **Ouvrir le live sur les deux téléphones.** Sur l'iPhone, dans Safari (un onglet suffit), et sur l'Android, dans Chrome : `https://sentinelle.<domaine>.fr:8443/live-test/`. Toucher « Ouvrir le live » (le son ne démarre qu'après ce toucher). Attendu : l'image et le son du babyphone, « Live ouvert : image et son. », « Première image : X s après le toucher » (noter X), et dans « État du babyphone » : flux d'état « connecté », mode « Mise en place », caméra « En marche », image « Jour : en couleur ». Si le live ne s'ouvre pas, la page dit pourquoi (« Le live est indisponible » : go2rtc ne répond pas, `systemctl status go2rtc` ; « La connexion du live a été perdue » : le téléphone n'atteint pas le port 8555 du Pi, vérifier qu'il est sur le même Wi-Fi) ; le volet « Dernière réponse SDP » montre ce que go2rtc a répondu. Garder l'écran des téléphones allumé pendant les mesures : un téléphone verrouillé coupe sa connexion.
+8. **Ouvrir le live sur les deux téléphones.** Sur l'iPhone, dans Safari (un onglet suffit), et sur l'Android, dans Chrome : `https://sentinelle.<domaine>.fr/live-test/`. Toucher « Ouvrir le live » (le son ne démarre qu'après ce toucher). Attendu : l'image et le son du babyphone, « Live ouvert : image et son. », « Première image : X s après le toucher » (noter X), et dans « État du babyphone » : flux d'état « connecté », mode « Mise en place », caméra « En marche », image « Jour : en couleur ». Si le live ne s'ouvre pas, la page dit pourquoi (« Le live est indisponible » : go2rtc ne répond pas, `systemctl status go2rtc` ; « La connexion du live a été perdue » : le téléphone n'atteint pas le port 8555 du Pi, vérifier qu'il est sur le même Wi-Fi) ; le volet « Dernière réponse SDP » montre ce que go2rtc a répondu. Garder l'écran des téléphones allumé pendant les mesures : un téléphone verrouillé coupe sa connexion.
 
 9. **Livrable 1, le délai : moins d'une seconde, son compris et synchronisé.** Les deux téléphones montrent le live en même temps. Devant la caméra, afficher sur l'écran du PC une horloge au centième, par exemple dans un terminal :
 
@@ -174,12 +178,12 @@ flowchart TD
 14. **Livrable 6, les ports et internet** (`ss` et la seconde capture non rejoués ici). Ports, depuis le PC (bash, 2 s d'attente) :
 
     ```bash
-    for port in 1984 8554 8555 8443; do
+    for port in 1984 8554 8555 80 443; do
       timeout 2 bash -c "exec 3<>/dev/tcp/<adresse du Pi>/$port" 2>/dev/null && echo "$port : ouvert" || echo "$port : fermé"
     done
     ```
 
-    Attendu : `8555 : ouvert` (et `8443 : ouvert`, le web) ; **`1984 : fermé` et `8554 : fermé`**. Le port UDP 8555 n'a pas de test aussi simple : c'est le live qui le prouve. Internet, pendant que le live est ouvert sur les deux téléphones, sur le Pi :
+    Attendu : `8555 : ouvert` (et `80 : ouvert` et `443 : ouvert`, nginx, depuis le PC : le pare-feu du lot 7 ne laisse entrer que les adresses privées) ; **`1984 : fermé` et `8554 : fermé`**. Le port UDP 8555 n'a pas de test aussi simple : c'est le live qui le prouve. Internet, pendant que le live est ouvert sur les deux téléphones, sur le Pi :
 
     ```bash
     sudo ss -tunp | grep go2rtc
@@ -235,11 +239,11 @@ La procédure est réussie quand :
 - **Les journaux INFO du web n'apparaissent pas sous Uvicorn** avant le lot 11 : l'état de la caméra se lit par `/api/state` ou la page d'essai. Les WARNING (`Live refused: …`, `go2rtc could not be asked: …`) s'affichent. Le journal de go2rtc est celui de systemd : `journalctl -u go2rtc -f`.
 - **Arrêter le web avec des pages ouvertes** : passé les 3 s de `--timeout-graceful-shutdown`, Uvicorn coupe le flux d'état (SSE) et écrit une trace `CancelledError` (« Exception in ASGI application ») : sans conséquence. Le live continue sur les téléphones, car go2rtc les sert directement : le fermer sur la page, ou `sudo systemctl stop go2rtc`.
 - **Ne jamais reposter la même offre à go2rtc** : un second essai est toujours une connexion neuve du navigateur ; poster deux fois la même offre fait mourir le live vers 30 s (`docs/features/live.md`).
-- **Le 8443 est celui du web** : le module `srtp` de go2rtc, qui l'aurait pris, est retiré de sa configuration (`app.modules`).
-- **L'adresse de la page est son origine** : le nom de domaine et le port 8443, comme pour les notifications. Les téléphones doivent être sur le même Wi-Fi que le Pi : le WebRTC va directement du Pi au téléphone par l'UDP 8555.
-- **Un changement d'adresse IP du Pi pendant l'essai** peut casser l'UDP de go2rtc jusqu'à sa relance (`sudo systemctl restart go2rtc`) : limite connue, entrée 22 du backlog.
+- **Le module `srtp` de go2rtc** est retiré de sa configuration (`app.modules`) : il aurait pris le port 8443 (qui était celui du web avant le lot 7).
+- **L'adresse de la page est son origine** : le nom de domaine, sans port depuis le lot 7 (il y avait `:8443` avant), comme pour les notifications. Les téléphones doivent être sur le même Wi-Fi que le Pi : le WebRTC va directement du Pi au téléphone par l'UDP 8555.
+- **Un changement d'adresse IP du Pi pendant l'essai** cassait l'UDP de go2rtc jusqu'à sa relance (entrée 22 du backlog). *Amendé le 2026-12-20 (lot 7)* : le web relance go2rtc de lui-même quand le réseau change, si la zone DNS est réglée (`docs/features/nom-et-https.md`) ; sans zone (le web sur un PC), la relance reste à la main : `sudo systemctl restart go2rtc`. *Amendé le 2026-12-22* : seulement quand l'IPv4 du Pi change.
 - **L'API n'est pas protégée avant le lot 8** : pendant l'essai, n'importe qui sur le réseau local peut ouvrir le live et changer Jour / Nuit.
-- **Le certificat Let's Encrypt dure 90 jours**, sans renouvellement automatique avant le lot 7 (voir le runbook des notifications).
+- **Le certificat Let's Encrypt** se renouvelle seul depuis le lot 7 (minuterie systemd de certbot, `docs/features/nom-et-https.md`) ; il durait 90 jours, sans renouvellement, au lot 3.
 
 ## Références
 

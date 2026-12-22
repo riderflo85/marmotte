@@ -29,8 +29,8 @@ IDLE_STREAM = StreamInfo(exists=True, video_running=False, video_bytes=0, viewer
 class FakeGo2rtc:
     """A go2rtc that says what the test sets. It follows ``Go2rtcApi`` and behaves as go2rtc 1.9.15 does.
 
-    The test sets ``info``, ``preload`` and ``reachable`` between two rounds, and reads ``preload_calls``. Like the real
-    one, it refuses (HTTP 500) to turn off a preload that is not on.
+    The test sets ``info``, ``preload`` and ``reachable`` between two rounds, and reads ``preload_calls`` and
+    ``restarts``. Like the real one, it refuses (HTTP 500) to turn off a preload that is not on.
     """
 
     def __init__(self, *, info: StreamInfo = IDLE_STREAM, preload: bool = True) -> None:
@@ -56,6 +56,8 @@ class FakeGo2rtc:
         """The SDP of every offer received, in order."""
         self.offer_timeouts: list[float] = []
         """The ``timeout_s`` of every offer received, in order."""
+        self.restarts = 0
+        """Calls to ``restart``."""
         self.closed = False
         """Whether ``aclose`` was called."""
 
@@ -91,6 +93,9 @@ class FakeGo2rtc:
         if self.offer_delay_s:
             await asyncio.sleep(self.offer_delay_s)
         return self.answer
+
+    async def restart(self) -> None:
+        self.restarts += 1
 
     async def aclose(self) -> None:
         self.closed = True

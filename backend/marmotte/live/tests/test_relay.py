@@ -15,6 +15,11 @@ OFFER = "v=0\r\na=offer-of-the-phone\r\n"
 """The offer the phone sends: the relay does not read it."""
 
 
+def _no_address() -> None:
+    """A reader of the address of the Pi that finds none: the answer stays the one of go2rtc, whatever the machine."""
+    return None
+
+
 class TestTiming:
     def test_values_of_the_design(self) -> None:
         """The deadline of the relay is the one of the design."""
@@ -29,10 +34,22 @@ class TestRelayOffer:
         go2rtc = FakeGo2rtc()
         go2rtc.answer = make_answer("first", video=True)
         # WHEN
-        answer = asyncio.run(relay_offer(go2rtc, OFFER))
+        answer = asyncio.run(relay_offer(go2rtc, OFFER, read_address=_no_address))
         # THEN
         assert answer == RelayAnswer(sdp=make_answer("first", video=True), video=True)
         assert go2rtc.offers == [OFFER]
+
+    def test_answer_carries_the_dropped_address(self) -> None:
+        """The answer announces the address of a hotspot (172.20.10.x), which go2rtc leaves out."""
+        # GIVEN
+        go2rtc = FakeGo2rtc()
+        go2rtc.answer = make_answer("first", video=True)
+        # WHEN
+        answer = asyncio.run(relay_offer(go2rtc, OFFER, read_address=lambda: "172.20.10.5"))
+        # THEN
+        assert "a=candidate:1 1 udp 2130706431 172.20.10.5 8555 typ host\r\n" in answer.sdp
+        assert "a=candidate:2 1 tcp 1671430143 172.20.10.5 8555 typ host tcptype passive\r\n" in answer.sdp
+        assert answer.video is True
 
     def test_answer_without_video_is_not_offered_again(self) -> None:
         """An answer without video goes back as sound only, and the offer is not posted a second time.
@@ -44,7 +61,7 @@ class TestRelayOffer:
         go2rtc = FakeGo2rtc()
         go2rtc.answer = make_answer("first", video=False)
         # WHEN
-        answer = asyncio.run(relay_offer(go2rtc, OFFER))
+        answer = asyncio.run(relay_offer(go2rtc, OFFER, read_address=_no_address))
         # THEN
         assert answer == RelayAnswer(sdp=make_answer("first", video=False), video=False)
         assert go2rtc.offers == [OFFER]
@@ -55,7 +72,7 @@ class TestRelayOffer:
         go2rtc = FakeGo2rtc()
         go2rtc.answer = make_answer("first", video=True)
         # WHEN
-        asyncio.run(relay_offer(go2rtc, OFFER, timeout_s=5.0))
+        asyncio.run(relay_offer(go2rtc, OFFER, timeout_s=5.0, read_address=_no_address))
         # THEN
         assert go2rtc.offer_timeouts == [5.0]
 
