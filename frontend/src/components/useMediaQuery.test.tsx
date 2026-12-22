@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { stubMatchMedia } from "../test/fakeMatchMedia.ts";
 import { useMediaQuery, WIDE_QUERY } from "./useMediaQuery.ts";
@@ -38,8 +38,11 @@ describe("useMediaQuery", () => {
   });
 
   it("is false where the browser has no matchMedia", () => {
-    // GIVEN a browser without `matchMedia` (jsdom is one)
-    expect(window.matchMedia).toBeUndefined();
+    // GIVEN a browser without `matchMedia`
+    vi.stubGlobal("matchMedia", undefined);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
 
     // WHEN a component asks
     const { result } = renderHook(() => useMediaQuery(WIDE_QUERY));
