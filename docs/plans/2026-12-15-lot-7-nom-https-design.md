@@ -271,6 +271,10 @@ La panne est d'abord **reproduite sur le Pi**, puis la configuration changée, p
 > - Donc : `NameWatcher` **relance go2rtc** à chaque changement de réseau, par son API locale (`/api/exit`, systemd le redémarre), et le **relais du live ajoute** à la réponse l'adresse que go2rtc a retirée.
 > - Le pare-feu n'a qu'un port à connaître pour le live, 8555.
 
+*Amendé le 2026-12-22 (relecture finale, décision de l'auteur)* : `NameWatcher` ne relance go2rtc que si l'IPv4 du Pi change, pas à chaque changement de réseau (go2rtc n'a d'UDP qu'en IPv4, son TCP écoute partout).
+
+*Amendé le 2026-12-22 (essai sur le Pi, au matin)* : vérifié. Une IPv6 ajoutée à la main sur `eth0`, sans relancer go2rtc, a son candidat TCP 8555 dans la réponse de go2rtc et accepte une connexion ; le live d'un invité après un vrai changement d'IPv6 seul n'a pas été rejoué.
+
 ### Budget de temps
 
 L'alarme compte depuis le **dernier message reçu**, qui peut dater de 15 s au moment de la coupure.

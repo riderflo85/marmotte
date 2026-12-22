@@ -81,7 +81,7 @@ def make_name_watcher(go2rtc: Go2rtcApi) -> NameWatcher | None:
     """Return the watcher of the name of the app in ``settings.DNS_ZONE``; ``None`` without a zone, and in simulation.
 
     The name it keeps is the host of ``settings.APP_URL`` without the zone (``sentinelle``): the settings refuse a host
-    that is not a sub-name of the zone. A new network restarts go2rtc, and a name left out of date is told to the
+    that is not a sub-name of the zone. A new IPv4 address restarts go2rtc, and a name left out of date is told to the
     parents by a notification, queued in a thread (it writes to the database).
     """
     if not settings.DNS_ZONE or settings.SIMULATION:

@@ -286,7 +286,7 @@ class TestNameWatcher:
         assert rig.held() == [("A", OLD)]
 
     def test_ipv6_arriving_after_ipv4_is_published(self) -> None:
-        """An IPv6 address that arrives on a network with a DNS64 is a new network: written, go2rtc restarted."""
+        """An IPv6 address that arrives on a network with a DNS64 is written; go2rtc is not restarted for it."""
         # GIVEN
         rig = Rig(with_dns64=True)
         rig.tick()
@@ -295,7 +295,7 @@ class TestNameWatcher:
         rig.tick(2)
         # THEN
         assert rig.held() == [("A", OLD), ("AAAA", V6)]
-        assert rig.changes == 1
+        assert rig.changes == 0
 
     def test_ipv6_missing_for_a_moment_keeps_the_aaaa(self) -> None:
         """On a DNS64 network the IPv6 address that comes after the IPv4 one does not cost the ``AAAA`` record."""
@@ -311,7 +311,61 @@ class TestNameWatcher:
         # THEN
         assert [call for call in rig.dns.calls if call[0] == "delete"] == []
         assert rig.dns.stored == held
-        assert rig.changes == 2  # go2rtc is restarted for each confirmed network: known and accepted
+        assert rig.changes == 0
+
+    @pytest.mark.parametrize(
+        "steps",
+        [
+            pytest.param([(NEW, V6), (NEW, V6_OTHER)], id="ipv4-then-ipv6"),
+            pytest.param([(NEW, None), (NEW, V6_OTHER)], id="ipv6-gone-then-back"),
+            pytest.param([(NEW, V6)], id="ipv4-only-changes"),
+        ],
+    )
+    def test_a_new_network_restarts_go2rtc_once(self, steps: list[tuple[str, str | None]]) -> None:
+        """The addresses of a new network arrive one after the other: go2rtc is restarted once."""
+        # GIVEN
+        rig = Rig(ipv6=V6)
+        rig.tick()
+        # WHEN
+        for ipv4, ipv6 in steps:
+            rig.ipv4, rig.ipv6 = ipv4, ipv6
+            rig.tick(2)
+        # THEN
+        assert rig.held()[0] == ("A", NEW)
+        assert rig.changes == 1
+
+    @pytest.mark.parametrize(
+        ("with_dns64", "address"),
+        [pytest.param(False, V6_OTHER, id="new-prefix"), pytest.param(True, V6_ROTATED, id="rotation-with-dns64")],
+    )
+    def test_ipv6_change_alone_corrects_the_name_only(self, with_dns64: bool, address: str) -> None:
+        """A change of the IPv6 address alone brings the name up to date without a restart of go2rtc."""
+        # GIVEN
+        rig = Rig(ipv6=V6, with_dns64=with_dns64, stored=[])
+        rig.tick()
+        attempts = len(rig.attempts)
+        # WHEN
+        rig.ipv6 = address
+        rig.tick(2)
+        # THEN
+        assert len(rig.attempts) == attempts + 1
+        assert rig.held() == [("A", OLD)] + ([("AAAA", address)] if with_dns64 else [])
+        assert rig.changes == 0
+
+    def test_ipv4_coming_back_restarts_go2rtc(self) -> None:
+        """An IPv4 address that comes back after a network with IPv6 only restarts go2rtc, once, at its return."""
+        # GIVEN
+        rig = Rig(ipv6=V6)
+        rig.tick()
+        # WHEN
+        rig.ipv4 = None
+        rig.tick(2)
+        changes_without_ipv4 = rig.changes
+        rig.ipv4 = OLD
+        rig.tick(2)
+        # THEN
+        assert changes_without_ipv4 == 0
+        assert rig.changes == 1
 
     def test_aaaa_is_removed_without_dns64_and_without_ipv6(self) -> None:
         """Without a DNS64 the ``AAAA`` record is deleted, even when the Pi has no IPv6 address."""

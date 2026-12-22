@@ -2,9 +2,10 @@
 
 The phones open the babyphone at ``sentinelle.<zone>``, and the Pi moves between networks (the box of the house, the
 hotspot of a phone). The web service reads the addresses of the Pi every ``NAME_POLL_S`` seconds, and when the network
-really changed it writes the ``A`` record of the name at Infomaniak (the ``AAAA`` one too on a network with a DNS64),
-and restarts go2rtc, which opens its sockets on the addresses present at its start. A name that cannot be written for
-``NAME_FAILED_AFTER_S`` seconds is told to the parents. The rules are in the design of lot 7 (« Le nom »).
+really changed it writes the ``A`` record of the name at Infomaniak (the ``AAAA`` one too on a network with a DNS64).
+When the IPv4 address is a new one it also restarts go2rtc, which opens its UDP sockets at its start. A name that cannot
+be written for ``NAME_FAILED_AFTER_S`` seconds is told to the parents. The rules are in the design of lot 7
+(« Le nom »).
 """
 
 import asyncio
@@ -52,11 +53,11 @@ class NameWatcher:
     """Keeps the name ``source`` of the zone on the address of the Pi, round after round.
 
     One task runs ``tick`` every ``every_s`` seconds. A network is confirmed when it is read twice in a row (the first
-    one of the start, once), and a confirmed one that is not the one before is a change: ``on_change`` is called (go2rtc
-    is restarted) and the name is written at once. A write that fails (Infomaniak, the DNS64 test, the deadline of
-    ``sync_timeout_s``) is tried again after 5, 10, 20, 40, then 60 seconds, and ``notify`` is called once when the
-    failures have gone on for ``NAME_FAILED_AFTER_S`` seconds. ``ipv4``, ``ipv6``, ``dns64`` and ``monotonic`` are
-    injected so that a test never waits.
+    one of the start, once), and a confirmed one that is not the one before is a change: the name is written at once,
+    and ``on_change`` is called (go2rtc is restarted) if it has an IPv4 address that the one before did not have. A
+    write that fails (Infomaniak, the DNS64 test, the deadline of ``sync_timeout_s``) is tried again after 5, 10, 20,
+    40, then 60 seconds, and ``notify`` is called once when the failures have gone on for ``NAME_FAILED_AFTER_S``
+    seconds. ``ipv4``, ``ipv6``, ``dns64`` and ``monotonic`` are injected so that a test never waits.
     """
 
     name = "name watcher"
@@ -134,7 +135,8 @@ class NameWatcher:
             # No IPv6 value in the log, on any network: the IPv6 network of a home identifies the household.
             ipv6_text = "changed" if network[1:] != old[1:] else "unchanged"
             logger.info("The network of the Pi is now IPv4 %s (was %s), IPv6 network %s", network[0], old[0], ipv6_text)
-            if not first_round:
+            # go2rtc has UDP on IPv4 only and its TCP listens on every address: an IPv6 change needs no restart.
+            if not first_round and ipv4 is not None and ipv4 != old[0]:
                 try:
                     await self._on_change()
                 except Exception:

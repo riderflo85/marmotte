@@ -33,6 +33,11 @@
 
 1. **Le réseau arrive après le démarrage, ou change en cours de route** : le nom est corrigé et go2rtc relancé, sans geste (tâche 5, `test_network_arriving_later_corrects_the_name_and_tells_the_change`).
 2. **L'adresse IPv6 de la maison tourne** (confidentialité, plusieurs fois par jour) : ni appel à Infomaniak, ni relance de go2rtc qui couperait un live (tâche 5, `test_rotating_ipv6_at_home_does_nothing`).
+
+*Amendé le 2026-12-22 (relecture finale, décision de l'auteur)* : au point 1, go2rtc n'est relancé que si l'IPv4 du Pi change.
+
+*Amendé le 2026-12-22 (essai sur le Pi, au matin)* : vérifié. Une IPv6 ajoutée à la main sur `eth0`, sans relancer go2rtc, a son candidat TCP 8555 dans la réponse de go2rtc et accepte une connexion ; le live d'un invité après un vrai changement d'IPv6 seul n'a pas été rejoué.
+
 3. **Le Pi démarre avec une heure fausse**, avant le début du certificat : certificat « inconnu », ni bandeau ni notification (tâche 3, `test_before_its_start_is_unknown`).
 4. **Le web est arrêté, nginx tourne** : l'app dit « Le babyphone ne répond pas » et repart seule au retour (tâche 6, « counts a 502 or a 504 as unreachable », « reopens a closed source after 3 s »).
 5. **L'enregistrement DNS manque, ou existe en double** : il est créé, ou ramené à un seul (tâche 5, `test_missing_record_is_created`, `test_extra_records_are_deleted`).
@@ -244,6 +249,8 @@ réseau  = (ipv4, les 64 premiers bits de ipv6, ipv6 entière si le dernier DNS6
 ```
 
 *Amendé le 2026-12-22 (relecture finale)* : l'`AAAA` est écrit avec l'IPv6 si le réseau a un DNS64, laissé tel quel si elle n'est pas encore là (elle arrive souvent quelques secondes après l'IPv4) ; supprimé sans DNS64.
+
+*Amendé le 2026-12-22 (relecture finale, décision de l'auteur)* : au point 2 du tour, `on_change()` n'est appelé que si le nouveau réseau confirmé a une IPv4 différente de celle du précédent.
 
 - [ ] **Step 1: Écrire les tests qui échouent** (`FakeDns`, horloge et adresses injectées, `asyncio.run`)
   - Nom : `test_first_network_is_checked_once` (nom déjà juste : une lecture, aucune écriture, `on_change` pas appelé) ; `test_address_read_once_is_ignored` ; `test_new_address_is_written_after_two_readings` ; `test_network_arriving_later_corrects_the_name_and_tells_the_change` ; `test_missing_record_is_created` ; `test_extra_records_are_deleted` ; `test_nothing_goes_out_while_the_address_stays` (100 tours : 1 lecture) ; `test_no_address_asks_nothing`.
