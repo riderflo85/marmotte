@@ -142,9 +142,8 @@ class InfomaniakClient:
         items = data.get("data")
         if not isinstance(items, list):
             raise DnsUnavailable("Infomaniak answered the records without a list")
-        # shortcut: nobody measured whether Infomaniak pages this answer, so an answer that says it has more than one
-        # page is refused rather than read in part (the watcher would create the record again at every round); read
-        # the next pages if the hand trial on the Pi shows that the zone of a real domain has some.
+        # shortcut: Infomaniak sent one page for a zone of 15 records (per_page ignored, lot 7 task 1); read the next
+        # pages if a zone ever gets a paged answer.
         pages, total = data.get("pages"), data.get("total")
         if (isinstance(pages, int) and pages > 1) or (isinstance(total, int) and total > len(items)):
             raise DnsUnavailable("Infomaniak paged the records: only the first page would be read")
