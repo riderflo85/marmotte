@@ -19,8 +19,7 @@ def post_mic_test(request: HttpRequest) -> Status[StateOut] | Status[ErrorOut]:
 
     Refused while another test runs (409, ``test_running``); 503 (``detection_unavailable``) when the detection is not
     running, since there is nothing to listen to, and 503 (``detection_starting``) while it has listened for less than
-    30 s, since its noise floor is not reliable yet. Not authenticated yet: the device key of the paired phones
-    arrives with lot 8.
+    30 s, since its noise floor is not reliable yet.
     """
     runtime = get_runtime()
     boot = runtime.boot_clock.read()

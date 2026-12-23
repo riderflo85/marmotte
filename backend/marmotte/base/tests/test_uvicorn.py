@@ -18,6 +18,8 @@ STOP_LIMIT_S = 6.0
 """Longest time the server may take to stop at SIGTERM with an open event stream: 3 s of grace, and the rest."""
 CONNECTION_TIMEOUT_S = 15.0
 """Longest silence of the connection of the test, in seconds: it never waits for ever."""
+DEVICE_KEY = "test-device-key"
+"""Key of the device the test pairs."""
 
 
 def _free_port() -> int:
@@ -47,6 +49,16 @@ def _migrate(env: dict[str, str]) -> None:
     subprocess.run(migrate, env=env, capture_output=True, check=True, timeout=120)
 
 
+def _pair_a_device(env: dict[str, str]) -> None:
+    """Write a device with the key ``DEVICE_KEY`` in the database of ``env``: the event stream requires one."""
+    code = (
+        "from marmotte.nest.utils.codes import hash_token; from marmotte.phones.models import Phone; "
+        f"Phone.objects.create(name='iPhone', key_hash=hash_token('{DEVICE_KEY}'))"
+    )
+    shell = [sys.executable, "-m", "django", "shell", "--verbosity=0", "-c", code]
+    subprocess.run(shell, env=env, capture_output=True, check=True, timeout=120)
+
+
 def _answers(port: int, path: str) -> bool:
     """Whether the server on ``port`` answers ``GET path`` with a success."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
@@ -74,7 +86,7 @@ def _hold_events(port: int, first_line: list[bytes], opened: threading.Event) ->
     """Open the event stream, keep its first line, then read until the server closes the connection."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=CONNECTION_TIMEOUT_S)
     try:
-        connection.request("GET", "/api/state/events")
+        connection.request("GET", "/api/state/events", headers={"Cookie": f"marmotte-device={DEVICE_KEY}"})
         response = connection.getresponse()
         first_line.append(response.readline())
         opened.set()
@@ -94,6 +106,7 @@ class TestUvicorn:
         # GIVEN
         env = _env(tmp_path / "data")
         _migrate(env)
+        _pair_a_device(env)
         port = _free_port()
         log = tmp_path / "uvicorn.log"
         command = [

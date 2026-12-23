@@ -672,6 +672,13 @@
         "title": "VapidKeyOut",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "DeviceKeyAuth": {
+        "in": "cookie",
+        "name": "marmotte-device",
+        "type": "apiKey"
+      }
     }
   },
   "info": {
@@ -683,7 +690,7 @@
   "paths": {
     "/api/camera/accept-failure": {
       "post": {
-        "description": "Accept the failure of the camera, so that the app stops warning about it, and give the state.\n\nRefused when the camera is not failed (409, ``camera_not_failed``). Not authenticated yet: the device key of the\npaired phones arrives with lot 8.",
+        "description": "Accept the failure of the camera, so that the app stops warning about it, and give the state.\n\nRefused when the camera is not failed (409, ``camera_not_failed``).",
         "operationId": "post_accept_camera_failure",
         "parameters": [],
         "responses": {
@@ -708,6 +715,11 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Accept Camera Failure",
         "tags": [
           "status"
@@ -739,7 +751,7 @@
     },
     "/api/live/offer": {
       "post": {
-        "description": "Relay the WebRTC offer of a phone to go2rtc and give back its answer, which says whether it carries a video.\n\n``video`` false means sound only: the camera does not work, or is not free yet (a camera on demand that a viewer has\njust left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the\nrelay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera\nwatcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,\n``live_unavailable``) when go2rtc does not answer. Not authenticated yet: the device key of the paired phones\narrives with lot 8.",
+        "description": "Relay the WebRTC offer of a phone to go2rtc and give back its answer, which says whether it carries a video.\n\n``video`` false means sound only: the camera does not work, or is not free yet (a camera on demand that a viewer has\njust left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the\nrelay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera\nwatcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,\n``live_unavailable``) when go2rtc does not answer.",
         "operationId": "post_offer",
         "parameters": [],
         "requestBody": {
@@ -774,6 +786,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Offer",
         "tags": [
           "live"
@@ -782,7 +799,7 @@
     },
     "/api/mic-test": {
       "post": {
-        "description": "Start the noise test of the micro (202) and give the state: the loop of the web follows the test and judges it.\n\nRefused while another test runs (409, ``test_running``); 503 (``detection_unavailable``) when the detection is not\nrunning, since there is nothing to listen to, and 503 (``detection_starting``) while it has listened for less than\n30 s, since its noise floor is not reliable yet. Not authenticated yet: the device key of the paired phones\narrives with lot 8.",
+        "description": "Start the noise test of the micro (202) and give the state: the loop of the web follows the test and judges it.\n\nRefused while another test runs (409, ``test_running``); 503 (``detection_unavailable``) when the detection is not\nrunning, since there is nothing to listen to, and 503 (``detection_starting``) while it has listened for less than\n30 s, since its noise floor is not reliable yet.",
         "operationId": "post_mic_test",
         "parameters": [],
         "responses": {
@@ -817,6 +834,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Mic Test",
         "tags": [
           "status"
@@ -825,7 +847,7 @@
     },
     "/api/modes/end": {
       "post": {
-        "description": "End the Sieste, during its countdown or after, or the silent watch, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, or when nothing was launched. Not authenticated yet: the\ndevice key of the paired phones arrives with lot 8.",
+        "description": "End the Sieste, during its countdown or after, or the silent watch, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, or when nothing was launched.",
         "operationId": "post_end",
         "parameters": [],
         "responses": {
@@ -850,6 +872,11 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post End",
         "tags": [
           "modes"
@@ -858,7 +885,7 @@
     },
     "/api/modes/sieste": {
       "post": {
-        "description": "Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not\nworking, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422). Not\nauthenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not\nworking, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).",
         "operationId": "post_sieste",
         "parameters": [],
         "requestBody": {
@@ -893,6 +920,11 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Sieste",
         "tags": [
           "modes"
@@ -901,7 +933,7 @@
     },
     "/api/modes/silent": {
       "post": {
-        "description": "Launch the silent watch and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when it is already running, or when nobody can receive\nthe notifications. It does not depend on the micro. Not authenticated yet: the device key of the paired phones\narrives with lot 8.",
+        "description": "Launch the silent watch and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when it is already running, or when nobody can receive\nthe notifications. It does not depend on the micro.",
         "operationId": "post_silent",
         "parameters": [],
         "responses": {
@@ -926,6 +958,11 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Silent",
         "tags": [
           "modes"
@@ -934,7 +971,7 @@
     },
     "/api/notifications/subscriptions": {
       "post": {
-        "description": "Register the push subscription of a phone (201), or refresh the one it already has (200).\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8. The endpoint must be the address of\na known push service, the keys must be usable to encrypt a message, and the name must not be blank (422 otherwise);\nthe answer never repeats the endpoint, since it identifies the phone.",
+        "description": "Register the push subscription of a phone (201), or refresh the one it already has (200).\n\nThe endpoint must be the address of a known push service, the keys must be usable to encrypt a message, and the name\nmust not be blank (422 otherwise); the answer never repeats the endpoint, since it identifies the phone.",
         "operationId": "register_subscription",
         "parameters": [],
         "requestBody": {
@@ -969,6 +1006,11 @@
             "description": "Created"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Register Subscription",
         "tags": [
           "notifications"
@@ -977,7 +1019,7 @@
     },
     "/api/notifications/test": {
       "post": {
-        "description": "Queue a test notification for every phone with a valid subscription, recipient of the alerts or not.\n\nA tablet that skipped the alerts can still check that its notifications work. Not authenticated yet: the device key\nof the paired phones arrives with lot 8.",
+        "description": "Queue a test notification for every phone with a valid subscription, recipient of the alerts or not.\n\nA tablet that skipped the alerts can still check that its notifications work.",
         "operationId": "queue_test_notification",
         "parameters": [],
         "responses": {
@@ -992,6 +1034,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Queue Test Notification",
         "tags": [
           "notifications"
@@ -1000,7 +1047,7 @@
     },
     "/api/notifications/vapid-key": {
       "get": {
-        "description": "Give the public VAPID key a phone needs to subscribe; the key is created on first use.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Give the public VAPID key a phone needs to subscribe; the key is created on first use.",
         "operationId": "get_vapid_key",
         "parameters": [],
         "responses": {
@@ -1015,6 +1062,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Get Vapid Key",
         "tags": [
           "notifications"
@@ -1023,7 +1075,7 @@
     },
     "/api/phones": {
       "get": {
-        "description": "Give the phones of the parents, by identifier, with whether each receives the alerts.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Give the phones of the parents, by identifier, with whether each receives the alerts.",
         "operationId": "list_phones",
         "parameters": [],
         "responses": {
@@ -1042,6 +1094,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "List Phones",
         "tags": [
           "phones"
@@ -1050,7 +1107,7 @@
     },
     "/api/phones/{phone_id}": {
       "patch": {
-        "description": "Turn the alerts of a phone on or off; no change if it is already so (200).\n\nMuting the last recipient while the babyphone is in service is refused (409, ``last_recipient``). Not\nauthenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Turn the alerts of a phone on or off; no change if it is already so (200).\n\nMuting the last recipient while the babyphone is in service is refused (409, ``last_recipient``).",
         "operationId": "patch_phone",
         "parameters": [
           {
@@ -1105,6 +1162,11 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Patch Phone",
         "tags": [
           "phones"
@@ -1113,7 +1175,7 @@
     },
     "/api/phones/{phone_id}/take-alerts": {
       "post": {
-        "description": "Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.",
         "operationId": "take_phone_alerts",
         "parameters": [
           {
@@ -1152,6 +1214,11 @@
             "description": "Not Found"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Take Phone Alerts",
         "tags": [
           "phones"
@@ -1160,7 +1227,7 @@
     },
     "/api/preferences": {
       "get": {
-        "description": "Give the settings of the babyphone.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Give the settings of the babyphone.",
         "operationId": "get_preferences",
         "parameters": [],
         "responses": {
@@ -1175,13 +1242,18 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Get Preferences",
         "tags": [
           "preferences"
         ]
       },
       "patch": {
-        "description": "Change the settings that are given and keep the others; a value outside the bounds is refused (422).\n\nOne INFO line in the log gives the settings whose value changed, with their new value; nothing is written when no\nvalue differs. Not authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Change the settings that are given and keep the others; a value outside the bounds is refused (422).\n\nOne INFO line in the log gives the settings whose value changed, with their new value; nothing is written when no\nvalue differs.",
         "operationId": "patch_preferences",
         "parameters": [],
         "requestBody": {
@@ -1206,6 +1278,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Patch Preferences",
         "tags": [
           "preferences"
@@ -1214,7 +1291,7 @@
     },
     "/api/state": {
       "get": {
-        "description": "Give the whole state of the babyphone, once, read now: it shows what an action just did, never an older state.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Give the whole state of the babyphone, once, read now: it shows what an action just did, never an older state.\n\nThe cookie of the device key is set again, so that its year starts over each time the app is opened.",
         "operationId": "get_state",
         "parameters": [],
         "responses": {
@@ -1229,6 +1306,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Get State",
         "tags": [
           "status"
@@ -1237,7 +1319,7 @@
     },
     "/api/state/events": {
       "get": {
-        "description": "Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.\n\nThe durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the\nloop is late), and do not count as a change: the app counts them down by itself between two events. A phone that\nleaves ends the stream, which holds nothing to clean.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.\n\nThe durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the\nloop is late), and do not count as a change: the app counts them down by itself between two events. A phone that\nleaves ends the stream, which holds nothing to clean.",
         "operationId": "stream_state",
         "parameters": [],
         "responses": {
@@ -1258,6 +1340,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Stream State",
         "tags": [
           "status"

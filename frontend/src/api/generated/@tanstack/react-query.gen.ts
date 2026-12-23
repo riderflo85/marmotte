@@ -11,8 +11,7 @@ import type { GetPreferencesData, GetPreferencesResponse, GetStateData, GetState
  *
  * Accept the failure of the camera, so that the app stops warning about it, and give the state.
  *
- * Refused when the camera is not failed (409, ``camera_not_failed``). Not authenticated yet: the device key of the
- * paired phones arrives with lot 8.
+ * Refused when the camera is not failed (409, ``camera_not_failed``).
  */
 export const postAcceptCameraFailureMutation = (options?: Partial<Options<PostAcceptCameraFailureData>>): UseMutationOptions<PostAcceptCameraFailureResponse, PostAcceptCameraFailureError, Options<PostAcceptCameraFailureData>> => {
     const mutationOptions: UseMutationOptions<PostAcceptCameraFailureResponse, PostAcceptCameraFailureError, Options<PostAcceptCameraFailureData>> = {
@@ -90,8 +89,7 @@ export const healthOptions = (options?: Options<HealthData>) => queryOptions<Hea
  * just left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the
  * relay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera
  * watcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,
- * ``live_unavailable``) when go2rtc does not answer. Not authenticated yet: the device key of the paired phones
- * arrives with lot 8.
+ * ``live_unavailable``) when go2rtc does not answer.
  */
 export const postOfferMutation = (options?: Partial<Options<PostOfferData>>): UseMutationOptions<PostOfferResponse, PostOfferError, Options<PostOfferData>> => {
     const mutationOptions: UseMutationOptions<PostOfferResponse, PostOfferError, Options<PostOfferData>> = {
@@ -114,8 +112,7 @@ export const postOfferMutation = (options?: Partial<Options<PostOfferData>>): Us
  *
  * Refused while another test runs (409, ``test_running``); 503 (``detection_unavailable``) when the detection is not
  * running, since there is nothing to listen to, and 503 (``detection_starting``) while it has listened for less than
- * 30 s, since its noise floor is not reliable yet. Not authenticated yet: the device key of the paired phones
- * arrives with lot 8.
+ * 30 s, since its noise floor is not reliable yet.
  */
 export const postMicTestMutation = (options?: Partial<Options<PostMicTestData>>): UseMutationOptions<PostMicTestResponse, PostMicTestError, Options<PostMicTestData>> => {
     const mutationOptions: UseMutationOptions<PostMicTestResponse, PostMicTestError, Options<PostMicTestData>> = {
@@ -136,8 +133,7 @@ export const postMicTestMutation = (options?: Partial<Options<PostMicTestData>>)
  *
  * End the Sieste, during its countdown or after, or the silent watch, and give the state.
  *
- * Refused (409, with the reason in ``code``) in maintenance, or when nothing was launched. Not authenticated yet: the
- * device key of the paired phones arrives with lot 8.
+ * Refused (409, with the reason in ``code``) in maintenance, or when nothing was launched.
  */
 export const postEndMutation = (options?: Partial<Options<PostEndData>>): UseMutationOptions<PostEndResponse, PostEndError, Options<PostEndData>> => {
     const mutationOptions: UseMutationOptions<PostEndResponse, PostEndError, Options<PostEndData>> = {
@@ -159,8 +155,7 @@ export const postEndMutation = (options?: Partial<Options<PostEndData>>): UseMut
  * Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.
  *
  * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not
- * working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422). Not
- * authenticated yet: the device key of the paired phones arrives with lot 8.
+ * working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).
  */
 export const postSiesteMutation = (options?: Partial<Options<PostSiesteData>>): UseMutationOptions<PostSiesteResponse, PostSiesteError, Options<PostSiesteData>> => {
     const mutationOptions: UseMutationOptions<PostSiesteResponse, PostSiesteError, Options<PostSiesteData>> = {
@@ -182,8 +177,7 @@ export const postSiesteMutation = (options?: Partial<Options<PostSiesteData>>): 
  * Launch the silent watch and give the state.
  *
  * Refused (409, with the reason in ``code``) in maintenance, when it is already running, or when nobody can receive
- * the notifications. It does not depend on the micro. Not authenticated yet: the device key of the paired phones
- * arrives with lot 8.
+ * the notifications. It does not depend on the micro.
  */
 export const postSilentMutation = (options?: Partial<Options<PostSilentData>>): UseMutationOptions<PostSilentResponse, PostSilentError, Options<PostSilentData>> => {
     const mutationOptions: UseMutationOptions<PostSilentResponse, PostSilentError, Options<PostSilentData>> = {
@@ -204,9 +198,8 @@ export const postSilentMutation = (options?: Partial<Options<PostSilentData>>): 
  *
  * Register the push subscription of a phone (201), or refresh the one it already has (200).
  *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8. The endpoint must be the address of
- * a known push service, the keys must be usable to encrypt a message, and the name must not be blank (422 otherwise);
- * the answer never repeats the endpoint, since it identifies the phone.
+ * The endpoint must be the address of a known push service, the keys must be usable to encrypt a message, and the name
+ * must not be blank (422 otherwise); the answer never repeats the endpoint, since it identifies the phone.
  */
 export const registerSubscriptionMutation = (options?: Partial<Options<RegisterSubscriptionData>>): UseMutationOptions<RegisterSubscriptionResponse, DefaultError, Options<RegisterSubscriptionData>> => {
     const mutationOptions: UseMutationOptions<RegisterSubscriptionResponse, DefaultError, Options<RegisterSubscriptionData>> = {
@@ -227,8 +220,7 @@ export const registerSubscriptionMutation = (options?: Partial<Options<RegisterS
  *
  * Queue a test notification for every phone with a valid subscription, recipient of the alerts or not.
  *
- * A tablet that skipped the alerts can still check that its notifications work. Not authenticated yet: the device key
- * of the paired phones arrives with lot 8.
+ * A tablet that skipped the alerts can still check that its notifications work.
  */
 export const queueTestNotificationMutation = (options?: Partial<Options<QueueTestNotificationData>>): UseMutationOptions<QueueTestNotificationResponse, DefaultError, Options<QueueTestNotificationData>> => {
     const mutationOptions: UseMutationOptions<QueueTestNotificationResponse, DefaultError, Options<QueueTestNotificationData>> = {
@@ -250,8 +242,6 @@ export const getVapidKeyQueryKey = (options?: Options<GetVapidKeyData>) => creat
  * Get Vapid Key
  *
  * Give the public VAPID key a phone needs to subscribe; the key is created on first use.
- *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
  */
 export const getVapidKeyOptions = (options?: Options<GetVapidKeyData>) => queryOptions<GetVapidKeyResponse, DefaultError, GetVapidKeyResponse, ReturnType<typeof getVapidKeyQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -272,8 +262,6 @@ export const listPhonesQueryKey = (options?: Options<ListPhonesData>) => createQ
  * List Phones
  *
  * Give the phones of the parents, by identifier, with whether each receives the alerts.
- *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
  */
 export const listPhonesOptions = (options?: Options<ListPhonesData>) => queryOptions<ListPhonesResponse, DefaultError, ListPhonesResponse, ReturnType<typeof listPhonesQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -293,8 +281,7 @@ export const listPhonesOptions = (options?: Options<ListPhonesData>) => queryOpt
  *
  * Turn the alerts of a phone on or off; no change if it is already so (200).
  *
- * Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``). Not
- * authenticated yet: the device key of the paired phones arrives with lot 8.
+ * Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``).
  */
 export const patchPhoneMutation = (options?: Partial<Options<PatchPhoneData>>): UseMutationOptions<PatchPhoneResponse, PatchPhoneError, Options<PatchPhoneData>> => {
     const mutationOptions: UseMutationOptions<PatchPhoneResponse, PatchPhoneError, Options<PatchPhoneData>> = {
@@ -314,8 +301,6 @@ export const patchPhoneMutation = (options?: Partial<Options<PatchPhoneData>>): 
  * Take Phone Alerts
  *
  * Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.
- *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
  */
 export const takePhoneAlertsMutation = (options?: Partial<Options<TakePhoneAlertsData>>): UseMutationOptions<TakePhoneAlertsResponse, TakePhoneAlertsError, Options<TakePhoneAlertsData>> => {
     const mutationOptions: UseMutationOptions<TakePhoneAlertsResponse, TakePhoneAlertsError, Options<TakePhoneAlertsData>> = {
@@ -337,8 +322,6 @@ export const getPreferencesQueryKey = (options?: Options<GetPreferencesData>) =>
  * Get Preferences
  *
  * Give the settings of the babyphone.
- *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
  */
 export const getPreferencesOptions = (options?: Options<GetPreferencesData>) => queryOptions<GetPreferencesResponse, DefaultError, GetPreferencesResponse, ReturnType<typeof getPreferencesQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -359,7 +342,7 @@ export const getPreferencesOptions = (options?: Options<GetPreferencesData>) => 
  * Change the settings that are given and keep the others; a value outside the bounds is refused (422).
  *
  * One INFO line in the log gives the settings whose value changed, with their new value; nothing is written when no
- * value differs. Not authenticated yet: the device key of the paired phones arrives with lot 8.
+ * value differs.
  */
 export const patchPreferencesMutation = (options?: Partial<Options<PatchPreferencesData>>): UseMutationOptions<PatchPreferencesResponse, DefaultError, Options<PatchPreferencesData>> => {
     const mutationOptions: UseMutationOptions<PatchPreferencesResponse, DefaultError, Options<PatchPreferencesData>> = {
@@ -382,7 +365,7 @@ export const getStateQueryKey = (options?: Options<GetStateData>) => createQuery
  *
  * Give the whole state of the babyphone, once, read now: it shows what an action just did, never an older state.
  *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
+ * The cookie of the device key is set again, so that its year starts over each time the app is opened.
  */
 export const getStateOptions = (options?: Options<GetStateData>) => queryOptions<GetStateResponse, DefaultError, GetStateResponse, ReturnType<typeof getStateQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

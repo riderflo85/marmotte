@@ -17,8 +17,7 @@ router = Router(tags=["status"])
 def post_accept_camera_failure(request: HttpRequest) -> StateOut | Status[ErrorOut]:
     """Accept the failure of the camera, so that the app stops warning about it, and give the state.
 
-    Refused when the camera is not failed (409, ``camera_not_failed``). Not authenticated yet: the device key of the
-    paired phones arrives with lot 8.
+    Refused when the camera is not failed (409, ``camera_not_failed``).
     """
     runtime = get_runtime()
     try:

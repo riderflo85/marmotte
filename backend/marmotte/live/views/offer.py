@@ -25,8 +25,7 @@ async def post_offer(request: HttpRequest, payload: LiveOfferIn) -> LiveOfferOut
     just left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the
     relay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera
     watcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,
-    ``live_unavailable``) when go2rtc does not answer. Not authenticated yet: the device key of the paired phones
-    arrives with lot 8.
+    ``live_unavailable``) when go2rtc does not answer.
     """
     runtime = get_runtime()
     try:

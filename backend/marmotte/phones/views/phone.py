@@ -20,10 +20,7 @@ PHONE_NOT_FOUND = ErrorOut(detail="No phone has this identifier.", code="not_fou
 
 @router.get("", response=list[PhoneOut])
 def list_phones(request: HttpRequest) -> list[PhoneOut]:
-    """Give the phones of the parents, by identifier, with whether each receives the alerts.
-
-    Not authenticated yet: the device key of the paired phones arrives with lot 8.
-    """
+    """Give the phones of the parents, by identifier, with whether each receives the alerts."""
     return phones_out(list(Phone.objects.order_by("id")))
 
 
@@ -31,8 +28,7 @@ def list_phones(request: HttpRequest) -> list[PhoneOut]:
 def patch_phone(request: HttpRequest, phone_id: int, payload: PhonePatchIn) -> PhoneOut | Status[ErrorOut]:
     """Turn the alerts of a phone on or off; no change if it is already so (200).
 
-    Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``). Not
-    authenticated yet: the device key of the paired phones arrives with lot 8.
+    Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``).
     """
     try:
         phone = set_receives_alerts(Phone.objects.get(pk=phone_id), payload.receives_alerts)
@@ -45,10 +41,7 @@ def patch_phone(request: HttpRequest, phone_id: int, payload: PhonePatchIn) -> P
 
 @router.post("/{phone_id}/take-alerts", response={200: list[PhoneOut], 404: ErrorOut})
 def take_phone_alerts(request: HttpRequest, phone_id: int) -> list[PhoneOut] | Status[ErrorOut]:
-    """Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.
-
-    Not authenticated yet: the device key of the paired phones arrives with lot 8.
-    """
+    """Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones."""
     try:
         phones = take_alerts(Phone.objects.get(pk=phone_id))
     except Phone.DoesNotExist:

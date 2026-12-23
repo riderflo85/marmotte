@@ -12,13 +12,13 @@ WAIT_TIMEOUT_S = 15.0
 
 @pytest.mark.django_db(transaction=True)
 class TestEventsView:
-    def test_streams_state_as_sse(self, async_client: AsyncClient) -> None:
+    def test_streams_state_as_sse(self, async_phone_client: AsyncClient) -> None:
         """GET /api/state/events answers as an event stream whose first event is the whole state, sent at once."""
         # GIVEN
         install_runtime()
 
         async def first_event() -> tuple[int, str, bytes]:
-            response = await async_client.get("/api/state/events")
+            response = await async_phone_client.get("/api/state/events")
             events = aiter(response.streaming_content)  # pyright: ignore[reportAttributeAccessIssue]
             try:
                 chunk = await asyncio.wait_for(anext(events), WAIT_TIMEOUT_S)

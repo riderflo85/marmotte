@@ -24,8 +24,7 @@ def post_sieste(request: HttpRequest, payload: SiesteIn) -> StateOut | Status[Er
     """Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.
 
     Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not
-    working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422). Not
-    authenticated yet: the device key of the paired phones arrives with lot 8.
+    working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).
     """
     runtime = get_runtime()
     boot = runtime.boot_clock.read()
@@ -42,8 +41,7 @@ def post_silent(request: HttpRequest) -> StateOut | Status[ErrorOut]:
     """Launch the silent watch and give the state.
 
     Refused (409, with the reason in ``code``) in maintenance, when it is already running, or when nobody can receive
-    the notifications. It does not depend on the micro. Not authenticated yet: the device key of the paired phones
-    arrives with lot 8.
+    the notifications. It does not depend on the micro.
     """
     runtime = get_runtime()
     try:
@@ -57,8 +55,7 @@ def post_silent(request: HttpRequest) -> StateOut | Status[ErrorOut]:
 def post_end(request: HttpRequest) -> StateOut | Status[ErrorOut]:
     """End the Sieste, during its countdown or after, or the silent watch, and give the state.
 
-    Refused (409, with the reason in ``code``) in maintenance, or when nothing was launched. Not authenticated yet: the
-    device key of the paired phones arrives with lot 8.
+    Refused (409, with the reason in ``code``) in maintenance, or when nothing was launched.
     """
     runtime = get_runtime()
     try:
