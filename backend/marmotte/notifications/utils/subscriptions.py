@@ -28,6 +28,7 @@ def subscribe(name: str, endpoint: str, p256dh: str, auth: str) -> tuple[PushSub
             subscription.phone.name = name
             subscription.phone.save(update_fields=["name"])
             return subscription, False
-        phone = Phone.objects.create(name=name)
+        # A device that subscribes receives the alerts, until the pairing creates the devices (lot 8).
+        phone = Phone.objects.create(name=name, receives_alerts=True)
         subscription = PushSubscription.objects.create(phone=phone, endpoint=endpoint, p256dh=p256dh, auth=auth)
         return subscription, True

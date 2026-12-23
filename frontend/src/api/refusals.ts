@@ -42,6 +42,24 @@ function textOfRefusalCode(code: RefusalCode): string {
       return "La caméra n'est pas en panne.";
     case RefusalCode.LIVE_UNAVAILABLE:
       return "Le live est indisponible sur le babyphone.";
+    case RefusalCode.NOT_PAIRED:
+      return "Cet appareil n'est plus appairé.";
+    case RefusalCode.CROSS_SITE:
+      return "Cette demande ne vient pas de l'app : rouvre Marmotte.";
+    case RefusalCode.ADMIN_ONLY:
+      return "Seul le super admin peut faire cela.";
+    case RefusalCode.TOO_MANY_ATTEMPTS:
+      return "Trop d'essais : attends quelques minutes avant de réessayer.";
+    case RefusalCode.PAIRING_REFUSED:
+      return "Le nom, le code de sécurité ou le code d'invitation ne convient pas.";
+    case RefusalCode.NEST_EXISTS:
+      return "Le nid existe déjà : rejoins-le.";
+    case RefusalCode.NEST_FULL:
+      return "Le nid est plein : retire d'abord un appareil.";
+    case RefusalCode.LAST_ADMIN_DEVICE:
+      return "C'est le dernier appareil du super admin : il reste dans le nid.";
+    case RefusalCode.WRONG_SECURITY_CODE:
+      return "Le code de sécurité ne convient pas.";
     default: {
       const unhandled: never = code;
       return unhandled;

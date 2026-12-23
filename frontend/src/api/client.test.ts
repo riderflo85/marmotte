@@ -167,6 +167,19 @@ describe("configureApiClient", () => {
     expect(error).toMatchObject({ status: 409, code: "no_recipient", detail: "x" });
   });
 
+  it("keeps the wait and the device name of a refusal", async () => {
+    // GIVEN a babyphone that refuses with the seconds to wait and the name of a device
+    const body = { detail: "Wait.", code: "too_many_attempts", retry_after_s: 300, phone_name: "iPad" };
+    fetchMock.mockResolvedValue(jsonResponse(429, body));
+    const client = configuredClient();
+
+    // WHEN a request is refused
+    const error = await postSieste({ client, body: {}, throwOnError: true }).catch((caught: unknown) => caught);
+
+    // THEN the refusal carries both
+    expect(error).toMatchObject({ retryAfterS: 300, phoneName: "iPad" });
+  });
+
   it("a 503 body becomes an ApiRefusal too", async () => {
     // GIVEN a babyphone that answers 503 with a refusal body
     fetchMock.mockResolvedValue(jsonResponse(503, { detail: "No camera.", code: "live_unavailable" }));

@@ -95,6 +95,14 @@ export type ErrorOut = {
      * Detail
      */
     detail: string;
+    /**
+     * Phone Name
+     */
+    phone_name?: string | null;
+    /**
+     * Retry After S
+     */
+    retry_after_s?: number | null;
 };
 
 /**
@@ -324,7 +332,16 @@ export const RefusalCode = {
     DETECTION_UNAVAILABLE: 'detection_unavailable',
     DETECTION_STARTING: 'detection_starting',
     CAMERA_NOT_FAILED: 'camera_not_failed',
-    LIVE_UNAVAILABLE: 'live_unavailable'
+    LIVE_UNAVAILABLE: 'live_unavailable',
+    NOT_PAIRED: 'not_paired',
+    CROSS_SITE: 'cross_site',
+    ADMIN_ONLY: 'admin_only',
+    TOO_MANY_ATTEMPTS: 'too_many_attempts',
+    PAIRING_REFUSED: 'pairing_refused',
+    NEST_EXISTS: 'nest_exists',
+    NEST_FULL: 'nest_full',
+    LAST_ADMIN_DEVICE: 'last_admin_device',
+    WRONG_SECURITY_CODE: 'wrong_security_code'
 } as const;
 
 /**

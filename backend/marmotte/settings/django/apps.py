@@ -6,6 +6,7 @@ THIRD_PARTY_APPS: list[str] = []
 
 LOCAL_APPS = [
     "marmotte.base",
+    "marmotte.nest",
     "marmotte.phones",
     "marmotte.notifications",
     "marmotte.modes",

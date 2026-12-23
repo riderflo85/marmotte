@@ -8,7 +8,10 @@ export const REQUEST_TIMEOUT_MS = 8_000;
 /** How long the live offer may take: go2rtc waits for the end of the candidates gathering before it answers. */
 export const OFFER_TIMEOUT_MS = 25_000;
 
-/** Whether an error is what the API answers when it refuses (409, 503) or cannot find something (404): `ErrorOut`. */
+/**
+ * Whether an error is what the API answers when it refuses (401, 403, 409, 429, 503) or cannot find something (404):
+ * `ErrorOut`.
+ */
 function isRefusalBody(body: unknown): body is ErrorOut {
   return (
     typeof body === "object" &&
@@ -25,14 +28,26 @@ export class ApiRefusal extends Error {
   readonly status: number;
   readonly code: string;
   readonly detail: string;
+  /** Seconds to wait before trying again, when there were too many tries. */
+  readonly retryAfterS: number | null;
+  /** Name of the device unused for the longest time, when the nest is full. */
+  readonly phoneName: string | null;
 
   // No parameter properties: `erasableSyntaxOnly` refuses them.
-  constructor(status: number, code: string, detail: string) {
+  constructor(
+    status: number,
+    code: string,
+    detail: string,
+    retryAfterS: number | null = null,
+    phoneName: string | null = null,
+  ) {
     super(detail);
     this.name = "ApiRefusal";
     this.status = status;
     this.code = code;
     this.detail = detail;
+    this.retryAfterS = retryAfterS;
+    this.phoneName = phoneName;
   }
 }
 
@@ -103,7 +118,7 @@ function refusalInterceptor(error: unknown, response: Response | undefined): unk
     return new GatewayError(response.status);
   }
   if (response && isRefusalBody(error)) {
-    return new ApiRefusal(response.status, error.code, error.detail);
+    return new ApiRefusal(response.status, error.code, error.detail, error.retry_after_s, error.phone_name);
   }
   return error;
 }

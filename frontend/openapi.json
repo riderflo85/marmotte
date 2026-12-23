@@ -87,6 +87,28 @@
           "detail": {
             "title": "Detail",
             "type": "string"
+          },
+          "phone_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Name"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After S"
           }
         },
         "required": [
@@ -411,7 +433,16 @@
           "detection_unavailable",
           "detection_starting",
           "camera_not_failed",
-          "live_unavailable"
+          "live_unavailable",
+          "not_paired",
+          "cross_site",
+          "admin_only",
+          "too_many_attempts",
+          "pairing_refused",
+          "nest_exists",
+          "nest_full",
+          "last_admin_device",
+          "wrong_security_code"
         ],
         "title": "RefusalCode",
         "type": "string"

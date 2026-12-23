@@ -22,7 +22,7 @@ class TestPhoneViews:
         muted = make_phone("Pixel", receives_alerts=False)
         invalid = make_phone("iPad")
         PushSubscription.objects.filter(phone=invalid).update(invalid_at="2026-11-30T14:32:00Z", invalid_reason="410")
-        no_subscription = Phone.objects.create(name="Old phone")
+        no_subscription = Phone.objects.create(name="Old phone", receives_alerts=True)
         # WHEN
         response = client.get("/api/phones")
         # THEN

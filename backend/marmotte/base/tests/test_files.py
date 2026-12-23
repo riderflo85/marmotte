@@ -1,11 +1,13 @@
 import json
 import os
+import stat
 import threading
 from pathlib import Path
 
 import pytest
 
 from marmotte.common.files import write_json_atomic
+from marmotte.common.files import write_private_file
 
 
 class TestWriteJsonAtomic:
@@ -87,3 +89,21 @@ class TestWriteJsonAtomic:
             write_json_atomic(path, {"ok": True})
         assert [entry.name for entry in tmp_path.iterdir()] == ["state.json"]
         assert path.is_dir()
+
+
+class TestWritePrivateFile:
+    def test_replaces_only_when_asked_and_syncs_the_name(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An existing file is kept unless ``replace``; a written one is on disk, content then name."""
+        # GIVEN
+        path = tmp_path / "secret"
+        write_private_file(path, b"first")
+        with pytest.raises(FileExistsError):
+            write_private_file(path, b"second")
+        synced: list[bool] = []
+        monkeypatch.setattr(os, "fsync", lambda descriptor: synced.append(stat.S_ISDIR(os.fstat(descriptor).st_mode)))
+        # WHEN
+        write_private_file(path, b"second", replace=True)
+        # THEN
+        assert path.read_bytes() == b"second"
+        assert synced == [False, True]
+        assert list(tmp_path.iterdir()) == [path]

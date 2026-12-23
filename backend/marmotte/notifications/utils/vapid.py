@@ -5,13 +5,13 @@ subscription of the phones invalid. It never leaves the device and never goes in
 """
 
 import base64
-import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+
+from marmotte.common.files import write_private_file
 
 VAPID_KEY_FILE = "vapid_private.pem"
 """Name of the private key file in the data folder (PEM, PKCS8, readable by its owner only)."""
@@ -53,33 +53,11 @@ def _create(path: Path) -> None:
     pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
     )
-    # mkstemp creates the file with mode 600, whatever the umask.
-    descriptor, temporary_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    temporary = Path(temporary_name)
     try:
-        with os.fdopen(descriptor, "wb") as file:
-            file.write(pem)
-            # On disk before the link: after a power cut, the key file is never empty.
-            file.flush()
-            os.fsync(file.fileno())
-        try:
-            path.hardlink_to(temporary)
-        except FileExistsError:
-            # A hard link never replaces an existing file: the first caller wins, the others read its key.
-            return
-        # The new name on disk too: after a power cut, the key is still there under its name.
-        _fsync_directory(path.parent)
-    finally:
-        temporary.unlink()
-
-
-def _fsync_directory(directory: Path) -> None:
-    """Write to disk the entries of ``directory`` (a new name in it is not on disk until then)."""
-    descriptor = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+        write_private_file(path, pem)
+    except FileExistsError:
+        # The first caller wins, the others read its key.
+        return
 
 
 def _public_key_of(private_key: ec.EllipticCurvePrivateKey) -> str:
