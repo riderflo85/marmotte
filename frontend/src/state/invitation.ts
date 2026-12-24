@@ -31,11 +31,16 @@ export function joinedDevice(target: Target, devices: PhoneOut[]): PhoneOut | un
 
 /**
  * Whether the babyphone cannot honour this invitation any more: the device to replace is gone, or the invited person has
- * left. Ask only once `joinedDevice` found nobody: a replacement removes the old device too.
+ * left: they had a device when it was asked, and have none. Without one then, they have only just joined and the state
+ * is behind. Ask only once `joinedDevice` found nobody: a replacement removes the old device too.
  */
 export function isVoid(target: Target, devices: PhoneOut[]): boolean {
   const replacedGone = target.replacesId !== null && !devices.some((device) => device.id === target.replacesId);
-  return replacedGone || (target.personId !== null && !devices.some((device) => device.person_id === target.personId));
+  const personLeft =
+    target.personId !== null &&
+    target.personIds.includes(target.personId) &&
+    !devices.some((device) => device.person_id === target.personId);
+  return replacedGone || personLeft;
 }
 
 /** An invitation code as it is read aloud: « ABC 234 ». */

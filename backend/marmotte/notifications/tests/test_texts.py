@@ -55,7 +55,7 @@ class TestNotificationContent:
                 "iPhone",
                 NotificationContent(
                     "iPhone ne reçoit plus les alertes",
-                    "Ouvre Marmotte sur ce téléphone pour les réactiver",
+                    "Ouvre Marmotte sur cet appareil pour activer les notifications",
                     "/",
                     Urgency.NORMAL,
                     86400,

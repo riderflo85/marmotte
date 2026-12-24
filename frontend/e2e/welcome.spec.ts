@@ -10,7 +10,7 @@ const PROPOSED_NAME: Record<string, string> = { iphone: "iPhone", ipad: "iPad", 
 test("iPhone not installed: guide, join the nest, later, then the state", async ({ page, browserName }, testInfo) => {
   // The iPhone and the iPad (WebKit) open Marmotte in Safari, not from its icon: they get the guide of the installation.
   test.skip(browserName !== "webkit", "The guide of the installation is for an iPhone or an iPad in Safari.");
-  await installFakeBabyphone(page, { state: makeState(), welcomeDone: false, unpaired: { nestExists: true } });
+  await installFakeBabyphone(page, { state: makeState(), welcomeDone: false, paired: false });
 
   // The first launch comes before everything: the app opens on `/`, and goes to the welcome.
   await page.goto("/");
@@ -45,7 +45,7 @@ test("iPhone not installed: guide, join the nest, later, then the state", async 
 
 test("computer: install hint, create the nest, later, then the state", async ({ page, browserName }) => {
   test.skip(browserName === "webkit", "An iPhone or an iPad has its own guide (the test above).");
-  await installFakeBabyphone(page, { state: makeState(), welcomeDone: false, unpaired: { nestExists: false } });
+  await installFakeBabyphone(page, { state: makeState(), welcomeDone: false, paired: false, nestExists: false });
 
   await page.goto("/");
   await expect(page).toHaveURL(/\/welcome$/);

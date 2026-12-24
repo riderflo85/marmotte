@@ -177,6 +177,7 @@ export function PhonesScreen() {
   /** The super admin removed the last device of a person: the security code that person knows is still good. */
   const [remind, setRemind] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const remindId = useId();
   /** How many dialogs closed on a device that left: the button that had opened them leaves with it. */
   const [departures, setDepartures] = useState(0);
   // After the window gave the focus back, to a button that is about to go: the title takes it.
@@ -257,9 +258,17 @@ export function PhonesScreen() {
 
   return (
     <div className={styles.phones}>
-      <h1 ref={titleRef} tabIndex={-1}>
+      {/* Described by the reminder: a status that appears with its text is often not announced. */}
+      {/* https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Attributes/aria-describedby */}
+      <h1 ref={titleRef} tabIndex={-1} aria-describedby={remind ? remindId : undefined}>
         Appareils
       </h1>
+      {/* Right under the title: it takes the focus after a removal, and a phone scrolls up to it. */}
+      {remind && (
+        <p id={remindId} role="status" className={styles.remind}>
+          Pense à changer le code de sécurité.
+        </p>
+      )}
       {state.recipients.length === 0 ? (
         <p className={styles.empty}>Aucun appareil n'est enregistré sur le babyphone.</p>
       ) : (
@@ -297,11 +306,6 @@ export function PhonesScreen() {
         </div>
       )}
 
-      {remind && (
-        <p role="status" className={styles.remind}>
-          Pense à changer le code de sécurité.
-        </p>
-      )}
       <button type="button" className={styles.primary} disabled={nest === undefined} onClick={() => setInviting(true)}>
         Ajouter un appareil
       </button>

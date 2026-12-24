@@ -63,7 +63,9 @@ def notification_content(
             if phone_name is None:
                 raise ValueError("SUBSCRIPTION_INVALID needs the phone_name of the phone that lost its subscription")
             return _information(
-                f"{phone_name} ne reçoit plus les alertes", "Ouvre Marmotte sur ce téléphone pour les réactiver", "/"
+                f"{phone_name} ne reçoit plus les alertes",
+                "Ouvre Marmotte sur cet appareil pour activer les notifications",
+                "/",
             )
         case NotificationKind.TEST:
             return _information("Notification de test", f"Envoyée à {time}", "/")

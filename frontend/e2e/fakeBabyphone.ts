@@ -7,13 +7,17 @@ import type {
   GetPreferencesResponse,
   GetStateResponse,
   GetVapidKeyResponse,
+  JoinNestIn,
   ListPhonesResponse,
   LiveOfferIn,
+  NestOut,
   PostEndResponse,
+  PostInvitationResponse,
   PostJoinResponse,
   PostMicTestResponse,
   PostNestResponse,
   PostOfferResponse,
+  PostPhoneRemovalResponse,
   PostSiesteResponse,
   PostSilentResponse,
   SiesteIn,
@@ -21,6 +25,13 @@ import type {
 } from "../src/api/generated";
 import { WELCOME_DONE_KEY } from "../src/device/identity.ts";
 import { makeNest, makePreferences } from "../src/test/stateFixture.ts";
+
+/** The invitation code that the fake babyphone gives, and the only one it lets in. */
+export const INVITATION_CODE = "ABC234";
+
+/** Wrong codes the babyphone takes before the caller has to wait, and that wait (`nest/utils/attempts.py`). */
+const MAX_ATTEMPTS = 5;
+const ATTEMPTS_WAIT_S = 300;
 
 /** What a journey starts from. */
 export type Scenario = {
@@ -31,10 +42,14 @@ export type Scenario = {
   /** Whether the first launch is over on this device. `true` unless the journey is the first launch itself. */
   welcomeDone?: boolean;
   /**
-   * For a device the babyphone does not know yet: whether a nest exists. The state answers 401 until the device has
-   * created or joined the nest. Without it, the device is paired from the start.
+   * Whether the babyphone knows this device (`true` by default). If not, every closed route answers 401 `not_paired`
+   * until the device has created or joined the nest.
    */
-  unpaired?: { nestExists: boolean };
+  paired?: boolean;
+  /** For a device that is not paired: whether a nest exists (`true` by default). */
+  nestExists?: boolean;
+  /** The nest as this device reads it (`makeNest()` by default). */
+  nest?: NestOut;
 };
 
 /** What a journey holds of the faked babyphone. */
@@ -43,6 +58,8 @@ export type FakeBabyphone = {
   setState(state: StateOut): void;
   /** Makes the babyphone stop answering (`true`: the requests that come stay open), or answer again (`false`). */
   setSilent(silent: boolean): void;
+  /** Another device removes this one from the nest: from now on, its key is refused. */
+  removeThisDevice(): void;
   /** The requests of the app, in order: `GET /api/state`, or `POST /api/modes/sieste {"countdown_s":30}` with a body. */
   requests(): string[];
 };
@@ -182,14 +199,18 @@ function installFakeBrowser(): void {
  *
  * - The stream is answered the way the real one is, a state at each connection, except that it then ends (with
  *   `retry: 1000`): the browser connects again every second, and gets the state of the moment.
- * - A launch, an end and a micro test change the state, as the babyphone does.
+ * - A launch, an end, a micro test and the removal of a device change the state, as the babyphone does.
+ * - The pairing answers as the babyphone does, except that it takes any label and security code: only the invitation
+ *   code is checked. The rules that refuse a removal are left to the tests of the back.
  * - `silent`: a request stays open for ever, so that the app's own limits apply (8 s for a request, 20 s of silence on the
  *   stream). Use the clock of Playwright (`page.clock.install()` before `page.goto`) to get past them.
  */
 export async function installFakeBabyphone(page: Page, scenario: Scenario): Promise<FakeBabyphone> {
   let state = scenario.state;
   let silent = scenario.silent ?? false;
-  let paired = scenario.unpaired === undefined;
+  let paired = scenario.paired ?? true;
+  let nestExists = scenario.nestExists ?? true;
+  let wrongCodes = 0;
   const requests: string[] = [];
   const offers = new Set<string>();
 
@@ -243,19 +264,56 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
         return;
       }
 
-      if (!paired && key.startsWith("GET /api/state")) {
-        return reply<ErrorOut>(route, { code: "not_paired", detail: "Not paired." }, 401);
+      // Only the ways into the nest answer a device that is not paired.
+      if (!paired && !new URL(request.url()).pathname.startsWith("/api/pairing")) {
+        return reply<ErrorOut>(route, { code: "not_paired", detail: "This device is not paired." }, 401);
+      }
+
+      const removal = /^POST \/api\/phones\/(\d+)\/remove$/.exec(key);
+      if (removal !== null) {
+        const id = Number(removal[1]);
+        state = { ...state, recipients: state.recipients.filter((phone) => phone.id !== id) };
+        return reply<PostPhoneRemovalResponse>(route, undefined, 204);
       }
 
       switch (key) {
         case "GET /api/pairing":
-          return reply<GetPairingResponse>(route, { nest_exists: scenario.unpaired?.nestExists ?? true });
+          return reply<GetPairingResponse>(route, { nest_exists: nestExists });
         case "POST /api/pairing/nest":
+          if (nestExists) {
+            return reply<ErrorOut>(route, { code: "nest_exists", detail: "The nest already exists." }, 409);
+          }
+          nestExists = true;
           paired = true;
           return reply<PostNestResponse>(route, { phone_id: 1, receives_alerts: false }, 201);
-        case "POST /api/pairing/join":
+        case "POST /api/pairing/join": {
+          if (wrongCodes >= MAX_ATTEMPTS) {
+            // The fake has no clock: the wait is over at the next try, which the app only sends once its own is.
+            wrongCodes = 0;
+            return reply<ErrorOut>(
+              route,
+              { code: "too_many_attempts", detail: "Too many wrong attempts.", retry_after_s: ATTEMPTS_WAIT_S },
+              429,
+            );
+          }
+          const { invitation_code: code } = JSON.parse(body ?? "{}") as Partial<JoinNestIn>;
+          if (code !== INVITATION_CODE) {
+            wrongCodes += 1;
+            return reply<ErrorOut>(
+              route,
+              { code: "pairing_refused", detail: "These codes do not open the nest." },
+              409,
+            );
+          }
           paired = true;
           return reply<PostJoinResponse>(route, { phone_id: 2, receives_alerts: false }, 201);
+        }
+        case "POST /api/nest/invitations":
+          return reply<PostInvitationResponse>(
+            route,
+            { code: INVITATION_CODE, expires_in_s: 300, app_url: origin },
+            201,
+          );
         case "GET /api/state":
           return reply<GetStateResponse>(route, state);
         case "GET /api/state/events":
@@ -270,7 +328,7 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
         case "GET /api/preferences":
           return reply<GetPreferencesResponse>(route, makePreferences());
         case "GET /api/nest":
-          return reply<GetNestResponse>(route, makeNest());
+          return reply<GetNestResponse>(route, scenario.nest ?? makeNest());
         case "GET /api/phones":
           return reply<ListPhonesResponse>(route, state.recipients);
         case "GET /api/notifications/vapid-key":
@@ -317,6 +375,9 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
     },
     setSilent(next) {
       silent = next;
+    },
+    removeThisDevice() {
+      paired = false;
     },
     requests() {
       return [...requests];

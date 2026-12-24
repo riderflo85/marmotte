@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { makePhone } from "../test/stateFixture.ts";
-import { codeText, joinedDevice, type Target } from "./invitation.ts";
+import { codeText, isVoid, joinedDevice, type Target } from "./invitation.ts";
 
 const MINE = makePhone({ id: 1, name: "iPhone", person_id: 1 });
 const THEIRS = makePhone({ id: 2, name: "Tablette", person_id: 2 });
@@ -42,6 +42,20 @@ describe("joinedDevice", () => {
 
   it("is nobody when a device only left", () => {
     expect(joinedDevice(target({ replacesId: 2 }), [MINE])).toBeUndefined();
+  });
+});
+
+describe("isVoid", () => {
+  it("is for an invited person whose devices all left", () => {
+    expect(isVoid(target(), [MINE])).toBe(true);
+  });
+
+  it("is not for a person who had no device yet when the invitation was asked", () => {
+    // GIVEN they have just joined: the nest knows them, the state has not brought their device
+    const asked = target({ personId: 3 });
+
+    // WHEN, THEN
+    expect(isVoid(asked, [MINE, THEIRS])).toBe(false);
   });
 });
 

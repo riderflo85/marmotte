@@ -647,7 +647,12 @@ describe("PhonesScreen", () => {
       expect(await screen.findByText("Pense à changer le code de sécurité.")).toBeInTheDocument();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       // AND the focus is on the title: the button that asked is leaving
-      expect(screen.getByRole("heading", { level: 1, name: "Appareils" })).toHaveFocus();
+      const title = screen.getByRole("heading", { level: 1, name: "Appareils" });
+      expect(title).toHaveFocus();
+      // AND the reminder is right under it: a phone that scrolls to the title shows it
+      expect(title.nextElementSibling).toHaveTextContent("Pense à changer le code de sécurité.");
+      // AND a screen reader says it with the title: a status that appears with its text is often not announced
+      expect(title).toHaveAccessibleDescription("Pense à changer le code de sécurité.");
     });
 
     /** The screen of the device `me`, where the removal of « Chambre » is accepted. */
