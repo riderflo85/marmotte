@@ -1,7 +1,7 @@
 import { type FormEvent, useId, useState } from "react";
 
 import { getState, type NestOut, postPhoneRemoval, type StateOut } from "../../api/generated";
-import { pairingRequest } from "../../state/enterNest.ts";
+import { isLongEnough, pairingRequest } from "../../state/enterNest.ts";
 import { removalBlock } from "../../state/recipients.ts";
 import dialogStyles from "../ConfirmDialog.module.css";
 import { SecretField } from "../pairing/fields.tsx";
@@ -23,7 +23,7 @@ type RemoveDialogProps = {
 
 /**
  * The confirmation of a removal, with the security code when a member removes the device of another person. Removing this
- * device leads to the screen of the removal by itself, at the next refusal of the babyphone (`followPairing`).
+ * device reads the state at once: the refusal of its key leads to the screen of the removal (`followPairing`).
  */
 export function RemoveDialog({ nest, deviceId, state, onClose }: RemoveDialogProps) {
   const titleId = useId();
@@ -36,7 +36,7 @@ export function RemoveDialog({ nest, deviceId, state, onClose }: RemoveDialogPro
   const self = deviceId === nest.phone_id;
   const needsCode = device !== undefined && device.person_id !== nest.person_id && !nest.is_admin;
   const block = device === undefined ? null : removalBlock(state, device, nest);
-  const complete = device !== undefined && block === null && (!needsCode || code !== "");
+  const complete = device !== undefined && block === null && (!needsCode || isLongEnough(code));
 
   const remove = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -61,6 +61,10 @@ export function RemoveDialog({ nest, deviceId, state, onClose }: RemoveDialogPro
         "Le babyphone n'a pas répondu. L'appareil a peut-être été retiré quand même : vérifie la liste avant de réessayer.",
     });
     if (sent?.kind === "done") {
+      if (self) {
+        // Its key is refused from now on: this read unpairs at once, rather than at the next message of the stream.
+        await getState().catch(() => undefined);
+      }
       onClose({ lastOfPerson });
     }
   };

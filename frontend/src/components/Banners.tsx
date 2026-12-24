@@ -115,10 +115,10 @@ function UpdateBanner() {
  *   itself, so it is only ever shown by it;
  * - a change of the mode that another device made;
  * - a new version of the app that waits;
- * A removed device (`usePairing`) has only the new version: nothing is cut, nothing rings.
- *
  * - the reminder that the notifications are off, on the state (`/`) only: a discreet line that stays there, and does
  *   not follow a parent who chose "later" to the live or to the other screens.
+ *
+ * A removed device (`usePairing`) has only the new version: nothing is cut, nothing rings.
  */
 export function Banners() {
   const liveShown = useLiveViewShown();

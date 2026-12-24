@@ -124,6 +124,7 @@ def make_reset_button(boot_clock: BootClock, live_sessions: LiveSessions) -> Res
     elif shutil.which("pinctrl"):
         read = read_reset_button
     else:
+        logger.warning("No pinctrl: the reset button is not watched, holding it erases nothing")
         return None
 
     async def reset() -> None:

@@ -172,6 +172,26 @@ class TestRemovePhone:
         # THEN
         assert _active(target) is refused
 
+    @pytest.mark.parametrize("dead", ["the-target", "the-other"])
+    def test_a_dead_subscription_reaches_nobody(self, dead: str) -> None:
+        """In service, a dead device can be removed, and does not let the last reachable one be removed."""
+        # GIVEN
+        admin = _admin()
+        target = make_phone("Target")
+        other = make_phone("Other")
+        broken = target if dead == "the-target" else other
+        PushSubscription.objects.filter(phone=broken).update(invalid_at=NOW, invalid_reason="HTTP 410")
+        row = ModeState.load()
+        row.service = Service.SILENT
+        row.save()
+        # WHEN
+        if dead == "the-target":
+            remove_phone(admin, target.pk, None, now=NOW)
+        else:
+            assert _refusal(admin, target.pk) == RefusalCode.LAST_RECIPIENT
+        # THEN
+        assert _active(target) is (dead == "the-other")
+
     def test_a_wrong_code_blocks_that_device_only(self) -> None:
         """Five wrong codes make the calling device wait, not another one; no check() by hand."""
         # GIVEN

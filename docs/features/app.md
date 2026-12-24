@@ -270,7 +270,7 @@ Trois étapes, avec le paramètre `?step=` : chaque pas ajoute une entrée à l'
 *Amendé le 2026-12-24 (lot 8)* : l'écran « Téléphones » est devenu « Appareils ».
 
 - **La liste** vient de `recipients` dans l'état, **groupée par personne** (d'après `GET /api/nest`), la sienne en premier : le nom, « (cet appareil) », « Vu à l'instant / il y a N heures / il y a N jours », l'interrupteur « Reçoit les alertes » (`PATCH /api/phones/{id}`) et « Retirer ». Un changement s'affiche quand le flux l'apporte.
-- **Dernier destinataire en service** : l'interrupteur est grisé, avec « Dernier appareil qui reçoit les alertes : il les garde tant que le babyphone est en service » (F-32), et « Retirer » aussi. Le **dernier appareil du super admin** ne se retire pas.
+- **Dernier destinataire joignable en service** (le seul à recevoir les alertes avec un abonnement valide) : l'interrupteur est grisé, avec « Dernier appareil qui reçoit les alertes : il les garde tant que le babyphone est en service » (F-32), et « Retirer » aussi. Le **dernier appareil du super admin** ne se retire pas.
 - **Abonnement invalide ou absent** (F-37) : le badge « Ne peut pas recevoir les alertes » et « Ouvre Marmotte sur cet appareil pour activer les notifications. » ; sur cet appareil, un lien vers les Réglages.
 - **« Ajouter un appareil »** : pour qui, « en plus » ou « il remplace… », puis le QR code, le code d'invitation, le temps restant et « Partager ». **« Retirer »** : une confirmation, avec le code de sécurité quand il est exigé.
 - **« Je prends les alertes »** (F-33, `POST /api/phones/take-alerts`) : grisé, avec sa raison et un lien vers les Réglages, quand les notifications de cet appareil ne sont pas activées ou que son abonnement est invalide.

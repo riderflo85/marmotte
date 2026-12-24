@@ -159,6 +159,56 @@ test("a network cut during the live rings the alarm", async ({ page }) => {
   expect((await rung()).length).toBeGreaterThan(0);
 });
 
+/** The devices screen of a babyphone in service, with the clock of Playwright. */
+async function phonesInSieste(page: Page) {
+  await page.clock.install();
+  const state = makeState({
+    mode: "sieste",
+    service: "sieste",
+    recipients: [makePhone(), makePhone({ id: 2, name: "Tablette" })],
+  });
+  const fake = await installFakeBabyphone(page, { state });
+  // In service the app opens on the live.
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/live$/);
+  await page.getByRole("link", { name: "Appareils" }).click();
+  await expect(page.getByRole("button", { name: "Retirer Tablette" })).toBeEnabled();
+  return fake;
+}
+
+/** The alarm rings: no window is left over it, and it stops at a tap. None comes back afterwards. */
+async function expectAlarmStoppable(page: Page): Promise<void> {
+  await expect(page.getByText(ALARM_MESSAGE)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Arrêter l'alarme" }).click();
+  await expect(page.getByText(ALARM_MESSAGE)).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+test("the alarm can be stopped with an invitation open", async ({ page }) => {
+  const fake = await phonesInSieste(page);
+  await page.getByRole("button", { name: "Ajouter un appareil" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+
+  fake.setSilent(true);
+  await page.clock.runFor(180_000);
+
+  await expectAlarmStoppable(page);
+});
+
+test("the alarm can be stopped with a removal in flight", async ({ page }) => {
+  const fake = await phonesInSieste(page);
+  await page.getByRole("button", { name: "Retirer Tablette" }).click();
+
+  fake.setSilent(true);
+  await page.clock.runFor(100_000);
+  await page.getByRole("dialog").getByRole("button", { name: "Retirer" }).click();
+  await expect(page.getByText("Envoi au babyphone…")).toBeVisible();
+  await page.clock.runFor(30_000);
+
+  await expectAlarmStoppable(page);
+});
+
 test("a tab of an iPhone or an iPad does not create the nest", async ({ page, browserName }) => {
   test.skip(browserName !== "webkit", "A computer creates the nest from its browser.");
   await installFakeBabyphone(page, { state: makeState(), welcomeDone: false, paired: false, nestExists: false });

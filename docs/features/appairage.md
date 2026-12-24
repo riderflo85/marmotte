@@ -140,7 +140,7 @@ sequenceDiagram
 
 - **Créer le nid** (`nest_exists` faux) : code de l'étiquette, nom du nid, code de sécurité (saisi deux fois dans l'app), prénom, nom de l'appareil. La personne devient super admin. L'app rappelle de noter le code de sécurité, qu'elle ne montrera plus, et conseille un deuxième appareil à son nom. Dès qu'un nid existe, le code de l'étiquette n'en crée plus (`nest_exists`).
 - **Inviter** : tout membre peut inviter, pour une personne du nid ou une nouvelle. **Seul le super admin invite un appareil à son propre nom**. Une nouvelle invitation du même appareil remplace la précédente ; retirer un appareil annule la sienne, et celles qui devaient le remplacer.
-- **Rejoindre** : nom du nid (comparé sans la casse, les accents ni les espaces autour), code de sécurité, code d'invitation, nom de l'appareil. Une erreur ne dit pas **lequel** est faux, et ne consomme pas l'invitation. Ceux du super admin et l'appareil qui invite sont prévenus.
+- **Rejoindre** : nom du nid (comparé sans la casse, les accents ni les espaces autour), code de sécurité, code d'invitation, nom de l'appareil. Une erreur ne dit pas **lequel** est faux, et ne consomme pas l'invitation. Ceux du super admin, l'appareil qui invite et l'appareil remplacé sont prévenus.
 - **6 appareils actifs au plus** : le refus (`nest_full`) vient dès l'invitation, et de nouveau à l'entrée. Il nomme l'appareil resté le plus longtemps sans ouvrir l'app.
 - **Noms uniques** : deux personnes ne portent jamais le même nom (casse, accents et espaces autour ignorés). À l'invitation, `name_taken` propose le premier nom numéroté libre (« Parent B (1) ») ; si le nom a été pris entre l'invitation et l'entrée, la personne est créée avec ce nom.
 
@@ -148,7 +148,7 @@ sequenceDiagram
 
 Une app réinstallée, ou un cookie perdu, revient comme un appareil neuf, et l'ancien garderait une place et des alertes. À l'invitation, quand la personne a déjà des appareils, l'app demande « C'est un appareil en plus » ou « Il remplace… ».
 
-- À l'entrée, l'ancien est retiré dans la même transaction, **sans notification**, et son live est coupé. Il ne compte pas dans la limite de 6.
+- À l'entrée, l'ancien est retiré dans la même transaction et son live est coupé. Il reçoit « Nouvel appareil dans le nid » : un téléphone qui marche encore ne perd pas ses alertes sans un mot. Il ne compte pas dans la limite de 6.
 - S'il recevait les alertes, le nouveau les reçoit aussi (l'app mène droit aux notifications : les alertes n'arrivent qu'une fois l'abonnement fait).
 - Si un appareil s'abonne avec l'adresse d'un autre **de la même personne**, c'est le même navigateur : l'ancien est retiré sans notification et sans couper le live. Si c'est celui d'une autre personne, il reste dans le nid mais perd ses alertes, sans notification. Dans les deux cas, les alertes suivent le navigateur.
 - Un premier abonnement met les alertes de l'appareil à vrai ; les suivants ne changent pas le choix.
@@ -159,7 +159,7 @@ Sur « Rejoindre le nid », « Je suis le super admin et je n'ai plus d'appareil
 
 - Un seul appareil à son nom : il est **remplacé** (un téléphone volé est écarté).
 - Plusieurs : le nouveau s'ajoute ; si le nid est plein, il remplace celui des siens resté le plus longtemps sans ouvrir l'app.
-- Tous les appareils sont prévenus : « Le super admin a appairé un nouvel appareil ».
+- Tous les appareils sont prévenus, **l'appareil remplacé compris** : « Le super admin a appairé un nouvel appareil ».
 
 ### La limite des essais
 
@@ -181,7 +181,7 @@ Sur « Rejoindre le nid », « Je suis le super admin et je n'ai plus d'appareil
 | Retirer l'appareil d'un autre | avec le code de sécurité | sans code |
 | Changer le nom du nid ou le code de sécurité | non | oui (le code demande l'ancien) |
 
-Refus d'un retrait, dans cet ordre : **dernier appareil du super admin** (`last_admin_device`), puis **dernier destinataire** pendant que le babyphone est en service (`last_recipient`). Pour un téléphone volé, on prend d'abord les alertes sur un autre appareil.
+Refus d'un retrait, dans cet ordre : **dernier appareil du super admin** (`last_admin_device`), puis **dernier destinataire joignable** pendant que le babyphone est en service (`last_recipient`). Est joignable un destinataire dont l'abonnement est valide : un appareil sans abonnement, ou à l'abonnement mort, ne compte pas pour un autre destinataire et se retire ou se coupe toujours. La même règle vaut pour l'interrupteur et pour « Je prends les alertes » (en service, refusé à un appareil injoignable tant qu'un destinataire est joignable). Pour un téléphone volé, on prend d'abord les alertes sur un autre appareil.
 
 ### Retirer un appareil
 
@@ -279,7 +279,7 @@ Quand un nid existe, remplacer la première commande par une entrée sur invitat
 ## Points d'attention
 
 - **Un téléphone déverrouillé en main** donne accès au live et aux réglages, comme toute app. Le code de sécurité n'est demandé que pour rejoindre (sur le nouvel appareil), revenir comme super admin, retirer l'appareil d'un autre et changer le code ; un appareil du **super admin** déverrouillé retire n'importe quel appareil sans code.
-- **« Je prends les alertes » est accepté d'un appareil dont l'abonnement n'est plus valide** : l'app grise le bouton, l'API non, et plus personne ne serait prévenu (entrée 46 du backlog).
+- **Safari 16.4 ou plus** (iPhone, iPad, Mac) : les écritures de l'API demandent l'en-tête `Sec-Fetch-Site`, qu'un Safari plus ancien n'envoie pas. C'est aussi le minimum des notifications sur iPhone.
 - **Après un départ**, changer le code de sécurité : l'app le rappelle au super admin quand le dernier appareil d'une personne est retiré (seulement sur l'écran qui retire).
 - **Un inconnu derrière la même adresse** (répéteur, second routeur, `/64` IPv6) peut imposer 5 minutes d'attente à un nouvel appareil.
 - **Un code de sécurité oublié** ne se retrouve pas : il faut le bouton.
@@ -290,7 +290,6 @@ Quand un nid existe, remplacer la première commande par une entrée sur invitat
 - **Remplacer le seul destinataire pendant une Sieste** ne laisse personne alerté tant que le nouveau n'a pas activé ses notifications.
 - **Si la réponse d'un essai se perd** (délai), un appareil « fantôme » peut rester dans la liste : le retirer.
 - **Limites mineures** : « Parent B (1) » déjà pris donne « Parent B (1) (1) » ; un double espace ou un caractère invisible fait un autre nom ; une personne ne se renomme pas, et le super admin ne se transmet pas.
-- **Alertes et abonnement** : l'app ne distingue pas « pas d'abonnement » d'« abonnement invalide » (un seul champ, `subscription_valid`) ; un interrupteur peut se griser différemment de ce que le babyphone refuse, qui reste le juge.
 - **Invitations en même temps** : l'écran de l'une peut annoncer « a rejoint le nid » pour un autre appareil ; seul le message est faux (backlog).
 
 ## Tests & Vérification

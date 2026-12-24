@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import time
 from dataclasses import replace
 
@@ -152,13 +153,18 @@ class TestMakeNameWatcher:
 
 
 class TestMakeResetButton:
-    def test_none_without_simulation_nor_pinctrl(self, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Where there is no ``pinctrl`` (a PC without simulation), there is no button to watch."""
+    def test_none_without_simulation_nor_pinctrl(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Where there is no ``pinctrl`` outside simulation, there is no button to watch, and the log says it."""
         # GIVEN
         settings.SIMULATION = False
         monkeypatch.setattr(runtime_module.shutil, "which", lambda name: None)
-        # WHEN / THEN
-        assert make_reset_button(FakeBootClock(), LiveSessions(FakeGo2rtc())) is None
+        # WHEN
+        watcher = make_reset_button(FakeBootClock(), LiveSessions(FakeGo2rtc()))
+        # THEN
+        assert watcher is None
+        assert [(record.levelno, "pinctrl" in record.message) for record in caplog.records] == [(logging.WARNING, True)]
 
     def test_reads_pinctrl_on_the_pi(self, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
         """With ``pinctrl`` and no simulation, the watcher reads the pin."""

@@ -9,7 +9,7 @@ import {
   patchPhoneMutation,
   takePhoneAlertsMutation,
 } from "../api/generated/@tanstack/react-query.gen";
-import { useBabyphoneSilent } from "../connection/hooks.ts";
+import { useAlarm, useBabyphoneSilent } from "../connection/hooks.ts";
 import { isLastRecipientInService } from "../state/babyphone.ts";
 import { useBabyphoneState, useNow, useStreamSnapshot } from "../state/hooks.ts";
 import { lastSeenText } from "../state/lastSeen.ts";
@@ -57,7 +57,7 @@ type PhoneRowProps = {
   phone: PhoneOut;
   /** Whether this is the device the screen runs on. */
   thisDevice: boolean;
-  /** Whether it is the only device that receives the alerts while the babyphone is in service: it cannot stop. */
+  /** Whether it is the only device the alerts can reach while the babyphone is in service: it cannot stop. */
   lastInService: boolean;
   /** When the app was last opened on it, in words. */
   seen: string;
@@ -76,7 +76,7 @@ type PhoneRowProps = {
 /**
  * One device of the list: its name (« cet appareil » for the one that runs the screen), the badge of an invalid
  * subscription, and the switch « Reçoit les alertes ». The switch shows what the babyphone says (the state of the stream):
- * a change is shown when the stream brings it. The last recipient in service is greyed, with its reason.
+ * a change is shown when the stream brings it. The last reachable recipient in service is greyed, with its reason.
  */
 function PhoneRow(props: PhoneRowProps) {
   const { phone, thisDevice, lastInService, seen, block, onRemove, busy, failure, onToggle } = props;
@@ -154,8 +154,8 @@ function PhoneRow(props: PhoneRowProps) {
  * The devices screen: the devices of the nest (the list of the state) grouped by person, who receives the alerts, and how
  * the parent changes it:
  * - « Ajouter un appareil » (invitation) and « Retirer »;
- * - the switch of each device (`PATCH /api/phones/{id}`), greyed for the last recipient while the babyphone is in
- *   service (the same rule as the back's, `isLastRecipientInService`, and the refusal `last_recipient` has its text too);
+ * - the switch of each device (`PATCH /api/phones/{id}`), greyed for the last reachable recipient while the
+ *   babyphone is in service (the same rule as the back's, `isLastRecipientInService`, and the refusal `last_recipient` has its text too);
  * - « Je prends les alertes » (F-33): this device becomes the only recipient, which needs a subscription that
  *   works on this device;
  * - « Tous les appareils »: every device whose subscription is valid receives the alerts (one request per device).
@@ -174,6 +174,14 @@ export function PhonesScreen() {
   const now = useNow(60_000);
   const [inviting, setInviting] = useState(false);
   const [removing, setRemoving] = useState<number | null>(null);
+  const alarmRinging = useAlarm().ringing;
+  if (alarmRinging && (inviting || removing !== null)) {
+    // A modal window makes the rest of the page inert, "Arrêter l'alarme" with it: the windows go for good, as on the
+    // state (`StatusScreen`). A request already sent goes on. State adjusted while rendering, as the docs do.
+    // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes
+    setInviting(false);
+    setRemoving(null);
+  }
   /** The super admin removed the last device of a person: the security code that person knows is still good. */
   const [remind, setRemind] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);

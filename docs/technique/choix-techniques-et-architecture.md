@@ -433,7 +433,7 @@ sequenceDiagram
 
 - **Premier téléphone** : le **code d'appairage initial** de l'étiquette, valable seulement quand aucun téléphone n'est appairé (P40).
 - **Téléphones suivants** : invitation depuis un téléphone appairé (P41, schéma ci-dessus).
-- **Retrait** depuis la liste des téléphones, sur n'importe quel téléphone appairé ; le dernier destinataire des alertes ne peut pas être retiré en Sieste (P42, P26).
+- **Retrait** depuis la liste des téléphones, sur n'importe quel téléphone appairé ; le dernier destinataire des alertes ne peut pas être retiré en Sieste (P42, P26). *Amendé le 2026-12-24 (lot 8)* : « dernier » s'entend des destinataires joignables (abonnement valide), tant que le babyphone est en service.
 - **Bouton de réinitialisation** maintenu une dizaine de secondes : efface tous les appairages et réactive le code initial (P43).
 - **Limites** contre les essais en série sur les codes (P44).
 - Un téléphone qui n'est plus reconnu l'affiche clairement : « Ce téléphone n'est plus appairé » (P45).

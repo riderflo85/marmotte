@@ -236,8 +236,8 @@ Une caméra en panne s'affiche et **ne bloque jamais la Sieste** (D104). `POST /
 Le modèle `Phone` (lot 3), que l'interface appelle « appareil », porte `receives_alerts`. L'appareil qui appelle est reconnu par sa clé. Les messages de mode vont à tous les destinataires (`recipients()` du lot 3), y compris l'appareil qui a fait le changement.
 
 - `GET /api/phones` : `id`, `name`, `person_id`, `last_seen_at`, `receives_alerts`, `subscription_valid`, par `id`.
-- `PATCH /api/phones/{id}` `{"receives_alerts": bool}` : un téléphone **déjà dans cet état est laissé tel quel, 200, aucun message** (retirer deux fois le même téléphone n'envoie qu'un seul « Alertes coupées ») ; `false` sur le **dernier** destinataire pendant que le babyphone est en service : 409 `last_recipient` (hors service, c'est permis) ; `false` met en file « Alertes coupées » pour ce téléphone seul ; `true`, « Alertes activées ». Pour cette règle, un destinataire dont l'abonnement est invalide compte quand même (F-37).
-- `POST /api/phones/take-alerts` (« Je prends les alertes », F-33) : l'appareil qui appelle devient le seul destinataire, dans une transaction ; chacun des autres qui l'étaient reçoit « Alertes coupées ». En service, un appareil sans abonnement est refusé (409 `last_recipient`) si d'autres en ont un. Rend tous les appareils.
+- `PATCH /api/phones/{id}` `{"receives_alerts": bool}` : un téléphone **déjà dans cet état est laissé tel quel, 200, aucun message** (retirer deux fois le même téléphone n'envoie qu'un seul « Alertes coupées ») ; `false` sur le **dernier destinataire joignable** (abonnement valide) pendant que le babyphone est en service : 409 `last_recipient` (hors service, c'est permis) ; `false` met en file « Alertes coupées » pour ce téléphone seul ; `true`, « Alertes activées ». *Amendé le 2026-12-24 (lot 8)* : un destinataire sans abonnement, ou à l'abonnement invalide, ne compte pas comme un autre destinataire, et se coupe ou se retire toujours.
+- `POST /api/phones/take-alerts` (« Je prends les alertes », F-33) : l'appareil qui appelle devient le seul destinataire, dans une transaction ; chacun des autres qui l'étaient reçoit « Alertes coupées ». En service, un appareil sans abonnement valide est refusé (409 `last_recipient`) si un destinataire est joignable. Rend tous les appareils.
 - `POST /api/phones/{id}/remove` : retire l'appareil (204) ; règles et refus dans `docs/features/appairage.md`.
 - Un téléphone inconnu donne 404 `{"detail": …, "code": "not_found"}`.
 - **Lancer un mode** demande au moins un destinataire qui peut recevoir : `no_recipient` si aucun téléphone n'a `receives_alerts`, `no_valid_recipient` si aucun n'a un abonnement valide (l'app dira d'ouvrir Marmotte sur ce téléphone, qui renvoie son abonnement à l'ouverture).
@@ -424,6 +424,8 @@ curl --max-time 65 -c /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -H '
   -d '{"label_code":"<code>","nest_name":"Test burrow","security_code":"test-code-1234","person_name":"Parent A","device_name":"PC curl"}' \
   http://localhost:8000/api/pairing/nest
 ```
+
+Puis relancer le `curl -N` du cinquième terminal.
 
 Pour s'abonner avec Chrome, l'y faire d'abord rejoindre le nid : demander une invitation (`curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/json' -d '{"person_name":"Parent C"}' http://localhost:8000/api/nest/invitations`), lancer l'app (`cd frontend && npm run dev`), l'ouvrir dans Chrome sur `http://localhost:5173` et « Rejoindre le nid » avec « Test burrow », `test-code-1234` et le code reçu (5 minutes) ; puis ouvrir `http://localhost:8000/push-test/` dans le même navigateur.
 

@@ -107,6 +107,41 @@ describe("RemoveDialog", () => {
     expect(CODE()).not.toBeInTheDocument();
   });
 
+  it("does not send a security code shorter than the nest's", () => {
+    removing();
+    renderDialog(MEMBER);
+
+    type("1234567");
+    expect(confirm()).toBeDisabled();
+
+    type("12345678");
+    expect(confirm()).toBeEnabled();
+  });
+
+  it("removing itself, reads the babyphone before closing: the refusal unpairs at once", async () => {
+    // GIVEN this device is the one removed
+    vi.useFakeTimers();
+    let read = 0;
+    const calls: string[] = [];
+    fakePairingApi({
+      "POST /api/phones/2/remove": { status: 204 },
+      "GET /api/state": () => {
+        read += 1;
+        calls.push("read");
+        return Response.json({ code: "not_paired", detail: "x" }, { status: 401 });
+      },
+    });
+    const { onClose } = renderDialog(MEMBER, 2, makeState({ recipients: [A, B] }));
+    onClose.mockImplementation(() => calls.push("close"));
+
+    // WHEN
+    await tap();
+
+    // THEN
+    expect(read).toBe(1);
+    expect(calls).toEqual(["read", "close"]);
+  });
+
   it("keeps the code typed after a wrong one, and counts down after too many", async () => {
     // GIVEN
     vi.useFakeTimers();
@@ -217,7 +252,8 @@ describe("RemoveDialog", () => {
 
   it("waits longer than an ordinary request", async () => {
     vi.useFakeTimers();
-    removing();
+    // Device 1 is this one: its removal is followed by a read of the state.
+    removing({ "GET /api/state": { body: STATE } });
     const timeout = vi.spyOn(AbortSignal, "timeout");
     renderDialog(ADMIN);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { copyLink, SHARE_TEXT, shareImage, shareLink, shareWays } from "./share.ts";
+import { copyLink, SHARE_IMAGE_TEXT, SHARE_TEXT, shareImage, shareLink, shareWays } from "./share.ts";
 
 const URL_OF_APP = "https://marmotte.example";
 const FILE = new File(["png"], "marmotte.png", { type: "image/png" });
@@ -35,7 +35,11 @@ describe("shareLink and shareImage", () => {
     await shareImage({ share }, FILE);
 
     // THEN
-    expect(share.mock.calls).toEqual([[{ text: SHARE_TEXT, url: URL_OF_APP }], [{ text: SHARE_TEXT, files: [FILE] }]]);
+    expect(share.mock.calls).toEqual([
+      [{ text: SHARE_TEXT, url: URL_OF_APP }],
+      [{ text: SHARE_IMAGE_TEXT, files: [FILE] }],
+    ]);
+    expect(SHARE_IMAGE_TEXT).not.toMatch(/lien/);
   });
 
   it("is not a failure to close the share sheet", async () => {

@@ -14,7 +14,7 @@ const LAST_RECIPIENT_REFUSAL = { status: 409, body: { detail: "Last recipient.",
 
 /** The sentence that says why the last recipient cannot stop (F-32). */
 const LAST_RECIPIENT_REASON =
-  "Dernier appareil qui reçoit les alertes : il les garde tant que le babyphone est en service";
+  "Dernier appareil qui reçoit les alertes : il les garde tant que le babyphone est en service.";
 
 const SALON = makePhone({ id: 1, name: "Salon" });
 const CHAMBRE = makePhone({ id: 2, name: "Chambre" });

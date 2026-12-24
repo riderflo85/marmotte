@@ -1,5 +1,7 @@
 # Lot 8 : appairage et sécurité — design
 
+> *Amendé le 2026-12-24 (lot 8), relecture finale* : un appareil remplacé est prévenu lui aussi (« Nouvel appareil dans le nid » ou « Le super admin a appairé un nouvel appareil ») ; et, en service, seul un destinataire **joignable** (abonnement valide) compte pour la règle du dernier destinataire (retrait, interrupteur, « Je prends les alertes »). Cela remplace ce que le texte ci-dessous dit d'autre.
+
 > **Statut** : du 2026-12-23, relu (questions d'un constructeur réglées), validé par l'auteur le 2026-12-23. Plan d'exécution : `docs/plans/2026-12-23-lot-8-appairage.md`. Issue : #10. Exigences : F-05, F-06, F-08 à F-10, F-27, F-47, et le critère de F-37 laissé ouvert (P45).
 
 ## Intention

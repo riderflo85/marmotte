@@ -323,7 +323,7 @@ export const listPhones = <ThrowOnError extends boolean = false>(options?: Optio
  *
  * Make the calling device the only recipient of the alerts (« Je prends les alertes »), and give all the phones.
  *
- * Refused in service (409, ``last_recipient``) to a device without subscription while others have one.
+ * Refused in service (409, ``last_recipient``) to a device that cannot be reached while another recipient can.
  */
 export const takePhoneAlerts = <ThrowOnError extends boolean = false>(options?: Options<TakePhoneAlertsData, ThrowOnError>): RequestResult<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError> => (options?.client ?? client).post<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError>({
     security: [{
@@ -340,7 +340,7 @@ export const takePhoneAlerts = <ThrowOnError extends boolean = false>(options?: 
  *
  * Rename a device or turn its alerts on or off; what is absent or already so is left alone (200).
  *
- * Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``), and renaming
+ * Muting the last reachable recipient in service is refused (409, ``last_recipient``), and renaming
  * the device of another person too (403, ``admin_only``).
  */
 export const patchPhone = <ThrowOnError extends boolean = false>(options: Options<PatchPhoneData, ThrowOnError>): RequestResult<PatchPhoneResponses, PatchPhoneErrors, ThrowOnError> => (options.client ?? client).patch<PatchPhoneResponses, PatchPhoneErrors, ThrowOnError>({
@@ -364,7 +364,7 @@ export const patchPhone = <ThrowOnError extends boolean = false>(options: Option
  *
  * A member gives the security code to remove the device of another person: a wrong one is refused (409,
  * ``wrong_security_code``), and after too many the device waits (429). Never the last device of the super admin (409,
- * ``last_admin_device``), nor, in service, the last recipient of the alerts (409, ``last_recipient``).
+ * ``last_admin_device``), nor, in service, the last reachable recipient of the alerts (409, ``last_recipient``).
  */
 export const postPhoneRemoval = <ThrowOnError extends boolean = false>(options: Options<PostPhoneRemovalData, ThrowOnError>): RequestResult<PostPhoneRemovalResponses, PostPhoneRemovalErrors, ThrowOnError> => (options.client ?? client).post<PostPhoneRemovalResponses, PostPhoneRemovalErrors, ThrowOnError>({
     security: [{

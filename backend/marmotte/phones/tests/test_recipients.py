@@ -37,6 +37,11 @@ def _launch(service: Service) -> None:
     state.save()
 
 
+def _kill_subscription(phone: Phone) -> None:
+    """The push service ended the subscription of ``phone``."""
+    PushSubscription.objects.filter(phone=phone).update(invalid_at=timezone.now(), invalid_reason="HTTP 410")
+
+
 def _sent(kind: NotificationKind) -> list[tuple[int, ...]]:
     """Return, for each queued notification of ``kind``, the identifiers of the phones it is queued for."""
     result = []
@@ -87,18 +92,31 @@ class TestSetReceivesAlerts:
         assert phone.receives_alerts is True
         assert Notification.objects.count() == 0
 
-    def test_last_recipient_is_counted_with_or_without_a_valid_subscription(self) -> None:
-        """A phone that receives the alerts counts as a recipient even if its subscription is invalid (F-37)."""
+    def test_the_last_reachable_recipient_cannot_be_removed_in_service(self) -> None:
+        """A recipient whose subscription is invalid reaches nobody: it does not let the last reachable one go."""
         # GIVEN
         phone = make_phone("iPhone")
-        invalid = make_phone("Pixel")
-        PushSubscription.objects.filter(phone=invalid).update(invalid_at=timezone.now(), invalid_reason="HTTP 410")
+        _kill_subscription(make_phone("Pixel"))
         _launch(Service.SILENT)
-        # WHEN
-        set_receives_alerts(phone, False, now=NOW)
-        # THEN
+        # WHEN / THEN
+        with pytest.raises(ActionRefused) as refusal:
+            set_receives_alerts(phone, False, now=NOW)
+        assert refusal.value.code is RefusalCode.LAST_RECIPIENT
         phone.refresh_from_db()
-        assert phone.receives_alerts is False
+        assert phone.receives_alerts is True
+
+    @pytest.mark.parametrize("reachable_elsewhere", [False, True])
+    def test_a_dead_subscription_can_always_be_muted(self, reachable_elsewhere: bool) -> None:
+        """A device that cannot be reached takes nothing away when muted, even with nobody else to alert."""
+        # GIVEN
+        phone = make_phone("iPhone")
+        _kill_subscription(phone)
+        make_phone("Pixel", receives_alerts=reachable_elsewhere)
+        _launch(Service.SIESTE)
+        # WHEN
+        result = set_receives_alerts(phone, False, now=NOW)
+        # THEN
+        assert result.receives_alerts is False
 
     def test_not_a_last_recipient_can_be_removed_in_service(self) -> None:
         """In service, a phone can be muted while another one still receives the alerts."""
@@ -263,6 +281,36 @@ class TestTakeAlerts:
         phones = take_alerts(phone, now=NOW)
         # THEN
         assert [each.receives_alerts for each in phones] == [True, False]
+
+    def test_a_dead_subscription_takes_the_alerts_from_nobody_in_service(self) -> None:
+        """In service, a device that cannot be reached does not mute one that can."""
+        # GIVEN
+        phone = make_phone("iPhone", receives_alerts=False)
+        _kill_subscription(phone)
+        other = make_phone("Pixel")
+        _launch(Service.SIESTE)
+        # WHEN / THEN
+        with pytest.raises(ActionRefused) as refusal:
+            take_alerts(phone, now=NOW)
+        assert refusal.value.code is RefusalCode.LAST_RECIPIENT
+        other.refresh_from_db()
+        assert other.receives_alerts is True
+
+    @pytest.mark.parametrize("service", [None, Service.SIESTE], ids=["out-of-service", "nobody-reachable"])
+    def test_a_dead_subscription_takes_the_alerts_otherwise(self, service: Service | None) -> None:
+        """Out of service, or when nobody can be reached anyway, the rule does not hold anything back."""
+        # GIVEN
+        phone = make_phone("iPhone", receives_alerts=False)
+        _kill_subscription(phone)
+        other = make_phone("Pixel")
+        if service is not None:
+            _kill_subscription(other)
+            _launch(service)
+        # WHEN
+        take_alerts(phone, now=NOW)
+        # THEN
+        other.refresh_from_db()
+        assert other.receives_alerts is False
 
     def test_taking_twice_sends_nothing_more(self) -> None:
         """Taking the alerts again, as the only recipient, queues no message."""

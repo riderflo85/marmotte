@@ -3,6 +3,23 @@ import { expect, test } from "@playwright/test";
 import { makePhone, makeState } from "../src/test/stateFixture.ts";
 import { expectLivePlaying, installFakeBabyphone } from "./fakeBabyphone.ts";
 
+test("a long name without spaces stays in its card on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const name = "W".repeat(40);
+  await installFakeBabyphone(page, { state: makeState({ recipients: [makePhone({ name })] }) });
+  await page.goto("/phones");
+
+  const shown = page.getByText(name, { exact: true });
+  await expect(shown).toBeVisible();
+  const card = await page.getByRole("listitem").filter({ has: shown }).boundingBox();
+  const text = await shown.boundingBox();
+  if (card === null || text === null) {
+    throw new Error("The device has no box on the screen.");
+  }
+  expect(text.x + text.width).toBeLessThanOrEqual(card.x + card.width);
+  expect(card.x + card.width).toBeLessThanOrEqual(320);
+});
+
 test("state and live side by side", async ({ page }, testInfo) => {
   // A tablet and a PC are wide enough (900 x 600 px at least); a phone shows the state or the live, never both.
   test.skip(testInfo.project.name === "iphone", "A phone is not wide enough for two panes.");

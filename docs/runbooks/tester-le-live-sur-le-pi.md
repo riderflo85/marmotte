@@ -145,7 +145,7 @@ flowchart TD
    curl -s --max-time 5 -b /tmp/marmotte-cookie https://sentinelle.<domaine>.fr/api/state | python3 -c "import json, sys; d = json.load(sys.stdin); print(d['mode'], d['camera'])"
    ```
 
-   *Amendé le 2026-12-24 (lot 8)* : sans cookie, cette commande répond 401 : appairer d'abord `curl` (`docs/features/appairage.md`, « Appeler l'API à la main ») et, avant l'étape 8, faire **rejoindre le nid dans le navigateur** qui ouvrira `/live-test/`.
+   *Amendé le 2026-12-24 (lot 8)* : sans cookie, cette commande répond 401 : appairer d'abord `curl` (`docs/features/appairage.md`, « Appeler l'API à la main ») en gardant son cookie dans `/tmp/marmotte-cookie`, le fichier que lit cette commande, et, avant l'étape 8, faire **rejoindre le nid dans le navigateur** qui ouvrira `/live-test/`.
 
    Attendu, quelques secondes après le lancement du web : `setup {'status': 'ok', 'failure_accepted': False, 'day_night': 'day'}` (la caméra est `ok` dès le premier tour de la surveillance si go2rtc envoie déjà des images ; sinon `unknown` pendant la grâce de 15 s au plus, puis `ok`). Les lignes INFO des programmes (`Camera ok`, `Live opened …`) n'apparaissent pas sous Uvicorn avant le lot 11 : on lit l'état par cette commande ou par la page d'essai.
 

@@ -15,7 +15,7 @@ Cette procédure câble le bouton de réinitialisation, met à jour le Pi de dev
 - [ ] Le Pi de dev répond en SSH et l'app s'ouvre en `https://<nom>` (lot 7, `docs/runbooks/tester-le-nom-et-le-https.md`).
 - [ ] `just`, `rsync` (GNU 3.2.3 ou plus sur un Mac), Node dans le shell (`nvm use` dans `frontend/`).
 - [ ] Un bouton poussoir à 4 pattes, une plaque d'essai ou de quoi souder, deux fils Dupont.
-- [ ] Un iPhone, un second appareil (iPad, PC ou téléphone), un PC avec `curl`, la caméra et le micro branchés.
+- [ ] Un iPhone, un second appareil (iPad, PC ou téléphone), un PC avec `curl`, la caméra et le micro branchés (étape 7 : un troisième accès, par exemple l'iPad dans Safari s'il a l'app installée, ou un autre téléphone).
 
 ## Vue d'ensemble
 
@@ -114,7 +114,7 @@ flowchart TD
 
    Attendu : trois fois `"code": "not_paired"` et `[401]`.
 
-6. **Créer le nid sur l'iPhone** (app installée). Attendu : le premier lancement demande le code de l'étiquette, le nom du nid, le code de sécurité, le prénom et le nom de l'appareil. À l'étape des notifications, toucher **« Activer »** avant d'inviter. Puis « Ajouter un appareil » (dans Appareils) et appairer un **second appareil** (l'iPad, ou le PC dans sa fenêtre ordinaire) avec le nom du nid, le code de sécurité et le code d'invitation : l'iPhone reçoit « Nouvel appareil dans le nid ». Activer les notifications sur le second, « Envoyer un test » : les deux le reçoivent. **2 places sur 6.**
+6. **Créer le nid sur l'iPhone** (app installée). Attendu : le premier lancement demande le code de l'étiquette, le nom du nid, le code de sécurité, le prénom et le nom de l'appareil. À l'étape des notifications, toucher **« Activer »** avant d'inviter. Puis « Ajouter un appareil » (dans Appareils) et appairer un **second appareil** (l'iPad avec l'app installée, ou le PC dans sa fenêtre ordinaire) avec le nom du nid, le code de sécurité et le code d'invitation : l'iPhone reçoit « Nouvel appareil dans le nid ». Activer les notifications sur le second, « Envoyer un test » : les deux le reçoivent. **2 places sur 6.**
 
 7. **Cinq codes faux**, depuis un navigateur **jamais appairé** : une fenêtre privée du PC, sur `https://sentinelle.<domaine>.fr`, « Rejoindre le nid » avec le bon nom, le bon code de sécurité et un code d'invitation au hasard. Attendu : au sixième essai, « Trop d'essais. » avec le temps restant. Pendant cette attente, un appareil à **une autre adresse** entre avec une vraie invitation (« Ajouter un appareil » sur l'iPhone, « Une autre personne ») : par exemple l'iPad dans un onglet de Safari, ou un autre téléphone. S'il attend aussi, les deux passent par la même adresse (en IPv6, le même `/64` ; répéteur, second routeur) : c'est la règle, refaire avec un appareil sur une autre adresse. La fenêtre privée ne prend pas de place ; le troisième appareil en prend une : **3 sur 6**.
 
@@ -122,15 +122,19 @@ flowchart TD
 
 9. **Tenir le bouton environ 10 secondes pendant une Sieste** (la lancer depuis l'iPhone, par « Mise en place »). Attendu : la Sieste se termine (« Sieste terminée »), les appareils aux notifications actives reçoivent « Le nid a été effacé », aucun n'est plus appairé, et le code de l'étiquette permet de créer un nid de nouveau. Il n'y a pas de voyant : on vérifie dans l'app. **0 place.**
 
-10. **Retour du super admin.** Sur l'iPhone, « Appairer cet appareil », recréer le nid (code de l'étiquette, nouveau code de sécurité), « Activer » ; réinviter le second appareil et y activer les notifications (**2 sur 6**). Puis supprimer et réinstaller l'app sur l'iPhone ; sur « Rejoindre le nid », « Je suis le super admin et je n'ai plus d'appareil » : code de l'étiquette et code de sécurité. Attendu : le nid est intact, l'ancien iPhone a disparu de la liste (il était le seul du super admin), le second appareil reçoit « Le super admin a appairé un nouvel appareil ». Réactiver les notifications sur l'iPhone. Toujours **2 sur 6**.
+10. **Retour du super admin.** Sur l'iPhone, « Appairer cet appareil », recréer le nid (code de l'étiquette, nouveau code de sécurité), « Activer » ; réinviter le second appareil et y activer les notifications (**2 sur 6**). Puis supprimer et réinstaller l'app sur l'iPhone ; sur « Rejoindre le nid », « Je suis le super admin et je n'ai plus d'appareil » : code de l'étiquette et code de sécurité. Attendu : le nid est intact, l'ancien iPhone a disparu de la liste (il était le seul du super admin), le second appareil reçoit « Le super admin a appairé un nouvel appareil ». L'ancien iPhone est prévenu aussi : son message, mis en file avant le retrait, part vers son ancien abonnement. Comme l'app a été supprimée, il ne s'affiche pas forcément ; noter ce qui arrive. Réactiver les notifications sur l'iPhone. Toujours **2 sur 6**.
 
-11. **Durée de l'appairage.** Fermer l'app de l'iPhone, éteindre le téléphone, rouvrir le lendemain, puis après plus de 7 jours. Attendu : toujours appairé. Noter la date de départ ; ce point se note dans les résultats sans retenir la fusion.
+    Pour voir ce message, remplacer un appareil qui marche : sur l'iPhone, « Ajouter un appareil », la personne du second appareil, « Il remplace… », puis rejoindre avec le troisième accès. Attendu : le second, remplacé, reçoit « Nouvel appareil dans le nid » et affiche « Cet appareil n'est plus appairé ».
+
+11. **L'alarme avec la fenêtre d'invitation ouverte.** Une Sieste lancée, ouvrir « Ajouter un appareil » sur l'iPhone, puis arrêter le web (Ctrl+C) et garder l'app à l'écran. Attendu : au bout de 2 minutes, la fenêtre se ferme, l'alarme sonne et « Arrêter l'alarme » l'arrête. Relancer le web.
+
+12. **Durée de l'appairage.** Fermer l'app de l'iPhone, éteindre le téléphone, rouvrir le lendemain, puis après plus de 7 jours. Attendu : toujours appairé. Noter la date de départ ; ce point se note dans les résultats sans retenir la fusion.
 
 ## Vérification
 
 - [ ] les trois `curl` sans cookie répondent 401 ;
 - [ ] le test matériel du bouton passe ;
-- [ ] les points 6 à 10 donnent le résultat attendu ;
+- [ ] les points 6 à 11 donnent le résultat attendu ;
 - [ ] les résultats sont notés dans `docs/plans/resultats-tests-prealables.md`, section « Lot 8 », sans nom, code ni domaine réels, avec la sortie réelle de `pinctrl get 27` (sans autre donnée) ;
 - [ ] quand l'essai est concluant, la copie `~/marmotte-data-avant-lot8` du Pi est supprimée.
 

@@ -31,8 +31,11 @@ from marmotte.nest.utils.pairing import recover_admin
 from marmotte.nest.utils.revoke import revoke_phone
 from marmotte.notifications.models import Delivery
 from marmotte.notifications.models import Notification
+from marmotte.notifications.models import PushSubscription
+from marmotte.notifications.service import NotificationService
 from marmotte.notifications.tests.factories import make_person
 from marmotte.notifications.tests.factories import make_phone
+from marmotte.notifications.tests.fakes import FakePushSender
 from marmotte.phones.models import Phone
 from marmotte.status.tests.fakes import install_runtime
 
@@ -477,6 +480,19 @@ class TestJoinNest:
         # THEN
         assert _told(NotificationKind.DEVICE_PAIRED) == ["Admin phone", "Admin tablet", "Inviter"]
 
+    @pytest.mark.parametrize("by_itself", [False, True], ids=["another-invites", "it-invites"])
+    def test_tells_the_replaced_device(self, by_itself: bool) -> None:
+        """A replaced device is told, once, even when it is the one that invited."""
+        # GIVEN
+        _nest()
+        admin = _admin()
+        old = _member()
+        code = _invite(old if by_itself else admin, _person_id(old), old.pk)
+        # WHEN
+        _join(code)
+        # THEN
+        assert _told(NotificationKind.DEVICE_PAIRED) == ["Admin phone", "Member phone"]
+
     def test_tells_once_an_inviter_of_the_super_admin(self) -> None:
         """A super admin who invites under their name is told once."""
         # GIVEN
@@ -617,8 +633,8 @@ class TestRecoverAdmin:
         assert Phone.all_objects.get(pk=unseen.pk).revoked_at == NOW
         assert Phone.objects.count() == 6
 
-    def test_tells_every_other_active_device(self, label_code: str) -> None:
-        """All the devices left in the nest are told, not the replaced one."""
+    def test_tells_every_other_device_the_replaced_one_included(self, label_code: str) -> None:
+        """The devices left in the nest are told, and the replaced one too: it must not lose its alerts silently."""
         # GIVEN
         _nest()
         _admin()
@@ -626,7 +642,19 @@ class TestRecoverAdmin:
         # WHEN
         self._recover(label_code)
         # THEN
-        assert _told(NotificationKind.ADMIN_RECOVERED) == ["Member phone"]
+        assert _told(NotificationKind.ADMIN_RECOVERED) == ["Admin phone", "Member phone"]
+
+    def test_the_message_to_the_replaced_device_leaves(self, label_code: str) -> None:
+        """The service sends it, and keeps it through its purge, although the device is out of the nest."""
+        # GIVEN
+        _nest()
+        old = _admin()
+        self._recover(label_code)
+        sender = FakePushSender()
+        # WHEN
+        NotificationService(sender).run_once()
+        # THEN
+        assert [target.endpoint for target, _ in sender.sent] == [PushSubscription.objects.get(phone=old).endpoint]
 
     @pytest.mark.parametrize("wrong", ["label", "security"])
     def test_a_wrong_code_is_refused_alike(self, label_code: str, wrong: str) -> None:

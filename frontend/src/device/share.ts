@@ -10,6 +10,9 @@
 /** The sentence that goes with the address. */
 export const SHARE_TEXT = "Ouvre ce lien sur le Wi-Fi de la maison pour installer Marmotte.";
 
+/** The one that goes with the QR code of the address: there is no link to open then. */
+export const SHARE_IMAGE_TEXT = "Scanne ce QR code sur le Wi-Fi de la maison pour installer Marmotte.";
+
 /** What this takes from `navigator`: each part is missing in some browsers, or over plain HTTP. */
 export type ShareDevice = {
   share?: Navigator["share"];
@@ -44,7 +47,7 @@ export function shareLink(device: ShareDevice, url: string): Promise<ShareResult
 }
 
 export function shareImage(device: ShareDevice, image: File): Promise<ShareResult> {
-  return share(device, { text: SHARE_TEXT, files: [image] });
+  return share(device, { text: SHARE_IMAGE_TEXT, files: [image] });
 }
 
 export async function copyLink(device: ShareDevice, url: string): Promise<ShareResult> {

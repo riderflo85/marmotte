@@ -1846,7 +1846,7 @@
     },
     "/api/phones/take-alerts": {
       "post": {
-        "description": "Make the calling device the only recipient of the alerts (« Je prends les alertes »), and give all the phones.\n\nRefused in service (409, ``last_recipient``) to a device without subscription while others have one.",
+        "description": "Make the calling device the only recipient of the alerts (« Je prends les alertes »), and give all the phones.\n\nRefused in service (409, ``last_recipient``) to a device that cannot be reached while another recipient can.",
         "operationId": "take_phone_alerts",
         "parameters": [],
         "responses": {
@@ -1898,7 +1898,7 @@
     },
     "/api/phones/{phone_id}": {
       "patch": {
-        "description": "Rename a device or turn its alerts on or off; what is absent or already so is left alone (200).\n\nMuting the last recipient while the babyphone is in service is refused (409, ``last_recipient``), and renaming\nthe device of another person too (403, ``admin_only``).",
+        "description": "Rename a device or turn its alerts on or off; what is absent or already so is left alone (200).\n\nMuting the last reachable recipient in service is refused (409, ``last_recipient``), and renaming\nthe device of another person too (403, ``admin_only``).",
         "operationId": "patch_phone",
         "parameters": [
           {
@@ -1986,7 +1986,7 @@
     },
     "/api/phones/{phone_id}/remove": {
       "post": {
-        "description": "Remove a device from the nest and cut what it has open: its state stream and its live.\n\nA member gives the security code to remove the device of another person: a wrong one is refused (409,\n``wrong_security_code``), and after too many the device waits (429). Never the last device of the super admin (409,\n``last_admin_device``), nor, in service, the last recipient of the alerts (409, ``last_recipient``).",
+        "description": "Remove a device from the nest and cut what it has open: its state stream and its live.\n\nA member gives the security code to remove the device of another person: a wrong one is refused (409,\n``wrong_security_code``), and after too many the device waits (429). Never the last device of the super admin (409,\n``last_admin_device``), nor, in service, the last reachable recipient of the alerts (409, ``last_recipient``).",
         "operationId": "post_phone_removal",
         "parameters": [
           {

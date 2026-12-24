@@ -240,15 +240,16 @@ describe("isLastRecipientInService", () => {
     expect(isLastRecipientInService(state, 1)).toBe(false);
   });
 
-  it("is false while another phone receives the alerts, even with an invalid subscription", () => {
-    // GIVEN a babyphone in service, and a second recipient whose subscription is invalid (it still counts)
+  it("is true while the only other recipient has an invalid subscription, and false for that one", () => {
+    // GIVEN a babyphone in service, and a second recipient that cannot be reached
     const state = makeState({
       service: "silent",
       recipients: [makePhone({ id: 1 }), makePhone({ id: 2, subscription_valid: false })],
     });
 
-    // THEN phone 1 is not the last one
-    expect(isLastRecipientInService(state, 1)).toBe(false);
+    // THEN phone 1 is the last one that can be reached, and phone 2 takes nothing away by leaving
+    expect(isLastRecipientInService(state, 1)).toBe(true);
+    expect(isLastRecipientInService(state, 2)).toBe(false);
   });
 
   it("is false for a phone that does not receive the alerts", () => {

@@ -4,6 +4,8 @@
   gap: var(--space-4);
   max-width: 32rem;
   margin: 0 auto;
+  /* A name typed without spaces breaks rather than leave its card on a narrow phone. */
+  overflow-wrap: anywhere;
 }
 
 .phones h1 {

@@ -69,7 +69,7 @@ Dans l'app installée, on saisit le **code d'appairage initial** de l'étiquette
 Depuis un téléphone appairé, « **Ajouter un téléphone** » affiche un **QR code** (il ouvre l'adresse de l'app sur le nouveau téléphone, pour l'installer) et un **code à 6 caractères, valable 5 minutes, à usage unique**, à saisir **dans l'app installée** du nouveau téléphone. Le premier téléphone est prévenu quand l'appairage réussit.
 *Critère* : le nouveau téléphone est appairé avec le code ; un code expiré ou déjà utilisé est refusé.
 
-*Amendé le 2026-12-24 (lot 8)* : l'écran est « Appareils » et le bouton « Ajouter un appareil ». On rejoint avec le **nom du nid**, le **code de sécurité** et le code d'invitation ; l'appareil est rangé sous une personne (nouvelle ou existante) et peut en remplacer un. **6 appareils au plus.** Un membre invite pour lui-même ou pour d'autres ; seul le super admin invite à son nom. Le lien et le QR code se partagent, jamais le code. Rejoindre marche aussi dans un onglet du navigateur. Sont prévenus : l'appareil qui invite et ceux du super admin.
+*Amendé le 2026-12-24 (lot 8)* : l'écran est « Appareils » et le bouton « Ajouter un appareil ». On rejoint avec le **nom du nid**, le **code de sécurité** et le code d'invitation ; l'appareil est rangé sous une personne (nouvelle ou existante) et peut en remplacer un. **6 appareils au plus.** Un membre invite pour lui-même ou pour d'autres ; seul le super admin invite à son nom. Le lien et le QR code se partagent, jamais le code. Rejoindre marche aussi dans un onglet du navigateur. Sont prévenus : l'appareil qui invite, ceux du super admin et l'appareil remplacé. Au retour du super admin, tous les appareils, le remplacé compris.
 
 **F-07 Autorisation des notifications** (§ 6.3 des notes)
 Après l'appairage, l'app explique à quoi servent les notifications puis demande l'autorisation, **à la suite d'un geste du parent** (exigence de l'iPhone). Elle conseille d'ajouter l'app aux exceptions des modes « Ne pas déranger » et « Concentration » du téléphone.
@@ -82,7 +82,7 @@ Depuis n'importe quel téléphone appairé, la liste des téléphones permet d'e
 *Amendé le 2026-11-30 (conception du lot 4, D107)* : le dernier destinataire ne peut pas être retiré tant que le babyphone est **en service** (Sieste, compte à rebours ou Surveillance silencieuse), voir F-32.
 *Critère* : un téléphone retiré n'accède plus à rien et affiche « Ce téléphone n'est plus appairé » (F-47).
 
-*Amendé le 2026-12-24 (lot 8)* : chacun retire ses propres appareils ; retirer celui d'un autre demande le code de sécurité, sauf au super admin. Le dernier appareil du super admin ne se retire pas. Le message est « Cet appareil n'est plus appairé ».
+*Amendé le 2026-12-24 (lot 8)* : chacun retire ses propres appareils ; retirer celui d'un autre demande le code de sécurité, sauf au super admin. Le dernier appareil du super admin ne se retire pas. Le message est « Cet appareil n'est plus appairé ». En service, c'est le **dernier destinataire joignable** (abonnement valide) qui ne se retire pas : un appareil injoignable ne compte pas et se retire toujours.
 
 **F-09 Réinitialisation** (P43)
 Un **bouton caché** dans le boîtier, maintenu une dizaine de secondes, **efface tous les appairages** et réactive le code initial de l'étiquette.
@@ -231,12 +231,14 @@ Par défaut, la caméra reste **allumée en permanence** (live instantané, cam�
 **F-32 Choix des destinataires** (D34, D35, P26)
 On choisit quels téléphones appairés reçoivent les alertes. En mode Sieste, **au moins un** téléphone doit les recevoir : couper le dernier est impossible (bouton grisé, avec l'explication).
 *Amendé le 2026-11-30 (conception du lot 4, D107)* : au moins un destinataire **tant que le babyphone est en service** (compte à rebours, Sieste ou Surveillance silencieuse), pas seulement en Sieste. À la mise en place, on peut tout couper, mais **lancer un mode sans destinataire est refusé** : l'app demande d'en choisir un.
+*Amendé le 2026-12-24 (lot 8)* : en service, au moins un destinataire **joignable** (abonnement valide). Un destinataire à l'abonnement mort ne compte pas, et se coupe toujours.
 *Critère* : impossible de laisser zéro destinataire quand le babyphone est en service, ou de lancer un mode sans destinataire.
 
 **F-33 « Je prends les alertes »** (D36, P25)
 Un bouton, en un geste, fait de ce téléphone **le seul destinataire**. Un réglage à côté permet « les deux ».
 *Amendé le 2026-12-08 (conception du lot 6, D118)* : le réglage « les deux » devient **« Tous les appareils »**, puisque l'app peut compter des tablettes et des PC : il met à vrai chaque appareil dont l'abonnement est valide, sans nouvelle route (un `PATCH` par appareil). Un appareil sans notifications ne peut pas prendre les alertes : le bouton est grisé et l'app explique pourquoi.
 *Amendé le 2026-12-10 (construction du lot 6)* : « Tous les appareils » dit un échec partiel (« N appareils sur M ont été changés. Les autres n'ont pas pu l'être. »). « Je prends les alertes » est aussi grisé, avec sa raison, quand l'identifiant de l'appareil n'est plus connu du babyphone ou que son propre abonnement est invalide.
+*Amendé le 2026-12-24 (lot 8)* : en service, le babyphone le refuse aussi (`last_recipient`) à un appareil sans abonnement valide tant qu'un destinataire est joignable.
 *Critère* : après le geste, seul ce téléphone reçoit les alertes.
 
 **F-34 Gestion croisée** (P24)

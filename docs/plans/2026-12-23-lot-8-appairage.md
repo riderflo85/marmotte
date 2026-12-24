@@ -1,5 +1,7 @@
 # Lot 8 : appairage et sécurité — plan détaillé
 
+> *Amendé le 2026-12-24 (lot 8), relecture finale* : un appareil remplacé est prévenu lui aussi (« Nouvel appareil dans le nid » ou « Le super admin a appairé un nouvel appareil ») ; et, en service, seul un destinataire **joignable** (abonnement valide) compte pour la règle du dernier destinataire (retrait, interrupteur, « Je prends les alertes »). Cela remplace ce que le texte ci-dessous dit d'autre.
+
 **Goal:** seuls les appareils du nid utilisent le babyphone : création du nid avec le code de l'étiquette, invitations, retrait, retour du super admin, bouton de réinitialisation, avertissement d'un destinataire sans signe de vie (issue #10).
 
 **Architecture:** un module `marmotte/nest/` porte le nid, les personnes, les invitations et l'appairage ; la clé d'appareil vit sur `Phone`. Une authentification django-ninja posée sur `MarmotteApi` ferme toute l'API par défaut. Deux tâches de `marmotte-web`, de la forme de `Watcher`, coupent le live d'un appareil retiré et surveillent le bouton. Dans l'app, un petit module sans React sait si l'appareil est appairé et arrête le flux, le live et l'alarme sur un 401.

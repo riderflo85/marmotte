@@ -129,12 +129,14 @@ def join_nest(
             _require_free_place()
         # The invited name may have been taken meanwhile, and whoever joins did not type it: number it.
         person = invitation.person or Person.objects.create(name=_free_name(invitation.person_name))
-        inviter_id = invitation.inviter.pk
+        # Read before the replaced device leaves: it is told too, or it would lose its alerts without a word.
+        told_ids = Q(pk=invitation.inviter.pk) | Q(person__is_admin=True)
+        if replaced is not None:
+            told_ids |= Q(pk=replaced.pk)
+        told = list(Phone.objects.filter(told_ids))
         invitation.delete()
         phone, key = _new_phone(person, device_name, now, replaced=replaced)
-        # The new device has no subscription yet, so nothing is queued for it even when it is of the super admin.
-        told = Phone.objects.filter(Q(pk=inviter_id) | Q(person__is_admin=True))
-        enqueue(NotificationKind.DEVICE_PAIRED, now, now=now, to=list(told), phone_name=phone.name)
+        enqueue(NotificationKind.DEVICE_PAIRED, now, now=now, to=told, phone_name=phone.name)
     return phone, key
 
 
@@ -162,9 +164,10 @@ def recover_admin(
         replaced = own[0] if len(own) == 1 or (own and Phone.objects.count() >= MAX_DEVICES) else None
         if replaced is None:
             _require_free_place()
+        # Read before the replaced device leaves: it is told too, or it would lose its alerts without a word.
+        told = list(Phone.objects.all())
         phone, key = _new_phone(admin, device_name, now, replaced=replaced)
-        # All of them: the new device has no subscription yet, so nothing is queued for it.
-        enqueue(NotificationKind.ADMIN_RECOVERED, now, now=now, to=list(Phone.objects.all()), phone_name=phone.name)
+        enqueue(NotificationKind.ADMIN_RECOVERED, now, now=now, to=told, phone_name=phone.name)
     return phone, key
 
 
