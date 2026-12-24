@@ -142,6 +142,31 @@ describe("RemoveDialog", () => {
     expect(calls).toEqual(["read", "close"]);
   });
 
+  it("removing itself, stays busy while it reads the babyphone, even once the state no longer has it", async () => {
+    // GIVEN a removal of this device accepted, and a read that does not answer
+    vi.useFakeTimers();
+    removing({
+      "POST /api/phones/2/remove": { status: 204 },
+      "GET /api/state": () => new Promise<Response>(() => {}),
+    });
+    const { onClose, brings } = renderDialog(MEMBER, 2, makeState({ recipients: [A, B] }));
+
+    // WHEN
+    await tap();
+
+    // THEN
+    expect(screen.getByRole("button", { name: "Annuler" })).toBeDisabled();
+    expect(confirm()).toBeDisabled();
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    // WHEN the stream brings the state without it
+    brings(makeState({ recipients: [A] }));
+
+    // THEN
+    expect(screen.queryByRole("button", { name: "Fermer" })).not.toBeInTheDocument();
+  });
+
   it("keeps the code typed after a wrong one, and counts down after too many", async () => {
     // GIVEN
     vi.useFakeTimers();

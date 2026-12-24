@@ -326,7 +326,8 @@ export function PhonesScreen() {
           deviceId={removing}
           state={state}
           onClose={(removed) => {
-            setRemoving(null);
+            // Only its own window: a late answer must not close one opened since the alarm closed it.
+            setRemoving((current) => (current === removing ? null : current));
             if (removed !== null || !state.recipients.some((phone) => phone.id === removing)) {
               setDepartures((count) => count + 1);
             }

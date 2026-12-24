@@ -129,13 +129,11 @@ def join_nest(
             _require_free_place()
         # The invited name may have been taken meanwhile, and whoever joins did not type it: number it.
         person = invitation.person or Person.objects.create(name=_free_name(invitation.person_name))
-        # Read before the replaced device leaves: it is told too, or it would lose its alerts without a word.
         told_ids = Q(pk=invitation.inviter.pk) | Q(person__is_admin=True)
-        if replaced is not None:
-            told_ids |= Q(pk=replaced.pk)
-        told = list(Phone.objects.filter(told_ids))
         invitation.delete()
         phone, key = _new_phone(person, device_name, now, replaced=replaced)
+        # Read after the replaced device has left: its removal has told it (``_new_phone``), and it gets one message.
+        told = list(Phone.objects.filter(told_ids).exclude(pk=phone.pk))
         enqueue(NotificationKind.DEVICE_PAIRED, now, now=now, to=told, phone_name=phone.name)
     return phone, key
 
@@ -164,7 +162,7 @@ def recover_admin(
         replaced = own[0] if len(own) == 1 or (own and Phone.objects.count() >= MAX_DEVICES) else None
         if replaced is None:
             _require_free_place()
-        # Read before the replaced device leaves: it is told too, or it would lose its alerts without a word.
+        # Read before the replaced device leaves: besides its removal, it is told why (a stolen phone aside).
         told = list(Phone.objects.all())
         phone, key = _new_phone(admin, device_name, now, replaced=replaced)
         enqueue(NotificationKind.ADMIN_RECOVERED, now, now=now, to=told, phone_name=phone.name)
@@ -213,7 +211,7 @@ def _invited(nest_name: str, invitation_code: str, now: datetime) -> tuple[Nest,
 def _new_phone(person: Person, name: str, now: datetime, *, replaced: Phone | None = None) -> tuple[Phone, str]:
     """Write a device of ``person`` and give its key; call it in a transaction.
 
-    ``replaced`` is removed, leaves it its alerts, and has its live cut once the transaction is committed.
+    ``replaced`` is removed and told so, leaves it its alerts, and has its live cut once the transaction is committed.
     """
     key = make_device_key()
     phone = Phone.objects.create(
@@ -225,7 +223,7 @@ def _new_phone(person: Person, name: str, now: datetime, *, replaced: Phone | No
     )
     # After the creation: the person still has a device, and does not leave with the old one.
     if replaced is not None:
-        revoke_phone(replaced, now, notify=None)
+        revoke_phone(replaced, now, notify=NotificationKind.DEVICE_REMOVED)
         # It may be a stolen phone that is watching; never cut for a transaction that is rolled back.
         replaced_id = replaced.pk
         # robust: the new device is committed, an error of the cut is logged and must not lose its key.

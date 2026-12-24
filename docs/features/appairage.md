@@ -140,7 +140,7 @@ sequenceDiagram
 
 - **Créer le nid** (`nest_exists` faux) : code de l'étiquette, nom du nid, code de sécurité (saisi deux fois dans l'app), prénom, nom de l'appareil. La personne devient super admin. L'app rappelle de noter le code de sécurité, qu'elle ne montrera plus, et conseille un deuxième appareil à son nom. Dès qu'un nid existe, le code de l'étiquette n'en crée plus (`nest_exists`).
 - **Inviter** : tout membre peut inviter, pour une personne du nid ou une nouvelle. **Seul le super admin invite un appareil à son propre nom**. Une nouvelle invitation du même appareil remplace la précédente ; retirer un appareil annule la sienne, et celles qui devaient le remplacer.
-- **Rejoindre** : nom du nid (comparé sans la casse, les accents ni les espaces autour), code de sécurité, code d'invitation, nom de l'appareil. Une erreur ne dit pas **lequel** est faux, et ne consomme pas l'invitation. Ceux du super admin, l'appareil qui invite et l'appareil remplacé sont prévenus.
+- **Rejoindre** : nom du nid (comparé sans la casse, les accents ni les espaces autour), code de sécurité, code d'invitation, nom de l'appareil. Une erreur ne dit pas **lequel** est faux, et ne consomme pas l'invitation. Les appareils du super admin et celui qui invite sont prévenus du nouvel appareil ; l'appareil remplacé reçoit seulement « Cet appareil a été retiré du nid ».
 - **6 appareils actifs au plus** : le refus (`nest_full`) vient dès l'invitation, et de nouveau à l'entrée. Il nomme l'appareil resté le plus longtemps sans ouvrir l'app.
 - **Noms uniques** : deux personnes ne portent jamais le même nom (casse, accents et espaces autour ignorés). À l'invitation, `name_taken` propose le premier nom numéroté libre (« Parent B (1) ») ; si le nom a été pris entre l'invitation et l'entrée, la personne est créée avec ce nom.
 
@@ -148,7 +148,7 @@ sequenceDiagram
 
 Une app réinstallée, ou un cookie perdu, revient comme un appareil neuf, et l'ancien garderait une place et des alertes. À l'invitation, quand la personne a déjà des appareils, l'app demande « C'est un appareil en plus » ou « Il remplace… ».
 
-- À l'entrée, l'ancien est retiré dans la même transaction et son live est coupé. Il reçoit « Nouvel appareil dans le nid » : un téléphone qui marche encore ne perd pas ses alertes sans un mot. Il ne compte pas dans la limite de 6.
+- À l'entrée, l'ancien est retiré dans la même transaction et son live est coupé. Il reçoit « Cet appareil a été retiré du nid » (« Il ne reçoit plus les alertes du babyphone »), et ce seul message, même si c'est lui qui invite ou un appareil du super admin : un téléphone qui marche encore ne perd pas ses alertes sans un mot. Il ne compte pas dans la limite de 6.
 - S'il recevait les alertes, le nouveau les reçoit aussi (l'app mène droit aux notifications : les alertes n'arrivent qu'une fois l'abonnement fait).
 - Si un appareil s'abonne avec l'adresse d'un autre **de la même personne**, c'est le même navigateur : l'ancien est retiré sans notification et sans couper le live. Si c'est celui d'une autre personne, il reste dans le nid mais perd ses alertes, sans notification. Dans les deux cas, les alertes suivent le navigateur.
 - Un premier abonnement met les alertes de l'appareil à vrai ; les suivants ne changent pas le choix.
@@ -159,7 +159,7 @@ Sur « Rejoindre le nid », « Je suis le super admin et je n'ai plus d'appareil
 
 - Un seul appareil à son nom : il est **remplacé** (un téléphone volé est écarté).
 - Plusieurs : le nouveau s'ajoute ; si le nid est plein, il remplace celui des siens resté le plus longtemps sans ouvrir l'app.
-- Tous les appareils sont prévenus, **l'appareil remplacé compris** : « Le super admin a appairé un nouvel appareil ».
+- Tous les appareils sont prévenus, **l'appareil remplacé compris** : « Le super admin a appairé un nouvel appareil ». Le remplacé reçoit en plus « Cet appareil a été retiré du nid » : hors vol, son propriétaire doit savoir pourquoi.
 
 ### La limite des essais
 
@@ -287,6 +287,7 @@ Quand un nid existe, remplacer la première commande par une entrée sur invitat
 - **`/push-test/`** : sur iPhone, c'est une app à part, jamais appairée : elle n'y marche plus, « Envoyer un test » de l'app la remplace. Sur PC, un appareil n'a qu'un abonnement : celui de la page remplace celui de l'app, que l'app rétablit à sa prochaine ouverture.
 - **Dernier recours de la détection** : sa copie des abonnements a une minute au plus. Une alerte peut encore partir vers un appareil retiré pendant ce temps, seulement si la base est en panne.
 - **Ce qui attend pour un appareil remplacé ou effacé** part quand même (jusqu'à 10 minutes pour une alerte).
+- **App appairée de nouveau sans être réinstallée** : le navigateur garde son abonnement, donc « Cet appareil a été retiré du nid » peut s'afficher sur l'appareil qui vient de rejoindre (parti avant que l'app ait renvoyé son abonnement).
 - **Remplacer le seul destinataire pendant une Sieste** ne laisse personne alerté tant que le nouveau n'a pas activé ses notifications.
 - **Si la réponse d'un essai se perd** (délai), un appareil « fantôme » peut rester dans la liste : le retirer.
 - **Limites mineures** : « Parent B (1) » déjà pris donne « Parent B (1) (1) » ; un double espace ou un caractère invisible fait un autre nom ; une personne ne se renomme pas, et le super admin ne se transmet pas.

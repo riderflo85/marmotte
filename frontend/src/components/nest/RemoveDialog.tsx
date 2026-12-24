@@ -30,6 +30,9 @@ export function RemoveDialog({ nest, deviceId, state, onClose }: RemoveDialogPro
   const reasonId = useId();
   const [code, setCode] = useState("");
   const { busy, problem, waiting, wait, run } = useSending();
+  /** This device was removed, and the read that unpairs it is not over. */
+  const [leaving, setLeaving] = useState(false);
+  const locked = busy || leaving;
   const device = state.recipients.find((other) => other.id === deviceId);
   // The name stays in the title once the device has left the state.
   const [name] = useState(() => device?.name ?? "");
@@ -62,6 +65,7 @@ export function RemoveDialog({ nest, deviceId, state, onClose }: RemoveDialogPro
     });
     if (sent?.kind === "done") {
       if (self) {
+        setLeaving(true);
         // Its key is refused from now on: this read unpairs at once, rather than at the next message of the stream.
         await getState().catch(() => undefined);
       }
@@ -69,9 +73,9 @@ export function RemoveDialog({ nest, deviceId, state, onClose }: RemoveDialogPro
     }
   };
 
-  const gone = device === undefined && !busy;
+  const gone = device === undefined && !locked;
   return (
-    <NestDialog labelledBy={titleId} onClose={() => onClose(null)} locked={busy}>
+    <NestDialog labelledBy={titleId} onClose={() => onClose(null)} locked={locked}>
       <h2 id={titleId} className={dialogStyles.title}>{`Retirer « ${name} » ?`}</h2>
       {gone ? (
         <>
@@ -101,16 +105,16 @@ export function RemoveDialog({ nest, deviceId, state, onClose }: RemoveDialogPro
             </p>
           )}
           {waiting && <TooManyTries seconds={wait} className={styles.reason} />}
-          {busy && <p role="status">Envoi au babyphone… cela peut prendre une minute.</p>}
+          {locked && <p role="status">Envoi au babyphone… cela peut prendre une minute.</p>}
           <div className={dialogStyles.actions}>
             {/* First, and not a submit button: the safe answer, the one the window focuses. */}
-            <button type="button" className={dialogStyles.cancel} disabled={busy} onClick={() => onClose(null)}>
+            <button type="button" className={dialogStyles.cancel} disabled={locked} onClick={() => onClose(null)}>
               Annuler
             </button>
             <button
               type="submit"
               className={dialogStyles.confirm}
-              disabled={!complete || busy || waiting}
+              disabled={!complete || locked || waiting}
               aria-describedby={block === null ? undefined : reasonId}
             >
               Retirer

@@ -6,6 +6,7 @@ import { getNestQueryKey, getStateQueryKey } from "../api/generated/@tanstack/re
 import { setSubscribed } from "../device/identity.ts";
 import type { FakeRoute } from "../test/fakeApi.ts";
 import { renderAppWithState } from "../test/renderAppWithState.tsx";
+import { ringAlarm } from "../test/ringAlarm.ts";
 import { makeNest, makePhone, makeState } from "../test/stateFixture.ts";
 import { streamBrings, streamIs } from "../test/stream.ts";
 
@@ -688,6 +689,32 @@ describe("PhonesScreen", () => {
       await press(screen.getByRole("button", { name: "Fermer" }));
 
       expect(screen.getByText("Pense à changer le code de sécurité.")).toBeInTheDocument();
+    });
+
+    it("keeps another removal window open when the answer comes after the alarm closed the first", async () => {
+      // GIVEN a removal sent and not answered, in service
+      const other = makePhone({ id: 3, name: "PC", person_id: 1 });
+      await renderPhones(inService([mine, theirs, other]), { "GET /api/nest": { body: nest(1) } });
+      let answer: (response: Response) => void = () => {};
+      vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      await press(screen.getByRole("button", { name: "Retirer Chambre" }));
+      await press(screen.getByRole("button", { name: "Retirer" }));
+      // AND the alarm closed its window, then another one was opened
+      ringAlarm(true);
+      await press(screen.getByRole("button", { name: "Arrêter l'alarme" }));
+      await press(screen.getByRole("button", { name: "Retirer PC" }));
+
+      // WHEN the first answer arrives
+      await act(async () => {
+        answer(new Response(null, { status: 204 }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      // THEN
+      expect(screen.getByRole("dialog", { name: "Retirer « PC » ?" })).toBeInTheDocument();
     });
 
     it("does not remind a member", async () => {

@@ -198,7 +198,7 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 | `nest_erased` | Le nid a été effacé | Pour utiliser le babyphone, appaire de nouveau cet appareil | `normal` | 86 400 s | `/` |
 | `device_absent` | `<nom>` ne donne plus signe de vie | Marmotte n'y a pas été ouverte depuis N jours. Ouvre-la pour vérifier ses alertes. | `normal` | 86 400 s | `/` |
 
-*Amendé le 2026-12-24 (lot 8)* : un appareil remplacé (à l'entrée sur invitation ou au retour du super admin) reçoit aussi `device_paired` ou `admin_recovered`, mis en file avant son retrait.
+*Amendé le 2026-12-24 (lot 8)* : un appareil remplacé reçoit `device_removed`, mis en file à son retrait. À l'entrée sur invitation, il ne reçoit que celui-là (pas `device_paired`) ; au retour du super admin, il reçoit aussi `admin_recovered`.
 
 *Amendé le 2026-12-20 (lot 7)* : les trois derniers types disent les pannes du certificat et du nom (`docs/features/nom-et-https.md`). Le web les met en file (`CertificateWatcher` et `NameWatcher`, dans un fil, car ils écrivent en base), aux mêmes destinataires que les alertes ; les textes sont provisoires (lot 12). Les deux du certificat partent au plus une fois par semaine chacun (la file garde 7 jours de notifications, ce qui évite de les redire après un redémarrage du web), celle du nom une fois par incident. Celle du nom ne se garde que 10 minutes chez Apple ou Google (`NAME_FAILED_TTL_S`) : sans internet elle ne part pas, et elle ne doit pas arriver une fois le problème réglé.
 

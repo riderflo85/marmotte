@@ -440,7 +440,7 @@ class TestJoinNest:
 
     @pytest.mark.parametrize("alerts", [True, False])
     def test_a_replacement_takes_the_place_and_the_alerts(self, alerts: bool) -> None:
-        """The old device is removed without a notification; the new one receives the alerts if the old one did."""
+        """The old device is removed and told so; the new one receives the alerts if the old one did."""
         # GIVEN
         _nest()
         admin = _admin()
@@ -454,7 +454,7 @@ class TestJoinNest:
         assert phone.person == old.person
         assert Phone.all_objects.get(pk=old.pk).revoked_at == NOW
         assert Phone.objects.count() == 6
-        assert not Notification.objects.filter(kind=NotificationKind.DEVICE_REMOVED).exists()
+        assert _told(NotificationKind.DEVICE_REMOVED) == ["Old phone"]
 
     def test_a_name_taken_since_the_invitation_is_numbered(self) -> None:
         """Of two pending invitations of one name, the second device to join creates the numbered person."""
@@ -482,7 +482,7 @@ class TestJoinNest:
 
     @pytest.mark.parametrize("by_itself", [False, True], ids=["another-invites", "it-invites"])
     def test_tells_the_replaced_device(self, by_itself: bool) -> None:
-        """A replaced device is told, once, even when it is the one that invited."""
+        """A replaced device gets one message, that it was removed, even when it is the one that invited."""
         # GIVEN
         _nest()
         admin = _admin()
@@ -491,7 +491,50 @@ class TestJoinNest:
         # WHEN
         _join(code)
         # THEN
-        assert _told(NotificationKind.DEVICE_PAIRED) == ["Admin phone", "Member phone"]
+        assert _told(NotificationKind.DEVICE_PAIRED) == ["Admin phone"]
+        assert _told(NotificationKind.DEVICE_REMOVED) == ["Member phone"]
+
+    @pytest.mark.parametrize("by_itself", [False, True], ids=["another-invites", "it-invites"])
+    def test_tells_a_replaced_device_of_the_super_admin(self, by_itself: bool) -> None:
+        """A replaced device of the super admin is told it was removed only; their other device of the new one."""
+        # GIVEN
+        _nest()
+        admin = _admin()
+        old = _admin("Admin tablet")
+        code = _invite(old if by_itself else admin, _person_id(old), old.pk)
+        # WHEN
+        _join(code)
+        # THEN
+        assert _told(NotificationKind.DEVICE_PAIRED) == ["Admin phone"]
+        assert _told(NotificationKind.DEVICE_REMOVED) == ["Admin tablet"]
+
+    def test_replacing_the_only_device_of_the_super_admin_tells_it(self) -> None:
+        """Nobody else is left to tell: the replaced device still is."""
+        # GIVEN
+        _nest()
+        admin = _admin()
+        code = _invite(admin, _person_id(admin), admin.pk)
+        # WHEN
+        _join(code)
+        # THEN
+        assert _told(NotificationKind.DEVICE_PAIRED) == []
+        assert _told(NotificationKind.DEVICE_REMOVED) == ["Admin phone"]
+
+    def test_the_message_to_the_replaced_device_leaves(self) -> None:
+        """The service sends it, and keeps it through its purge, although the device is out of the nest."""
+        # GIVEN
+        _nest()
+        admin = _admin()
+        old = _member()
+        _join(_invite(admin, _person_id(old), old.pk))
+        sender = FakePushSender()
+        # WHEN
+        NotificationService(sender).run_once()
+        # THEN
+        endpoint = PushSubscription.objects.get(phone=old).endpoint
+        sent = [message for target, message in sender.sent if target.endpoint == endpoint]
+        assert len(sent) == 1
+        assert "Il ne reçoit plus les alertes du babyphone" in sent[0].payload
 
     def test_tells_once_an_inviter_of_the_super_admin(self) -> None:
         """A super admin who invites under their name is told once."""
@@ -644,8 +687,8 @@ class TestRecoverAdmin:
         # THEN
         assert _told(NotificationKind.ADMIN_RECOVERED) == ["Admin phone", "Member phone"]
 
-    def test_the_message_to_the_replaced_device_leaves(self, label_code: str) -> None:
-        """The service sends it, and keeps it through its purge, although the device is out of the nest."""
+    def test_the_messages_to_the_replaced_device_leave(self, label_code: str) -> None:
+        """It is told that it was removed, and why: the service sends both, although it is out of the nest."""
         # GIVEN
         _nest()
         old = _admin()
@@ -654,7 +697,10 @@ class TestRecoverAdmin:
         # WHEN
         NotificationService(sender).run_once()
         # THEN
-        assert [target.endpoint for target, _ in sender.sent] == [PushSubscription.objects.get(phone=old).endpoint]
+        endpoint = PushSubscription.objects.get(phone=old).endpoint
+        assert [target.endpoint for target, _ in sender.sent] == [endpoint, endpoint]
+        assert _told(NotificationKind.DEVICE_REMOVED) == ["Admin phone"]
+        assert _told(NotificationKind.ADMIN_RECOVERED) == ["Admin phone"]
 
     @pytest.mark.parametrize("wrong", ["label", "security"])
     def test_a_wrong_code_is_refused_alike(self, label_code: str, wrong: str) -> None:

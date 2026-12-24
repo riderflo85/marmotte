@@ -1,6 +1,6 @@
 # Lot 8 : appairage et sécurité — plan détaillé
 
-> *Amendé le 2026-12-24 (lot 8), relecture finale* : un appareil remplacé est prévenu lui aussi (« Nouvel appareil dans le nid » ou « Le super admin a appairé un nouvel appareil ») ; et, en service, seul un destinataire **joignable** (abonnement valide) compte pour la règle du dernier destinataire (retrait, interrupteur, « Je prends les alertes »). Cela remplace ce que le texte ci-dessous dit d'autre.
+> *Amendé le 2026-12-24 (lot 8), relecture finale* : un appareil remplacé est prévenu lui aussi (« Cet appareil a été retiré du nid », seul message à l'entrée sur invitation ; au retour du super admin, il reçoit aussi « Le super admin a appairé un nouvel appareil ») ; et, en service, seul un destinataire **joignable** (abonnement valide) compte pour la règle du dernier destinataire (retrait, interrupteur, « Je prends les alertes »). Cela remplace ce que le texte ci-dessous dit d'autre.
 
 **Goal:** seuls les appareils du nid utilisent le babyphone : création du nid avec le code de l'étiquette, invitations, retrait, retour du super admin, bouton de réinitialisation, avertissement d'un destinataire sans signe de vie (issue #10).
 
