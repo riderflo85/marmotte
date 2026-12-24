@@ -10,6 +10,7 @@ from marmotte.modes.schemas import SiesteIn
 from marmotte.modes.utils.actions import end_service
 from marmotte.modes.utils.actions import launch_sieste
 from marmotte.modes.utils.actions import launch_silent
+from marmotte.nest.utils.auth import calling_phone
 from marmotte.status.runtime import get_runtime
 from marmotte.status.runtime import read_live
 from marmotte.status.schemas import StateOut
@@ -30,7 +31,7 @@ def post_sieste(request: HttpRequest, payload: SiesteIn) -> StateOut | Status[Er
     boot = runtime.boot_clock.read()
     mic = mic_status(read_live(runtime, boot), ModeState.load().mic_test_failed)
     try:
-        launch_sieste(boot, mic, countdown_s=payload.countdown_s)
+        launch_sieste(boot, mic, countdown_s=payload.countdown_s, launched_by=calling_phone(request))
     except ActionRefused as refusal:
         return refusal_response(refusal)
     return build_state(runtime)

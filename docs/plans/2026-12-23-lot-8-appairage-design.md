@@ -279,7 +279,7 @@ Le boîtier n'a pas de voyant : on vérifie le résultat en ouvrant l'app, qui p
 Au lancement d'une Sieste, chaque destinataire dont `last_seen_at` dépasse **7 jours** est signalé :
 
 - titre « `<appareil>` ne donne plus signe de vie », texte « Marmotte n'y a pas été ouverte depuis 8 jours. Ouvre-la pour vérifier ses alertes. » ;
-- envoyée aux **autres** destinataires et à l'appareil qui lance la Sieste ;
+- envoyée aux **autres** destinataires et à l'appareil qui lance la Sieste ; les destinataires eux-mêmes sans signe de vie ne la reçoivent que si personne d'autre ne peut la recevoir ;
 - **une seule fois par absence** : `absence_notified_at` est effacé dès que l'appareil revient ;
 - le lancement n'est ni refusé ni retardé, et aucun appareil n'est retiré tout seul.
 

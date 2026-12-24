@@ -132,8 +132,9 @@ def make_reset_button(boot_clock: BootClock, live_sessions: LiveSessions) -> Res
         except ActionRefused:
             logger.warning("Reset button held during a maintenance: nothing is erased")
             return
-        # Once the wipe is committed.
-        live_sessions.cut(removed)
+        # Once the wipe is committed. Without a nest nothing was removed, and there is no live to cut.
+        if removed:
+            live_sessions.cut(removed)
 
     return ResetButtonWatcher(read, reset)
 

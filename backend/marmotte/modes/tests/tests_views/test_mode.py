@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 import pytest
 from django.test import Client
+from django.utils import timezone
 from pytest_django import Settings
 
 from marmotte.common.enums import NotificationKind
@@ -54,6 +57,20 @@ class TestModeViews:
         assert body["sieste_blocked_by"] == ["already_running"]
         assert ModeState.load().service == Service.SIESTE
         assert queued_kinds() == [NotificationKind.SIESTE_STARTED]
+
+    @pytest.mark.parametrize(("path", "told"), [("/api/modes/sieste", True), ("/api/modes/silent", False)])
+    def test_only_the_sieste_tells_of_a_silent_recipient(
+        self, phone_client: Client, healthy_babyphone: None, recipient: Phone, path: str, told: bool
+    ) -> None:
+        """A recipient not seen for over 7 days is told at the launch of the Sieste, not of the silent watch."""
+        # GIVEN
+        Phone.objects.filter(pk=recipient.pk).update(last_seen_at=timezone.now() - timedelta(days=8))
+        make_phone("iPad")
+        # WHEN
+        response = phone_client.post(path, {}, content_type=JSON)
+        # THEN
+        assert response.status_code == 200
+        assert (NotificationKind.DEVICE_ABSENT in queued_kinds()) is told
 
     def test_launch_sieste_with_given_countdown(self, phone_client: Client, healthy_babyphone: None) -> None:
         """The countdown of the body replaces the setting for this launch."""

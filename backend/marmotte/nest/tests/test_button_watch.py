@@ -175,7 +175,7 @@ class TestReadResetButton:
         # GIVEN
         _pinctrl(monkeypatch, output)
         # WHEN / THEN
-        with pytest.raises(ButtonError):
+        with pytest.raises(ButtonError, match="run `just prepare-pi`, then reboot the Pi"):
             read_reset_button()
 
     @pytest.mark.parametrize(

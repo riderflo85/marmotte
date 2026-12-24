@@ -39,7 +39,10 @@ def read_reset_button() -> bool:
         raise ButtonError(f"cannot read GPIO {RESET_GPIO}: {error}") from error
     answer = _ANSWER.fullmatch(done.stdout.strip())
     if answer is None:
-        raise ButtonError(f"GPIO {RESET_GPIO} is not an input pulled up: {done.stdout.strip()!r}")
+        raise ButtonError(
+            f"GPIO {RESET_GPIO} is not an input pulled up: {done.stdout.strip()!r}; "
+            "run `just prepare-pi`, then reboot the Pi"
+        )
     return answer["level"] == "lo"
 
 

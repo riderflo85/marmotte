@@ -205,6 +205,29 @@ class TestMakeResetButton:
         assert go2rtc.restarts == (0 if maintenance else 1)
         assert ("maintenance" in caplog.text) is maintenance
 
+    @pytest.mark.django_db(transaction=True)
+    def test_a_held_button_without_a_nest_cuts_nothing(self, settings: Settings) -> None:
+        """With nothing to erase, go2rtc is not restarted, even before any device was noted."""
+        # GIVEN
+        settings.SIMULATION = True
+        go2rtc = FakeGo2rtc()
+        live_sessions = LiveSessions(go2rtc)
+        watcher = make_reset_button(FakeBootClock(), live_sessions)
+        assert watcher is not None
+
+        async def scenario() -> None:
+            await watcher.tick()
+            state = read_simulation(settings.RUN_DIR)
+            write_simulation(settings.RUN_DIR, replace(state, reset_button_until_s=time.monotonic() + 60.0))
+            for _ in range(10):
+                await watcher.tick()
+            await live_sessions.tick()
+
+        # WHEN
+        asyncio.run(scenario())
+        # THEN
+        assert go2rtc.restarts == 0
+
 
 class TestReadLive:
     def test_fresh_status_is_given(self, settings: Settings) -> None:
