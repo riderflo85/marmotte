@@ -31,7 +31,13 @@ from marmotte.phones.models import Phone
 from marmotte.settings import prod
 from marmotte.status.tests.fakes import install_runtime
 
-PUBLIC_ROUTES = {("get", "/api/health")}
+PUBLIC_ROUTES = {
+    ("get", "/api/health"),
+    ("get", "/api/pairing"),
+    ("post", "/api/pairing/nest"),
+    ("post", "/api/pairing/join"),
+    ("post", "/api/pairing/recover"),
+}
 """Every operation of the API that answers without a device key, written out: adding one is a decision."""
 CROSS_SITE_HEADERS = [{}, {"sec-fetch-site": "same-site"}, {"sec-fetch-site": "cross-site"}]
 """What a request that does not come from the app carries."""
@@ -156,6 +162,7 @@ class TestDeviceKeyAuth:
             "detail": "This device is not paired.",
             "retry_after_s": None,
             "phone_name": None,
+            "suggested_name": None,
         }
         assert stream == (401, "not_paired")
 

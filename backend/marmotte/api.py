@@ -14,6 +14,7 @@ from marmotte.base.utils.errors import refusal_status
 from marmotte.common.enums import RefusalCode
 from marmotte.live.api_urls import router as live_router
 from marmotte.modes.api_urls import router as modes_router
+from marmotte.nest.api_urls import router as nest_router
 from marmotte.nest.utils.auth import DeviceKeyAuth
 from marmotte.notifications.api_urls import router as notifications_router
 from marmotte.phones.api_urls import router as phones_router
@@ -46,6 +47,7 @@ def not_paired(request: HttpRequest, error: AuthenticationError) -> HttpResponse
 
 
 api.add_router("", base_router)
+api.add_router("", nest_router)
 api.add_router("/notifications", notifications_router)
 api.add_router("", preferences_router)
 api.add_router("", phones_router)

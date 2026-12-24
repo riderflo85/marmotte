@@ -17,6 +17,7 @@ class TestErrorOut:
             "code": "last_recipient",
             "retry_after_s": None,
             "phone_name": None,
+            "suggested_name": None,
         }
 
     def test_carries_the_wait_and_the_device_name(self) -> None:

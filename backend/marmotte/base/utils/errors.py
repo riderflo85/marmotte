@@ -20,7 +20,13 @@ class ActionRefused(Exception):  # noqa: N818
     """An action asked by the parents cannot be done now: ``code`` says why, ``detail`` explains it to a developer."""
 
     def __init__(
-        self, code: RefusalCode, detail: str, *, retry_after_s: int | None = None, phone_name: str | None = None
+        self,
+        code: RefusalCode,
+        detail: str,
+        *,
+        retry_after_s: int | None = None,
+        phone_name: str | None = None,
+        suggested_name: str | None = None,
     ) -> None:
         super().__init__(code, detail)
         self.code = code
@@ -31,6 +37,8 @@ class ActionRefused(Exception):  # noqa: N818
         """Seconds to wait before trying again, for ``TOO_MANY_ATTEMPTS``."""
         self.phone_name = phone_name
         """Name of the device the app has to tell about, for ``NEST_FULL``."""
+        self.suggested_name = suggested_name
+        """First free name to offer, for ``NAME_TAKEN``."""
 
     def __str__(self) -> str:
         return f"{self.code.value}: {self.detail}"

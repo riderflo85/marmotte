@@ -1,4 +1,5 @@
 import http.client
+import json
 import os
 import signal
 import socket
@@ -100,7 +101,39 @@ def _hold_events(port: int, first_line: list[bytes], opened: threading.Event) ->
         opened.set()
 
 
+def _join_wrongly(port: int, address: str) -> int:
+    """Send a wrong entry as nginx would for a device at ``address``; give the status."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=CONNECTION_TIMEOUT_S)
+    body = {"nest_name": "Test burrow", "security_code": "x" * 8, "invitation_code": "222222", "device_name": "PC"}
+    headers = {"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", "X-Forwarded-For": address}
+    try:
+        connection.request("POST", "/api/pairing/join", json.dumps(body), headers)
+        return connection.getresponse().status
+    finally:
+        connection.close()
+
+
 class TestUvicorn:
+    def test_forwarded_addresses_are_counted_apart(self, tmp_path: Path) -> None:
+        """Behind nginx every request comes from 127.0.0.1: the forwarded address is the one that waits."""
+        # GIVEN
+        env = _env(tmp_path / "data")
+        _migrate(env)
+        port = _free_port()
+        log = tmp_path / "uvicorn.log"
+        command = [sys.executable, "-m", "uvicorn", "marmotte.asgi:application", "--port", str(port)]
+        with log.open("wb") as log_file, subprocess.Popen(command, env=env, stderr=log_file) as process:
+            try:
+                _wait_until_ready(process, port, log)
+                # WHEN
+                first = [_join_wrongly(port, "192.168.1.50") for _ in range(6)]
+                second = _join_wrongly(port, "192.168.1.51")
+            finally:
+                process.kill()
+        # THEN
+        assert first == [409] * 5 + [429], log.read_text(encoding="utf-8")
+        assert second == 409
+
     def test_stops_quickly_with_an_open_sse_connection(self, tmp_path: Path) -> None:
         """Uvicorn runs the loop, streams the state, and stops within seconds even with a phone still connected."""
         # GIVEN

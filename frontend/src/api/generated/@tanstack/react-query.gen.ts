@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { getPreferences, getState, getVapidKey, health, listPhones, type Options, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postMicTest, postOffer, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
-import type { GetPreferencesData, GetPreferencesResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostOfferData, PostOfferError, PostOfferResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
+import { getPairing, getPreferences, getState, getVapidKey, health, listPhones, type Options, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postInvitation, postJoin, postMicTest, postNest, postOffer, postRecover, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
+import type { GetPairingData, GetPairingResponse, GetPreferencesData, GetPreferencesResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostInvitationData, PostInvitationError, PostInvitationResponse, PostJoinData, PostJoinError, PostJoinResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostNestData, PostNestError, PostNestResponse, PostOfferData, PostOfferError, PostOfferResponse, PostRecoverData, PostRecoverError, PostRecoverResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
 
 /**
  * Post Accept Camera Failure
@@ -194,6 +194,25 @@ export const postSilentMutation = (options?: Partial<Options<PostSilentData>>): 
 };
 
 /**
+ * Post Invitation
+ *
+ * Invite a new device; the previous invitation of the calling device is cancelled.
+ */
+export const postInvitationMutation = (options?: Partial<Options<PostInvitationData>>): UseMutationOptions<PostInvitationResponse, PostInvitationError, Options<PostInvitationData>> => {
+    const mutationOptions: UseMutationOptions<PostInvitationResponse, PostInvitationError, Options<PostInvitationData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postInvitation({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
  * Register Subscription
  *
  * Register the push subscription of a phone (201), or refresh the one it already has (200).
@@ -255,6 +274,83 @@ export const getVapidKeyOptions = (options?: Options<GetVapidKeyData>) => queryO
     },
     queryKey: getVapidKeyQueryKey(options)
 });
+
+export const getPairingQueryKey = (options?: Options<GetPairingData>) => createQueryKey('getPairing', options);
+
+/**
+ * Get Pairing
+ *
+ * Say whether a nest exists, and nothing else about it.
+ */
+export const getPairingOptions = (options?: Options<GetPairingData>) => queryOptions<GetPairingResponse, DefaultError, GetPairingResponse, ReturnType<typeof getPairingQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getPairing({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getPairingQueryKey(options)
+});
+
+/**
+ * Post Join
+ *
+ * Join the nest with an invitation (409 ``nest_full`` if the last place was taken).
+ */
+export const postJoinMutation = (options?: Partial<Options<PostJoinData>>): UseMutationOptions<PostJoinResponse, PostJoinError, Options<PostJoinData>> => {
+    const mutationOptions: UseMutationOptions<PostJoinResponse, PostJoinError, Options<PostJoinData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postJoin({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Post Nest
+ *
+ * Create the nest with the code of the label (409 ``nest_exists`` once there is one).
+ */
+export const postNestMutation = (options?: Partial<Options<PostNestData>>): UseMutationOptions<PostNestResponse, PostNestError, Options<PostNestData>> => {
+    const mutationOptions: UseMutationOptions<PostNestResponse, PostNestError, Options<PostNestData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postNest({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Post Recover
+ *
+ * Bring the super admin back with the code of the label and the security code.
+ */
+export const postRecoverMutation = (options?: Partial<Options<PostRecoverData>>): UseMutationOptions<PostRecoverResponse, PostRecoverError, Options<PostRecoverData>> => {
+    const mutationOptions: UseMutationOptions<PostRecoverResponse, PostRecoverError, Options<PostRecoverData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postRecover({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
 
 export const listPhonesQueryKey = (options?: Options<ListPhonesData>) => createQueryKey('listPhones', options);
 

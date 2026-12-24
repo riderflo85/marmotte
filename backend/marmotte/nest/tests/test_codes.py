@@ -2,7 +2,7 @@ from marmotte.nest.utils.codes import CODE_ALPHABET
 from marmotte.nest.utils.codes import hash_token
 from marmotte.nest.utils.codes import make_code
 from marmotte.nest.utils.codes import normalize_code
-from marmotte.nest.utils.codes import normalize_nest_name
+from marmotte.nest.utils.codes import normalize_name
 
 
 class TestCodes:
@@ -27,4 +27,4 @@ class TestCodes:
     def test_nest_name_ignores_case_accents_and_outer_spaces(self) -> None:
         """Two ways to type the name of a nest give the same value."""
         # WHEN / THEN
-        assert normalize_nest_name("  Le Térrier ") == normalize_nest_name("le terrier")
+        assert normalize_name("  Le Térrier ") == normalize_name("le terrier")

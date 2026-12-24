@@ -68,6 +68,51 @@
         "title": "ComponentStatus",
         "type": "string"
       },
+      "CreateNestIn": {
+        "properties": {
+          "device_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Device Name",
+            "type": "string"
+          },
+          "label_code": {
+            "maxLength": 40,
+            "title": "Label Code",
+            "type": "string"
+          },
+          "nest_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Nest Name",
+            "type": "string"
+          },
+          "person_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Person Name",
+            "type": "string"
+          },
+          "security_code": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Security Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_code",
+          "nest_name",
+          "security_code",
+          "person_name",
+          "device_name"
+        ],
+        "title": "CreateNestIn",
+        "type": "object"
+      },
       "DayNight": {
         "description": "Position of the IR-cut filter of the camera, chosen by the parents.",
         "enum": [
@@ -109,6 +154,17 @@
               }
             ],
             "title": "Retry After S"
+          },
+          "suggested_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Name"
           }
         },
         "required": [
@@ -134,6 +190,108 @@
           "version"
         ],
         "title": "HealthOut",
+        "type": "object"
+      },
+      "InvitationIn": {
+        "properties": {
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "replaces_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces Id"
+          }
+        },
+        "title": "InvitationIn",
+        "type": "object"
+      },
+      "InvitationOut": {
+        "properties": {
+          "app_url": {
+            "title": "App Url",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "expires_in_s": {
+            "title": "Expires In S",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "expires_in_s",
+          "app_url"
+        ],
+        "title": "InvitationOut",
+        "type": "object"
+      },
+      "JoinNestIn": {
+        "properties": {
+          "device_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Device Name",
+            "type": "string"
+          },
+          "invitation_code": {
+            "maxLength": 40,
+            "title": "Invitation Code",
+            "type": "string"
+          },
+          "nest_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Nest Name",
+            "type": "string"
+          },
+          "security_code": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Security Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nest_name",
+          "security_code",
+          "invitation_code",
+          "device_name"
+        ],
+        "title": "JoinNestIn",
         "type": "object"
       },
       "LiveOfferIn": {
@@ -262,6 +420,37 @@
           "status"
         ],
         "title": "NetworkOut",
+        "type": "object"
+      },
+      "PairedOut": {
+        "properties": {
+          "phone_id": {
+            "title": "Phone Id",
+            "type": "integer"
+          },
+          "receives_alerts": {
+            "title": "Receives Alerts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "phone_id",
+          "receives_alerts"
+        ],
+        "title": "PairedOut",
+        "type": "object"
+      },
+      "PairingOut": {
+        "properties": {
+          "nest_exists": {
+            "title": "Nest Exists",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nest_exists"
+        ],
+        "title": "PairingOut",
         "type": "object"
       },
       "PhoneOut": {
@@ -418,6 +607,35 @@
         "title": "PreferencesPatchIn",
         "type": "object"
       },
+      "RecoverAdminIn": {
+        "properties": {
+          "device_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Device Name",
+            "type": "string"
+          },
+          "label_code": {
+            "maxLength": 40,
+            "title": "Label Code",
+            "type": "string"
+          },
+          "security_code": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Security Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_code",
+          "security_code",
+          "device_name"
+        ],
+        "title": "RecoverAdminIn",
+        "type": "object"
+      },
       "RefusalCode": {
         "description": "Why an action asked by the parents is refused (the API answers with it, the app shows a text for it).",
         "enum": [
@@ -441,6 +659,7 @@
           "pairing_refused",
           "nest_exists",
           "nest_full",
+          "name_taken",
           "last_admin_device",
           "wrong_security_code"
         ],
@@ -969,6 +1188,74 @@
         ]
       }
     },
+    "/api/nest/invitations": {
+      "post": {
+        "description": "Invite a new device; the previous invitation of the calling device is cancelled.",
+        "operationId": "post_invitation",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Post Invitation",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
     "/api/notifications/subscriptions": {
       "post": {
         "description": "Register the push subscription of a phone (201), or refresh the one it already has (200).\n\nThe endpoint must be the address of a known push service, the keys must be usable to encrypt a message, and the name\nmust not be blank (422 otherwise); the answer never repeats the endpoint, since it identifies the phone.",
@@ -1070,6 +1357,188 @@
         "summary": "Get Vapid Key",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/pairing": {
+      "get": {
+        "description": "Say whether a nest exists, and nothing else about it.",
+        "operationId": "get_pairing",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Get Pairing",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
+    "/api/pairing/join": {
+      "post": {
+        "description": "Join the nest with an invitation (409 ``nest_full`` if the last place was taken).",
+        "operationId": "post_join",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinNestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Post Join",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
+    "/api/pairing/nest": {
+      "post": {
+        "description": "Create the nest with the code of the label (409 ``nest_exists`` once there is one).",
+        "operationId": "post_nest",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Post Nest",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
+    "/api/pairing/recover": {
+      "post": {
+        "description": "Bring the super admin back with the code of the label and the security code.",
+        "operationId": "post_recover",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverAdminIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Post Recover",
+        "tags": [
+          "nest"
         ]
       }
     },

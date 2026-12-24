@@ -18,6 +18,8 @@ class ErrorOut(Schema):
     """Seconds to wait before trying again, when there were too many tries."""
     phone_name: str | None = None
     """Name of the device unused for the longest time, when the nest is full."""
+    suggested_name: str | None = None
+    """First free name to offer, when a person already has the one asked."""
 
     @classmethod
     def from_refusal(cls, refusal: ActionRefused) -> Self:
@@ -27,6 +29,7 @@ class ErrorOut(Schema):
             code=refusal.code.value,
             retry_after_s=refusal.retry_after_s,
             phone_name=refusal.phone_name,
+            suggested_name=refusal.suggested_name,
         )
 
 

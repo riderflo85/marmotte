@@ -168,6 +168,7 @@ Règles :
 - **6 appareils actifs au plus**. Le refus vient dès l'invitation, et de nouveau à l'entrée. Il nomme l'appareil resté le plus longtemps sans ouvrir l'app, pour aider à choisir lequel retirer. À l'entrée, ce nom n'est donné que si les trois éléments sont justes.
 - Une erreur ne dit pas **lequel** des trois éléments est faux, et ne consomme pas l'invitation. L'app affiche : « Le nom, le code de sécurité ou le code d'invitation ne convient pas. »
 - Retirer un appareil annule son invitation en cours.
+- **Deux personnes du nid ne portent jamais le même nom** (casse, accents et espaces autour ignorés) : à l'invitation, l'app demande un surnom ou un autre nom et propose le nom numéroté (« Paul (1) », puis « Paul (2) ») ; si le nom a été pris entre l'invitation et l'entrée, la personne est créée avec ce nom numéroté.
 
 ### Remplacer un appareil
 

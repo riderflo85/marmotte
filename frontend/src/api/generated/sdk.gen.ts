@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetPreferencesData, GetPreferencesResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
+import type { GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -144,6 +144,25 @@ export const postSilent = <ThrowOnError extends boolean = false>(options?: Optio
 });
 
 /**
+ * Post Invitation
+ *
+ * Invite a new device; the previous invitation of the calling device is cancelled.
+ */
+export const postInvitation = <ThrowOnError extends boolean = false>(options: Options<PostInvitationData, ThrowOnError>): RequestResult<PostInvitationResponses, PostInvitationErrors, ThrowOnError> => (options.client ?? client).post<PostInvitationResponses, PostInvitationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/nest/invitations',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Register Subscription
  *
  * Register the push subscription of a phone (201), or refresh the one it already has (200).
@@ -195,6 +214,55 @@ export const getVapidKey = <ThrowOnError extends boolean = false>(options?: Opti
         }],
     url: '/api/notifications/vapid-key',
     ...options
+});
+
+/**
+ * Get Pairing
+ *
+ * Say whether a nest exists, and nothing else about it.
+ */
+export const getPairing = <ThrowOnError extends boolean = false>(options?: Options<GetPairingData, ThrowOnError>): RequestResult<GetPairingResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetPairingResponses, unknown, ThrowOnError>({ url: '/api/pairing', ...options });
+
+/**
+ * Post Join
+ *
+ * Join the nest with an invitation (409 ``nest_full`` if the last place was taken).
+ */
+export const postJoin = <ThrowOnError extends boolean = false>(options: Options<PostJoinData, ThrowOnError>): RequestResult<PostJoinResponses, PostJoinErrors, ThrowOnError> => (options.client ?? client).post<PostJoinResponses, PostJoinErrors, ThrowOnError>({
+    url: '/api/pairing/join',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Post Nest
+ *
+ * Create the nest with the code of the label (409 ``nest_exists`` once there is one).
+ */
+export const postNest = <ThrowOnError extends boolean = false>(options: Options<PostNestData, ThrowOnError>): RequestResult<PostNestResponses, PostNestErrors, ThrowOnError> => (options.client ?? client).post<PostNestResponses, PostNestErrors, ThrowOnError>({
+    url: '/api/pairing/nest',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Post Recover
+ *
+ * Bring the super admin back with the code of the label and the security code.
+ */
+export const postRecover = <ThrowOnError extends boolean = false>(options: Options<PostRecoverData, ThrowOnError>): RequestResult<PostRecoverResponses, PostRecoverErrors, ThrowOnError> => (options.client ?? client).post<PostRecoverResponses, PostRecoverErrors, ThrowOnError>({
+    url: '/api/pairing/recover',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

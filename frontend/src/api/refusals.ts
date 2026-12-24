@@ -56,6 +56,8 @@ function textOfRefusalCode(code: RefusalCode): string {
       return "Le nid existe déjà : rejoins-le.";
     case RefusalCode.NEST_FULL:
       return "Le nid est plein : retire d'abord un appareil.";
+    case RefusalCode.NAME_TAKEN:
+      return "Une personne du nid porte déjà ce nom : choisis un surnom ou un autre nom.";
     case RefusalCode.LAST_ADMIN_DEVICE:
       return "C'est le dernier appareil du super admin : il reste dans le nid.";
     case RefusalCode.WRONG_SECURITY_CODE:

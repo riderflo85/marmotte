@@ -139,5 +139,6 @@ class RefusalCode(StrEnum):
     PAIRING_REFUSED = "pairing_refused"
     NEST_EXISTS = "nest_exists"
     NEST_FULL = "nest_full"
+    NAME_TAKEN = "name_taken"
     LAST_ADMIN_DEVICE = "last_admin_device"
     WRONG_SECURITY_CODE = "wrong_security_code"

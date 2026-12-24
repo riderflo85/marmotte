@@ -31,7 +31,7 @@ def hash_token(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def normalize_nest_name(name: str) -> str:
-    """Return the name of a nest as it is compared: without case, accents or outer spaces."""
+def normalize_name(name: str) -> str:
+    """Return the name of a nest or of a person as it is compared: without case, accents or outer spaces."""
     decomposed = unicodedata.normalize("NFKD", name)
     return "".join(sign for sign in decomposed if not unicodedata.combining(sign)).casefold().strip()

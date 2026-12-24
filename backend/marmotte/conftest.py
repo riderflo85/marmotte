@@ -10,6 +10,7 @@ from django.test import Client
 from pytest_django import Settings
 
 from marmotte.nest.models import Person
+from marmotte.nest.utils.attempts import limiter
 from marmotte.nest.utils.codes import hash_token
 from marmotte.phones.models import Phone
 from marmotte.status.runtime import set_runtime
@@ -32,6 +33,18 @@ def _fresh_web_runtime() -> Iterator[None]:
     """Forget the runtime of the web service after each test: none leaks its noise test or its clock into another."""
     yield
     set_runtime(None)
+
+
+@pytest.fixture(autouse=True)
+def _fast_password_hashing(settings: Settings) -> None:
+    """Hash the codes quickly: the real hasher costs about a second on each call."""
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_attempts() -> None:
+    """Forget the wrong codes of the other tests."""
+    limiter.clear()
 
 
 @pytest.fixture
