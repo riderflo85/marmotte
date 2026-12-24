@@ -142,12 +142,14 @@ flowchart TD
    Attendu : `Uvicorn running on http://127.0.0.1:8000` ; depuis le PC, `curl --max-time 10 https://sentinelle.<domaine>.fr/api/health` répond `{"status": "ok", "version": "0.1.0"}`. Puis, depuis le PC, l'état de la caméra (**la commande de cette procédure pour lire l'état**, à rejouer à chaque étape) :
 
    ```bash
-   curl -s --max-time 5 https://sentinelle.<domaine>.fr/api/state | python3 -c "import json, sys; d = json.load(sys.stdin); print(d['mode'], d['camera'])"
+   curl -s --max-time 5 -b /tmp/marmotte-cookie https://sentinelle.<domaine>.fr/api/state | python3 -c "import json, sys; d = json.load(sys.stdin); print(d['mode'], d['camera'])"
    ```
+
+   *Amendé le 2026-12-24 (lot 8)* : sans cookie, cette commande répond 401 : appairer d'abord `curl` (`docs/features/appairage.md`, « Appeler l'API à la main ») et, avant l'étape 8, faire **rejoindre le nid dans le navigateur** qui ouvrira `/live-test/`.
 
    Attendu, quelques secondes après le lancement du web : `setup {'status': 'ok', 'failure_accepted': False, 'day_night': 'day'}` (la caméra est `ok` dès le premier tour de la surveillance si go2rtc envoie déjà des images ; sinon `unknown` pendant la grâce de 15 s au plus, puis `ok`). Les lignes INFO des programmes (`Camera ok`, `Live opened …`) n'apparaissent pas sous Uvicorn avant le lot 11 : on lit l'état par cette commande ou par la page d'essai.
 
-8. **Ouvrir le live sur les deux téléphones.** Sur l'iPhone, dans Safari (un onglet suffit), et sur l'Android, dans Chrome : `https://sentinelle.<domaine>.fr/live-test/`. Toucher « Ouvrir le live » (le son ne démarre qu'après ce toucher). Attendu : l'image et le son du babyphone, « Live ouvert : image et son. », « Première image : X s après le toucher » (noter X), et dans « État du babyphone » : flux d'état « connecté », mode « Mise en place », caméra « En marche », image « Jour : en couleur ». Si le live ne s'ouvre pas, la page dit pourquoi (« Le live est indisponible » : go2rtc ne répond pas, `systemctl status go2rtc` ; « La connexion du live a été perdue » : le téléphone n'atteint pas le port 8555 du Pi, vérifier qu'il est sur le même Wi-Fi) ; le volet « Dernière réponse SDP » montre ce que go2rtc a répondu. Garder l'écran des téléphones allumé pendant les mesures : un téléphone verrouillé coupe sa connexion.
+8. **Ouvrir le live sur les deux téléphones.** Sur l'iPhone, dans Safari (un onglet suffit), et sur l'Android, dans Chrome : `https://sentinelle.<domaine>.fr/live-test/` (*lot 8* : d'abord ouvrir `https://sentinelle.<domaine>.fr/` dans **ce même** navigateur et « Rejoindre le nid » ; l'onglet Safari prend sa propre place, à part de l'app installée). Toucher « Ouvrir le live » (le son ne démarre qu'après ce toucher). Attendu : l'image et le son du babyphone, « Live ouvert : image et son. », « Première image : X s après le toucher » (noter X), et dans « État du babyphone » : flux d'état « connecté », mode « Mise en place », caméra « En marche », image « Jour : en couleur ». Si le live ne s'ouvre pas, la page dit pourquoi (« Le live est indisponible » : go2rtc ne répond pas, `systemctl status go2rtc` ; « La connexion du live a été perdue » : le téléphone n'atteint pas le port 8555 du Pi, vérifier qu'il est sur le même Wi-Fi) ; le volet « Dernière réponse SDP » montre ce que go2rtc a répondu. Garder l'écran des téléphones allumé pendant les mesures : un téléphone verrouillé coupe sa connexion.
 
 9. **Livrable 1, le délai : moins d'une seconde, son compris et synchronisé.** Les deux téléphones montrent le live en même temps. Devant la caméra, afficher sur l'écran du PC une horloge au centième, par exemple dans un terminal :
 
@@ -242,7 +244,7 @@ La procédure est réussie quand :
 - **Le module `srtp` de go2rtc** est retiré de sa configuration (`app.modules`) : il aurait pris le port 8443 (qui était celui du web avant le lot 7).
 - **L'adresse de la page est son origine** : le nom de domaine, sans port depuis le lot 7 (il y avait `:8443` avant), comme pour les notifications. Les téléphones doivent être sur le même Wi-Fi que le Pi : le WebRTC va directement du Pi au téléphone par l'UDP 8555.
 - **Un changement d'adresse IP du Pi pendant l'essai** cassait l'UDP de go2rtc jusqu'à sa relance (entrée 22 du backlog). *Amendé le 2026-12-20 (lot 7)* : le web relance go2rtc de lui-même quand le réseau change, si la zone DNS est réglée (`docs/features/nom-et-https.md`) ; sans zone (le web sur un PC), la relance reste à la main : `sudo systemctl restart go2rtc`. *Amendé le 2026-12-22* : seulement quand l'IPv4 du Pi change.
-- **L'API n'est pas protégée avant le lot 8** : pendant l'essai, n'importe qui sur le réseau local peut ouvrir le live et changer Jour / Nuit.
+- **L'API et le live demandent un appareil appairé** (lot 8) : pour un nouveau passage de cette procédure, appairer chaque téléphone avant les points du live.
 - **Le certificat Let's Encrypt** se renouvelle seul depuis le lot 7 (minuterie systemd de certbot, `docs/features/nom-et-https.md`) ; il durait 90 jours, sans renouvellement, au lot 3.
 
 ## Références

@@ -1,6 +1,6 @@
 # Fonction : modes, état du babyphone et simulation
 
-Dernière vérification : 2026-12-07 · 0fe40fb
+Dernière vérification : 2026-12-07 · 0fe40fb ; parties de l'appairage : 2026-12-24 · b5a7d2c
 
 ## Résumé
 
@@ -13,6 +13,8 @@ Les parents doivent toujours savoir dans quel mode est le babyphone et s'il peut
 Les décisions viennent de la conception du lot (D100 à D108, P74, D88 complété) ; elles sont reportées dans les specs (F-08, F-11 à F-14, F-32 à F-35, F-56 à F-60). Le détail de la conception est dans `docs/plans/2026-11-30-lot-4-web-socle-design.md`.
 
 Ce que le lot 4 ne fait pas : les écrans de l'app (lot 6), la vraie caméra (faite au lot 5 : `docs/features/live.md`), le vrai état du réseau (lots 7 et 9), la relance des services en panne et la notification « IA en panne » (lot 10), les services systemd (lot 11), la protection de l'API par la clé d'appareil (lot 8), l'entrée en Maintenance par une mise à jour (lot 11), le capteur de température (lot 10). Le réseau est simulé ici ; la caméra l'était au lot 4, et vient de go2rtc depuis le lot 5.
+
+*Amendé le 2026-12-24 (lot 8)* : l'API demande la clé d'un appareil appairé, les écritures viennent de la même origine, et les destinataires sont les appareils du nid (`docs/features/appairage.md`).
 
 ## Architecture
 
@@ -231,11 +233,12 @@ Une caméra en panne s'affiche et **ne bloque jamais la Sieste** (D104). `POST /
 
 ### Les destinataires
 
-Le modèle `Phone` (lot 3) porte `receives_alerts`. Jusqu'au lot 8, le téléphone est désigné par son `id` dans l'adresse : celui que rend `POST /api/notifications/subscriptions` (`phone_id`). Les messages de mode vont à tous les destinataires (`recipients()` du lot 3), y compris le téléphone qui a fait le changement.
+Le modèle `Phone` (lot 3), que l'interface appelle « appareil », porte `receives_alerts`. L'appareil qui appelle est reconnu par sa clé. Les messages de mode vont à tous les destinataires (`recipients()` du lot 3), y compris l'appareil qui a fait le changement.
 
-- `GET /api/phones` : `id`, `name`, `receives_alerts`, `subscription_valid`, par `id`.
+- `GET /api/phones` : `id`, `name`, `person_id`, `last_seen_at`, `receives_alerts`, `subscription_valid`, par `id`.
 - `PATCH /api/phones/{id}` `{"receives_alerts": bool}` : un téléphone **déjà dans cet état est laissé tel quel, 200, aucun message** (retirer deux fois le même téléphone n'envoie qu'un seul « Alertes coupées ») ; `false` sur le **dernier** destinataire pendant que le babyphone est en service : 409 `last_recipient` (hors service, c'est permis) ; `false` met en file « Alertes coupées » pour ce téléphone seul ; `true`, « Alertes activées ». Pour cette règle, un destinataire dont l'abonnement est invalide compte quand même (F-37).
-- `POST /api/phones/{id}/take-alerts` (« Je prends les alertes », F-33) : ce téléphone devient le seul destinataire, dans une transaction ; chacun des autres qui l'étaient reçoit « Alertes coupées ». Rend tous les téléphones.
+- `POST /api/phones/take-alerts` (« Je prends les alertes », F-33) : l'appareil qui appelle devient le seul destinataire, dans une transaction ; chacun des autres qui l'étaient reçoit « Alertes coupées ». En service, un appareil sans abonnement est refusé (409 `last_recipient`) si d'autres en ont un. Rend tous les appareils.
+- `POST /api/phones/{id}/remove` : retire l'appareil (204) ; règles et refus dans `docs/features/appairage.md`.
 - Un téléphone inconnu donne 404 `{"detail": …, "code": "not_found"}`.
 - **Lancer un mode** demande au moins un destinataire qui peut recevoir : `no_recipient` si aucun téléphone n'a `receives_alerts`, `no_valid_recipient` si aucun n'a un abonnement valide (l'app dira d'ouvrir Marmotte sur ce téléphone, qui renvoie son abonnement à l'ouverture).
 
@@ -243,7 +246,7 @@ Le comptage et le changement se font dans la même transaction `IMMEDIATE` : deu
 
 ### L'API et `StateOut`
 
-L'API n'est pas protégée avant le lot 8. Un refus répond **409** avec `{"detail": "…", "code": "mic_not_ok"}` (le texte est pour un développeur, l'app affiche le sien d'après `code`), sauf `detection_unavailable`, `detection_starting` et `live_unavailable` qui répondent **503**.
+Toute l'API demande la clé d'appareil (401 `not_paired`), et une écriture une requête de la même origine (403 `cross_site`). Un refus métier répond **409** avec `{"detail": "…", "code": "mic_not_ok"}` (le texte est pour un développeur, l'app affiche le sien d'après `code`), sauf `detection_unavailable`, `detection_starting` et `live_unavailable` qui répondent **503**.
 
 | Route | Réponse | Rôle |
 |---|---|---|
@@ -256,7 +259,7 @@ L'API n'est pas protégée avant le lot 8. Un refus répond **409** avec `{"deta
 | `POST /api/camera/accept-failure` | 200 `StateOut`, 409 | Accepter la panne de caméra |
 | `GET`, `PATCH /api/preferences` | `PreferencesOut`, 422 | Les réglages |
 | `POST /api/live/offer` | 200 `{sdp, video}`, 503, 422 | Le relais de la négociation du live (lot 5, `docs/features/live.md`) |
-| `GET /api/phones`, `PATCH /api/phones/{id}`, `POST /api/phones/{id}/take-alerts` | `PhoneOut`, 404, 409 | Les destinataires |
+| `GET /api/phones`, `PATCH /api/phones/{id}`, `POST /api/phones/take-alerts`, `POST /api/phones/{id}/remove` | `PhoneOut`, 204, 404, 409 | Les appareils et les destinataires |
 
 Les codes d'un 409 : `maintenance`, `mic_not_ok`, `no_recipient`, `no_valid_recipient`, `already_running`, `not_in_service`, `last_recipient`, `test_running`, `camera_not_failed` ; 503 : `detection_unavailable`, `detection_starting`, `live_unavailable`. `sieste_running` n'est rendu que par `enter_maintenance()`, sans route.
 
@@ -377,7 +380,7 @@ Les réglages de l'app (`Preferences`) sont dans le tableau de la section « Les
 
 ### Parcours du livrable
 
-Un parcours complet en simulation, du démarrage à « Terminer », avec le service des notifications et la détection. Il demande au moins un téléphone abonné : Google Chrome sur le PC, par `/push-test/` (`MARMOTTE_PUSH_TEST_PAGE=true`, `MARMOTTE_APP_URL=http://localhost:4173`, `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`, voir `docs/features/notifications.md`). Sans navigateur, deux téléphones factices suffisent pour essayer les modes (leurs envois échouent avec une ligne ERROR dans le journal, ce qui n'empêche rien) ; la préparation les crée.
+Un parcours complet en simulation, du démarrage à « Terminer », avec le service des notifications et la détection. Il demande un `curl` appairé (`docs/features/appairage.md`, « Appeler l'API à la main » : ajouter `-b /tmp/marmotte-cookie` à chaque `curl`, et `-H 'Sec-Fetch-Site: same-origin'` aux écritures) et au moins un téléphone abonné : Google Chrome sur le PC, par `/push-test/` (`MARMOTTE_PUSH_TEST_PAGE=true`, `MARMOTTE_APP_URL=http://localhost:4173`, `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`, voir `docs/features/notifications.md`). Sans navigateur, deux téléphones factices suffisent pour essayer les modes (leurs envois échouent avec une ligne ERROR dans le journal, ce qui n'empêche rien) ; la préparation les crée. *Amendé le 2026-12-24 (lot 8)* : il faut d'abord créer le nid, une fois `just web` lancé (voir après les terminaux).
 
 **Préparation** (une fois), dans `backend/` : mettre `MARMOTTE_SIMULATION=true` dans `.env` (ligne à décommenter dans `.env.example`), puis créer la base (`migrate`), les deux téléphones factices si aucun navigateur n'est abonné (la base doit exister : après `migrate`), et trois sons d'essai, dans le dossier `.data/`, ignoré par Git : un bruit qui passe de calme à fort (`bruit.wav`), un bruit calme et régulier (`calme.wav`) et un silence parfait (`silence.wav`).
 
@@ -410,21 +413,32 @@ just go2rtc                                                                     
 just web                                                                             # à la racine du dépôt : l'API, le flux et la boucle du web
 cd backend && uv run python -m marmotte.notifications                                # le service des notifications
 cd backend && uv run python -m marmotte.detection --wav .data/essai/bruit.wav --loop --realtime   # la détection
-curl -N --max-time 600 http://localhost:8000/api/state/events                        # le flux : un état à chaque changement
+curl -N --max-time 600 -b /tmp/marmotte-cookie http://localhost:8000/api/state/events                        # le flux : un état à chaque changement
 ```
 
-Dans le navigateur, `http://localhost:8000/api/docs` permet de lancer les actions (ou `curl` dans un terminal de plus). Les commandes de chaque pas sont dans `backend/`. **« Relancer la détection »** veut toujours dire : Ctrl+C dans son terminal, puis `uv run python -m marmotte.detection --wav <fichier> --loop --realtime` avec le fichier du pas (`--loop --realtime` à chaque fois : sans `--realtime`, la détection lit le fichier plus vite que le temps réel). À la fin de la mise en route (quelques secondes : le modèle se charge, le micro devient `ok`), le flux montre `"mode": "setup"`.
+*Amendé le 2026-12-24 (lot 8)* : **créer le nid avant le reste**, `just web` lancé (le flux `curl -N` répond 401 jusque-là), dans `backend/` :
 
-1. **Démarrage et caméra.** `uv run python manage.py simulate camera failed`, puis `uv run python manage.py simulate reboot` (la détection n'est pas relancée : son fichier en direct repart de zéro avec le nouveau démarrage, comme après un vrai redémarrage). Résultat : la fausse caméra s'arrête et, quelques secondes plus tard (5 s sans image), `camera.status` passe à `failed` ; après `simulate reboot`, `mode` = `starting`, `startup_remaining_s` descend depuis 120 ; le micro est `unknown` pendant les 2 premières secondes d'écoute du nouveau démarrage, puis redevient `ok`, mais la caméra est en panne, donc le démarrage dure jusqu'à 2 min, puis `setup` avec `camera.status` = `failed`. Ensuite `curl --max-time 5 -X POST http://localhost:8000/api/camera/accept-failure` : 200, `failure_accepted` = `true` ; `uv run python manage.py simulate camera ok` : go2rtc relance la fausse caméra, `camera.status` redevient `ok` dès que les images arrivent (quelques secondes ; si go2rtc ne la relance pas, le web remet le préchargement au bout de 30 s) et `failure_accepted` repasse à `false`. Le temps de la panne et du retour est celui d'un sondage d'une seconde relevé à la construction du lot 5 : `failed` à environ 6 s, `ok` de nouveau en 3 s.
-2. **Test du micro.** `curl --max-time 5 -X POST http://localhost:8000/api/mic-test` : tant que la détection écoute depuis moins de 30 s, il est refusé (503 `detection_starting`, rien ne change) ; attendre un peu et recommencer : 202, `mic_test.state` = `running`, `mic.level_db` monte et descend avec le son ; 5 s plus tard, `passed`. Relancer la détection sur `.data/essai/calme.wav`, attendre 30 s (avant, le test est refusé), refaire le test : `failed`, `mic.status` = `test_failed`, `sieste_blocked_by` = `["mic_not_ok"]` et `POST /api/modes/sieste` répond 409 `mic_not_ok`. Revenir sur `bruit.wav`, attendre 30 s, refaire le test : `passed`, `mic.status` = `ok`.
-3. **Sieste.** Relancer la détection sur un pleur du banc, `bench/clips/cry-211527.flac`, attendre que `mic.status` soit de nouveau `ok` (quelques secondes), puis `curl --max-time 5 -X POST -H 'Content-Type: application/json' -d '{"countdown_s": 10}' http://localhost:8000/api/modes/sieste` : `mode` = `countdown`, `countdown_remaining_s` descend depuis 10, puis `sieste` ; notification « Sieste lancée » (« Alertes actives à HH:MM », l'heure de la fin du compte à rebours). Une alerte « Bébé pleure » arrive peu après la fin du compte à rebours, aucune avant.
-4. **Surveillance et « Terminer ».** `curl --max-time 5 -X POST http://localhost:8000/api/modes/silent` : `mode` = `silent`, plus d'alerte, notification « Surveillance silencieuse ». Puis `curl --max-time 5 -X POST http://localhost:8000/api/modes/end` : `setup`, « Surveillance terminée ». Un second `end` répond 409 `not_in_service`.
+```bash
+uv run python manage.py create_label_code
+curl --max-time 65 -c /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/json' \
+  -d '{"label_code":"<code>","nest_name":"Test burrow","security_code":"test-code-1234","person_name":"Parent A","device_name":"PC curl"}' \
+  http://localhost:8000/api/pairing/nest
+```
+
+Pour s'abonner avec Chrome, l'y faire d'abord rejoindre le nid : demander une invitation (`curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/json' -d '{"person_name":"Parent C"}' http://localhost:8000/api/nest/invitations`), lancer l'app (`cd frontend && npm run dev`), l'ouvrir dans Chrome sur `http://localhost:5173` et « Rejoindre le nid » avec « Test burrow », `test-code-1234` et le code reçu (5 minutes) ; puis ouvrir `http://localhost:8000/push-test/` dans le même navigateur.
+
+Dans le navigateur appairé, `http://localhost:8000/api/docs` permet de lancer les actions (ou `curl` dans un terminal de plus). Les commandes de chaque pas sont dans `backend/`. **« Relancer la détection »** veut toujours dire : Ctrl+C dans son terminal, puis `uv run python -m marmotte.detection --wav <fichier> --loop --realtime` avec le fichier du pas (`--loop --realtime` à chaque fois : sans `--realtime`, la détection lit le fichier plus vite que le temps réel). À la fin de la mise en route (quelques secondes : le modèle se charge, le micro devient `ok`), le flux montre `"mode": "setup"`.
+
+1. **Démarrage et caméra.** `uv run python manage.py simulate camera failed`, puis `uv run python manage.py simulate reboot` (la détection n'est pas relancée : son fichier en direct repart de zéro avec le nouveau démarrage, comme après un vrai redémarrage). Résultat : la fausse caméra s'arrête et, quelques secondes plus tard (5 s sans image), `camera.status` passe à `failed` ; après `simulate reboot`, `mode` = `starting`, `startup_remaining_s` descend depuis 120 ; le micro est `unknown` pendant les 2 premières secondes d'écoute du nouveau démarrage, puis redevient `ok`, mais la caméra est en panne, donc le démarrage dure jusqu'à 2 min, puis `setup` avec `camera.status` = `failed`. Ensuite `curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X POST http://localhost:8000/api/camera/accept-failure` : 200, `failure_accepted` = `true` ; `uv run python manage.py simulate camera ok` : go2rtc relance la fausse caméra, `camera.status` redevient `ok` dès que les images arrivent (quelques secondes ; si go2rtc ne la relance pas, le web remet le préchargement au bout de 30 s) et `failure_accepted` repasse à `false`. Le temps de la panne et du retour est celui d'un sondage d'une seconde relevé à la construction du lot 5 : `failed` à environ 6 s, `ok` de nouveau en 3 s.
+2. **Test du micro.** `curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X POST http://localhost:8000/api/mic-test` : tant que la détection écoute depuis moins de 30 s, il est refusé (503 `detection_starting`, rien ne change) ; attendre un peu et recommencer : 202, `mic_test.state` = `running`, `mic.level_db` monte et descend avec le son ; 5 s plus tard, `passed`. Relancer la détection sur `.data/essai/calme.wav`, attendre 30 s (avant, le test est refusé), refaire le test : `failed`, `mic.status` = `test_failed`, `sieste_blocked_by` = `["mic_not_ok"]` et `POST /api/modes/sieste` répond 409 `mic_not_ok`. Revenir sur `bruit.wav`, attendre 30 s, refaire le test : `passed`, `mic.status` = `ok`.
+3. **Sieste.** Relancer la détection sur un pleur du banc, `bench/clips/cry-211527.flac`, attendre que `mic.status` soit de nouveau `ok` (quelques secondes), puis `curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X POST -H 'Content-Type: application/json' -d '{"countdown_s": 10}' http://localhost:8000/api/modes/sieste` : `mode` = `countdown`, `countdown_remaining_s` descend depuis 10, puis `sieste` ; notification « Sieste lancée » (« Alertes actives à HH:MM », l'heure de la fin du compte à rebours). Une alerte « Bébé pleure » arrive peu après la fin du compte à rebours, aucune avant.
+4. **Surveillance et « Terminer ».** `curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X POST http://localhost:8000/api/modes/silent` : `mode` = `silent`, plus d'alerte, notification « Surveillance silencieuse ». Puis `curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X POST http://localhost:8000/api/modes/end` : `setup`, « Surveillance terminée ». Un second `end` répond 409 `not_in_service`.
 5. **Redémarrage simulé.** Après le pas 4, rien n'est en service : relancer d'abord la Sieste (commande du pas 3, micro `ok`), puis `uv run python manage.py simulate reboot` : `starting`, puis `countdown` (30 s, le réglage) et la notification « Babyphone redémarré ». Variante en Surveillance : terminer la Sieste (`POST /api/modes/end`), lancer `POST /api/modes/silent`, puis `simulate reboot` : le mode est `silent` tout de suite, et « Babyphone démarré en Surveillance » part dès que le micro, la caméra et le réseau sont `ok` (ou après 2 min). Terminer (`POST /api/modes/end`) avant le pas suivant.
 6. **Panne du micro.** Relancer la Sieste (si elle n'est pas déjà en service ; micro `ok`), puis relancer la détection sur `.data/essai/silence.wav` : environ 10 s plus tard, `mic.status` = `silent` et la notification « Micro en panne » (urgence haute) ; une seule, quelle que soit la durée. Relancer sur `bruit.wav` (ou le pleur du banc) : `unknown` quelques secondes, puis `ok`, et 5 s plus tard « Micro rétabli » (« Les alertes fonctionnent à nouveau »).
 7. **Web arrêté en Sieste.** Ctrl+C dans le terminal du web (le flux `curl -N` se termine), puis `just web` de nouveau : `mode` toujours `sieste`, ni nouveau compte à rebours ni nouvelle notification. Pendant l'arrêt, la détection, qui calcule le mode toute seule, continue d'alerter (vu au parcours du 2026-12-02 : une alerte de pleur est partie pendant l'arrêt du web).
-8. **Destinataires.** `curl --max-time 5 http://localhost:8000/api/phones` (deux téléphones, tous deux destinataires ; les `id` ci-dessous sont ceux que rend cette commande, 1 et 2 sur une base neuve avec les deux téléphones factices). En Sieste, retirer le téléphone 2 : `curl --max-time 5 -X PATCH -H 'Content-Type: application/json' -d '{"receives_alerts": false}' http://localhost:8000/api/phones/2` répond 200 et met « Alertes coupées » en file ; le refaire répond 200 sans rien mettre de plus en file. Retirer ensuite le téléphone 1, le dernier destinataire, avec la même commande sur `/api/phones/1` : 409 `last_recipient`. Enfin `curl --max-time 5 -X POST http://localhost:8000/api/phones/2/take-alerts` : le téléphone 2 redevient destinataire (« Alertes activées ») et le téléphone 1 reçoit « Alertes coupées ».
+8. **Destinataires** (*amendé le 2026-12-24, lot 8*). `curl --max-time 5 -b /tmp/marmotte-cookie http://localhost:8000/api/phones` rend les appareils : les deux téléphones factices et « PC curl » ; prendre les `id` de cette réponse. Si Chrome est abonné, lui retirer d'abord les alertes (même `PATCH` que ci-dessous), sinon A n'est pas le dernier destinataire. En Sieste, retirer les alertes au téléphone B : `curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X PATCH -H 'Content-Type: application/json' -d '{"receives_alerts": false}' http://localhost:8000/api/phones/<id de B>` répond 200 et met « Alertes coupées » en file ; le refaire répond 200 sans rien mettre de plus. La même commande sur le téléphone A, dernier destinataire : 409 `last_recipient`. Enfin `POST /api/phones/take-alerts` avec `curl`, qui n'a pas d'abonnement, répond 409 `last_recipient` en Sieste.
 
-Les réglages se changent à chaud : `curl --max-time 5 -X PATCH -H 'Content-Type: application/json' -d '{"anti_burst_pause_s": 30}' http://localhost:8000/api/preferences`, relu par la détection dans la seconde.
+Les réglages se changent à chaud : `curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X PATCH -H 'Content-Type: application/json' -d '{"anti_burst_pause_s": 30}' http://localhost:8000/api/preferences`, relu par la détection dans la seconde.
 
 Un essai facultatif sur le Pi, avec le vrai micro (`just deploy`) : en Sieste, débrancher le micro (« Micro en panne »), le rebrancher (« Micro rétabli »). Pas encore fait (reporté).
 
@@ -432,7 +446,7 @@ Un essai facultatif sur le Pi, avec le vrai micro (`just deploy`) : en Sieste, d
 
 Limites connues du lot 4 :
 
-- **L'API n'est pas protégée avant le lot 8.** N'importe qui sur le réseau local peut passer le babyphone en Surveillance (plus d'alertes), retirer un destinataire, lancer un test ou changer un réglage. Un 409 ne protège de rien : il décrit l'état.
+- **Tout membre du nid** peut passer le babyphone en Surveillance (plus d'alertes), retirer un destinataire, lancer un test ou changer un réglage (F-34). Un 409 ne protège de rien : il décrit l'état.
 - **Une détection arrêtée est affichée (`mic.status` = `unknown`) mais pas notifiée** avant le lot 10 (F-44), sauf au démarrage (voir plus haut).
 - **Maintenance bloquée** : un drapeau `maintenance` resté posé (mise à jour interrompue) coupe les alertes, puisque seule la Sieste alerte. Le lot 11 doit le retirer après la vérification ou le retour arrière.
 - **Web absent après un redémarrage** : si une Sieste était en service, la détection la reprend seule à 2 min 30, mais aucun message ne le dit. Le lot 10 surveillera le web.

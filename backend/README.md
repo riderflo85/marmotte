@@ -58,7 +58,7 @@ just web                                             # à la racine du dépôt
 
 - <http://127.0.0.1:8000/api/health> : répond `{"status": "ok", "version": "0.1.0"}` ;
 - <http://127.0.0.1:8000/api/docs> : documentation interactive de l'API ;
-- <http://127.0.0.1:8000/api/state> : l'état complet du babyphone ; `/api/state/events` le pousse en SSE (`curl -N --max-time 30 http://127.0.0.1:8000/api/state/events`).
+- <http://localhost:8000/api/state> : l'état complet du babyphone ; `/api/state/events` le pousse en SSE. Les deux demandent un appareil appairé : `curl --max-time 30 -N -b /tmp/marmotte-cookie http://localhost:8000/api/state/events`, avec le cookie obtenu comme dans `docs/features/appairage.md`, « Appeler l'API à la main » (il vaut pour `localhost`, pas pour `127.0.0.1`).
 
 Si le port 8000 est déjà pris par un autre programme, lancer Uvicorn à la main avec `--port 8001` (et changer l'adresse en conséquence). Un seul processus Uvicorn (`--workers 1`) : la boucle du web et l'état du flux vivent dans le processus. L'option `--timeout-graceful-shutdown 3` est nécessaire parce qu'une connexion SSE ne se termine jamais seule : sans elle, l'arrêt attend le téléphone.
 
@@ -98,6 +98,17 @@ uv run pytest -m "model or bench"                   # tests avec le vrai modèle
 
 Fonctionnement, réglages et limites : `docs/features/detection-des-pleurs.md`.
 
+## Appairage
+
+L'API est fermée par défaut : seuls les appareils du nid l'utilisent. Le premier appairage demande le code de l'étiquette :
+
+```bash
+uv run python manage.py create_label_code         # affiché une seule fois ; --replace pour en faire un neuf
+uv run python manage.py simulate reset-button     # PC : imite le bouton caché, qui efface le nid
+```
+
+Une route nouvelle est fermée ; les routes publiques sont listées dans `marmotte/nest/tests/test_auth.py`. Fonctionnement : `docs/features/appairage.md`.
+
 ## Modes, état et simulation
 
 Le web garde le mode du babyphone (démarrage, mise en place, compte à rebours, Sieste, Surveillance silencieuse, Maintenance), teste le micro, signale les pannes du micro et de la caméra, et pousse l'état complet à l'app par SSE. Sur le PC, `MARMOTTE_SIMULATION=true` simule l'horloge du démarrage, la caméra (la fausse caméra de go2rtc : `just go2rtc`, voir « Live ») et le réseau ; la détection lancée avec `--loop --realtime` sur un fichier donne un micro `ok`.
@@ -106,10 +117,10 @@ Le web garde le mode du babyphone (démarrage, mise en place, compte à rebours,
 uv run python manage.py simulate show            # le démarrage simulé, la caméra et le réseau
 uv run python manage.py simulate reboot          # simule un redémarrage (la détection n'est pas à relancer)
 uv run python manage.py simulate camera failed   # ou ok ; de même pour network
-curl --max-time 5 -X POST -H 'Content-Type: application/json' -d '{"countdown_s": 10}' http://localhost:8000/api/modes/sieste
+curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X POST -H 'Content-Type: application/json' -d '{"countdown_s": 10}' http://localhost:8000/api/modes/sieste
 ```
 
-L'API n'est pas protégée avant le lot 8. Fonctionnement, routes, réglages, parcours complet en simulation et limites : `docs/features/modes-et-etat.md`.
+L'API demande la clé d'un appareil appairé : sans elle, ce `curl` répond 401 (voir `docs/features/appairage.md`, « Appeler l'API à la main »). Fonctionnement, routes, réglages, parcours complet en simulation et limites : `docs/features/modes-et-etat.md`.
 
 ## Live
 
@@ -121,7 +132,7 @@ just web       # dans un autre terminal ; avec MARMOTTE_LIVE_TEST_PAGE=true, la 
 uv run python manage.py simulate camera failed   # la fausse caméra s'arrête ; ok la relance (MARMOTTE_SIMULATION=true)
 ```
 
-Sur le Pi, `just prepare-pi` installe go2rtc, le micro partagé et le reste de ce qu'il faut (relançable sans risque), et le runbook déroule le livrable : `docs/runbooks/tester-le-live-sur-le-pi.md`. L'API du live n'est pas protégée avant le lot 8. Fonctionnement, réglages et limites : `docs/features/live.md`.
+Sur le Pi, `just prepare-pi` installe go2rtc, le micro partagé et le reste de ce qu'il faut (relançable sans risque), et le runbook déroule le livrable : `docs/runbooks/tester-le-live-sur-le-pi.md`. L'API du live n'est ouverte qu'aux appareils appairés. Fonctionnement, réglages et limites : `docs/features/live.md`.
 
 ## Notifications
 
@@ -131,7 +142,7 @@ Le service des notifications envoie les notifications Web Push de la file d'envo
 uv run python -m marmotte.notifications    # jusqu'à Ctrl+C ou SIGTERM
 ```
 
-Sans téléphone, `MARMOTTE_PUSH_TEST_PAGE=true` sert la page `/push-test/` du serveur de dev, qui abonne un navigateur et lui envoie un test (sur le PC, avec Google Chrome : `MARMOTTE_APP_URL=http://localhost:4173` et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`). L'essai sur un iPhone demande un certificat HTTPS : `docs/runbooks/tester-les-notifications-sur-iphone.md`. Fonctionnement, réglages et limites : `docs/features/notifications.md`.
+Sans téléphone, `MARMOTTE_PUSH_TEST_PAGE=true` sert la page `/push-test/` du serveur de dev, qui abonne un navigateur déjà appairé et lui envoie un test (sur le PC, avec Google Chrome : `MARMOTTE_APP_URL=http://localhost:4173` et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`). Sur un iPhone, elle n'est plus utilisable depuis l'appairage : essayer avec l'app (`docs/runbooks/tester-les-notifications-sur-iphone.md`). Fonctionnement, réglages et limites : `docs/features/notifications.md`.
 
 ## L'app et le client de l'API
 
@@ -178,7 +189,10 @@ backend/
                       API /api/state, /api/mic-test, /api/camera
     live/             le live : client de go2rtc, état de la caméra (CameraWatcher), filtre Jour / Nuit,
                       relais de la négociation (API /api/live/offer), page d'essai (live_test/), fausse caméra du PC
-    phones/           les téléphones des parents (modèle Phone), règles et API des destinataires (/api/phones)
+    nest/             le nid : personnes, invitations, clé d'appareil (authentification de toute l'API), code de
+                      l'étiquette, bouton de réinitialisation ; API /api/pairing et /api/nest
+    phones/           les appareils des parents (modèle Phone), règles et API des destinataires et du retrait
+                      (/api/phones)
     notifications/    file d'envoi (modèles, migrations), service (python -m marmotte.notifications), API des
                       abonnements, page de test (push_test/) ; utils/ : file, envoi, textes, clé VAPID
     naming/           le nom et le certificat : NameWatcher (enregistrements DNS chez Infomaniak), CertificateWatcher

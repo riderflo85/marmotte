@@ -2,6 +2,8 @@
 
 Dernière vérification : 2026-12-10 · 8c78492
 
+> *Amendé le 2026-12-24 (lot 8)* : l'app ne s'utilise plus sans être appairée (`docs/features/appairage.md`). En partie A, créer d'abord le code de l'étiquette (`cd backend && uv run python manage.py create_label_code`) ; le premier lancement crée le nid. La partie B est celle du lot 6 ; l'appairage sur le Pi est dans `docs/runbooks/tester-l-appairage.md`.
+
 ## Résumé
 
 Cette procédure met l'app du lot 6 (`docs/features/app.md`) à l'épreuve en deux temps. D'abord **sur le PC**, avec la simulation du babyphone (fausse caméra, détection sur un fichier) : premier lancement, mise en place, modes, live, coupures, alarme, service worker. Puis **sur le vrai matériel**, le livrable du lot 6 : `just deploy`, l'app installée sur un iPhone qui reçoit une alerte et ouvre le live, l'iPad Pro côte à côte, Chrome sur le PC, les coupures (Wi-Fi de l'appareil, câble du Pi, go2rtc arrêté), l'iPhone en 4G, les trois états du son et l'alarme avec le bouton silencieux, et le niveau du son du live. Le HTTPS et le certificat sont ceux du lot 3, la préparation du Pi et de go2rtc celles du lot 5 : cette procédure y renvoie au lieu de les répéter.
@@ -124,10 +126,10 @@ A2. **Lancer le babyphone simulé et l'app** (quatre terminaux, chacun garde sa 
    cd frontend && nvm use && npm run dev             # Vite, port 5173 : il relaie /api vers le port 8000
    ```
 
-   Attendu : en quelques secondes, `curl --max-time 5 http://localhost:8000/api/state` donne `"mode": "setup"`, micro `ok`, caméra `ok`. Ouvrir `http://localhost:5173/`. Remettre à zéro quand il le faut : `uv run python manage.py simulate reboot` (et `simulate camera ok`, `simulate network ok`), et pour refaire le premier lancement, « Effacer les données du site » dans les outils du navigateur.
+   Attendu : en quelques secondes, l'écran d'état de l'app, sur `http://localhost:5173/`, montre « Mise en place », micro `ok`, caméra `ok` (un `curl` sur `/api/state` demande une clé : `docs/features/appairage.md`, « Appeler l'API à la main »). Remettre à zéro quand il le faut : `uv run python manage.py simulate reboot` (et `simulate camera ok`, `simulate network ok`), et pour refaire le premier lancement, « Effacer les données du site » dans les outils du navigateur.
 
 A3. **Le parcours : premier lancement, état, mise en place, Sieste, live.** Effacer les données du site, ouvrir l'app. Attendu :
-   - `/welcome` aussitôt, sans attendre le babyphone : « Continuer sans installer », nom « PC » puis « Continuer », « Plus tard » (« Activer » ne marche pas sous `npm run dev` : pas de service worker, voir A7). Puis l'écran d'état avec la barre de navigation et le rappel des notifications ; Retour ne revient pas sur `/welcome` ;
+   - `/welcome` aussitôt, sans attendre le babyphone : « Continuer sans installer », l'appairage (« Créer le nid » avec le code de l'étiquette, le nom de l'appareil « PC » proposé, puis « J'ai noté le code »), « Plus tard » (« Activer » ne marche pas sous `npm run dev` : pas de service worker, voir A7). Puis l'écran d'état avec la barre de navigation et le rappel des notifications ; Retour ne revient pas sur `/welcome` ;
    - l'état : « Mise en place », « Micro : ok », « Caméra : ok », « Réseau : ok », et les liens « Voir le live » (fenêtre étroite) et « Mise en place » ;
    - « Mise en place » : le cadrage (la mire de la fausse caméra, Jour / Nuit), « Suivant » ; le test du micro, une fois la détection à l'écoute depuis 30 s (avant, « Le micro démarre, encore quelques secondes » et l'app redemande seule) : « Lancer le test », une jauge, « Encore N s », « Le micro t'a entendu » ; puis la durée `60` et « Lancer la Sieste » : l'app passe sur `/live` avec « Sieste dans 60 s » qui descend, puis « Sieste » ;
    - « État » dans la barre : `/`, sans saut vers le live. **F5 alors que la Sieste est en cours** : l'app s'ouvre sur `/live` ; « État » la laisse sur `/` ;
@@ -167,28 +169,29 @@ A7. **L'app construite : service worker, hors réseau, notifications.** Construi
    - **notifications** (autorisées pour `localhost:4173`) : activer dans l'app (« Activer », Brave : d'abord « Utiliser les services Google pour la messagerie Push » dans `brave://settings/privacy`), puis « Envoyer un test » avec le service des notifications lancé (`cd backend && uv run python -m marmotte.notifications`) : « Test envoyé à N appareils. » et la notification s'affiche ; la toucher ouvre l'app sur `/`. Pour simuler un push depuis les outils (champ « Push » du service worker, ou `about:debugging#/runtimes/this-firefox` sous Firefox), coller `{"web_push": 8030, "notification": {"title": "Bébé pleure", "body": "Entendu à 14:32", "lang": "fr-FR", "navigate": "http://localhost:4173/live", "tag": "essai"}}` : trois cas, l'app ouverte sur `/phones` (le même onglet passe sur `/live`, aucun second onglet), l'onglet fermé (une fenêtre s'ouvre sur `/live`), une première visite sans rechargement (un seul onglet) ; un contenu `{` affiche « Marmotte » et ouvre `/` ;
    - **mise à jour** : modifier un texte dans `frontend/src`, `npm run build` (`npm run preview` tourne ; le relancer si le nouveau worker n'apparaît pas), recharger : le nouveau worker attend, la page garde l'ancienne version, et le bandeau « Nouvelle version : toucher pour recharger » apparaît ; le toucher recharge. À l'ouverture suivante (fermer l'app, la rouvrir plus d'une minute après), une version qui attend s'installe d'elle-même.
 
-A8. **Téléphones et Réglages.** Deux appareils factices dans la base de développement (le premier reçoit les alertes, le second a un abonnement invalide). Ne pas lancer le service des notifications pendant cet essai : leurs adresses sont fausses.
+A8. **Appareils et Réglages.** Deux appareils factices dans la base de développement (le premier reçoit les alertes, le second a un abonnement invalide). Ne pas lancer le service des notifications pendant cet essai : leurs adresses sont fausses. La première ligne efface un « Salon » ou une « Chambre » d'un essai précédent, même à moitié créé : le script se rejoue.
 
    ```bash
    cd backend && uv run python manage.py shell -v 0 -c "
    from django.utils import timezone
    from marmotte.notifications.models import PushSubscription
+   from marmotte.notifications.tests.factories import make_phone
    from marmotte.phones.models import Phone
-   a = Phone.objects.create(name='Salon', receives_alerts=True)
-   PushSubscription.objects.create(phone=a, endpoint='https://fcm.googleapis.com/fake-1', p256dh='x', auth='y')
-   b = Phone.objects.create(name='Chambre', receives_alerts=False)
-   PushSubscription.objects.create(phone=b, endpoint='https://fcm.googleapis.com/fake-2', p256dh='x', auth='y', invalid_at=timezone.now(), invalid_reason='410 Gone')
+   Phone.all_objects.filter(name__in=['Salon', 'Chambre']).delete()
+   make_phone('Salon', endpoint='https://web.push.apple.com/salon')
+   b = make_phone('Chambre', receives_alerts=False, endpoint='https://web.push.apple.com/chambre')
+   PushSubscription.objects.filter(phone=b).update(invalid_at=timezone.now(), invalid_reason='410 Gone')
    "
    ```
 
    Ouvrir `/phones`. Attendu :
-   - la liste montre « Salon » (interrupteur actif) et « Chambre » avec le badge « Ne reçoit plus les alertes » et « Ouvre Marmotte sur cet appareil pour les réactiver » ;
+   - la liste montre « Salon » (interrupteur actif) et « Chambre » avec le badge « Ne peut pas recevoir les alertes » et « Ouvre Marmotte sur cet appareil pour activer les notifications. » ;
    - sans notifications sur ce navigateur, « Je prends les alertes » est grisé, avec sa raison et un lien vers les Réglages ;
    - une Sieste lancée (partie A3) : l'interrupteur du seul destinataire se grise, avec « Dernier appareil qui reçoit les alertes : il les garde tant que le babyphone est en service » ;
    - « Tous les appareils » est grisé (« Tous les appareils qui le peuvent reçoivent déjà les alertes. ») ; avec un troisième appareil valide qui ne reçoit pas les alertes, il le change ;
    - un changement fait par `manage.py` ou par un autre onglet arrive tout seul dans la liste (par le flux).
 
-   Ouvrir `/settings`. Attendu : les quatre réglages se lisent et s'enregistrent (taper `700` dans la pause : le champ le refuse, le bouton est grisé et l'aide donne les bornes) ; le nom se change et l'abonnement est renvoyé avec lui ; sur Chrome, activer les notifications fait dire au panneau « Les notifications sont activées sur cet appareil. » (le rappel de l'en-tête n'est que sur « État » : y aller, il n'y est plus), et « Installer l'app » apparaît si Chrome propose l'installation (après « Continuer sans installer » au premier lancement).
+   Ouvrir `/settings`. Attendu : les quatre réglages se lisent et s'enregistrent (taper `700` dans la pause : le champ le refuse, le bouton est grisé et l'aide donne les bornes) ; le nom de l'appareil se change ; sur Chrome, activer les notifications fait dire au panneau « Les notifications sont activées sur cet appareil. » (le rappel de l'en-tête n'est que sur « État » : y aller, il n'y est plus), et « Installer l'app » apparaît si Chrome propose l'installation (après « Continuer sans installer » au premier lancement).
 
 ### Partie B : sur le Pi et les appareils, le livrable du lot 6
 
@@ -212,8 +215,8 @@ A8. **Téléphones et Réglages.** Deux appareils factices dans la base de déve
 
 2. **iPhone : installer l'app, premier lancement, notification de test.**
    - Dans Safari, ouvrir `https://sentinelle.<domaine>.fr/`. Attendu : le premier lancement avec le guide d'installation (Partager, « Sur l'écran d'accueil », « Ouvrir comme app web » activé, « Ajouter »). Installer, puis **ouvrir l'app depuis son icône** (elle a son propre stockage : le premier lancement recommence).
-   - Attendu dans l'app installée : l'installation est sautée ; le nom est proposé (« iPhone »), « Continuer » ; « Activer » demande l'autorisation des notifications (« Autoriser »), puis « Les notifications sont activées sur cet appareil. » ; « Envoyer un test » : « Test envoyé à 1 appareil. » (ou plus, si d'autres sont abonnés), et **la notification « Notification de test » arrive** ; la toucher, **encore au premier lancement**, fait ouvrir l'adresse `/` par iOS lui-même, sans le service worker : **l'app se recharge** (un court instant de chargement), et le premier lancement **revient à l'étape des notifications** (« Les notifications », « Étape 2 sur 2 »), pas à la première étape ; le nom n'est pas redemandé, et comme les notifications sont déjà actives, l'étape montre « Les notifications sont activées sur cet appareil. », « Envoyer un test » et « Terminer ». Fin : « Terminer », puis l'état. Sur Chrome (étape 6), la même notification de test, touchée pendant le premier lancement, met seulement la fenêtre ouverte devant : la page n'est pas rechargée.
-   - Sur le Pi, dans la session du service : une ligne `Push attempt` avec `kind=test`, `urgency=normal` et `outcome=sent`. Dans Réglages, « Cet appareil » montre le nom et les notifications actives ; dans Téléphones, l'iPhone est « (cet appareil) » avec « Reçoit les alertes ».
+   - Attendu dans l'app installée : l'installation est sautée ; l'appairage propose le nom « iPhone » (lot 8) ; « Activer » demande l'autorisation des notifications (« Autoriser »), puis « Les notifications sont activées sur cet appareil. » ; « Envoyer un test » : « Test envoyé à 1 appareil. » (ou plus, si d'autres sont abonnés), et **la notification « Notification de test » arrive** ; la toucher, **encore au premier lancement**, fait ouvrir l'adresse `/` par iOS lui-même, sans le service worker : **l'app se recharge** (un court instant de chargement), et le premier lancement **revient à l'étape des notifications** (« Les notifications », « Étape 2 sur 2 »), pas à la première étape ; l'appairage n'est pas redemandé, et comme les notifications sont déjà actives, l'étape montre « Les notifications sont activées sur cet appareil. », « Envoyer un test » et « Terminer ». Fin : « Terminer », puis l'état. Sur Chrome (étape 6), la même notification de test, touchée pendant le premier lancement, met seulement la fenêtre ouverte devant : la page n'est pas rechargée.
+   - Sur le Pi, dans la session du service : une ligne `Push attempt` avec `kind=test`, `urgency=normal` et `outcome=sent`. Dans Réglages, « Cet appareil » montre le nom et les notifications actives ; dans Appareils, l'iPhone est « (cet appareil) » avec « Reçoit les alertes ».
    - Noter la version d'iOS et le délai entre le toucher d'« Envoyer un test » et la notification.
 
 3. **Mise en place jusqu'à la Sieste.** Sur l'iPhone : « Mise en place ». Attendu : le cadrage (l'image du babyphone, Jour / Nuit), « Suivant » ; le test du micro, une fois la détection à l'écoute depuis 30 s (« Lancer le test », faire du bruit pendant 5 s : « Le micro t'a entendu ») ; la durée du compte à rebours (30 s), « Lancer la Sieste ». L'app passe sur `/live` avec « Sieste dans 29 s » qui descend, puis « Sieste ». Contrôle depuis le PC avec la commande de l'étape 7 du runbook du live : `countdown`, puis `sieste`. Dans Téléphones, si l'iPhone est le seul destinataire, son interrupteur est grisé avec l'explication (le dernier destinataire d'un babyphone en service ne peut pas s'arrêter).
@@ -276,7 +279,7 @@ La procédure est réussie quand :
 
 - **Programmes de la partie A** : Ctrl+C dans chaque terminal ; rien ne reste en tâche de fond. `simulate reboot`, `simulate camera ok` et `simulate network ok` remettent la simulation à zéro ; les données du site (premier lancement, son gardé) s'effacent dans les outils du navigateur.
 - **`just deploy`** peut être rejoué à volonté : il n'écrase ni `.env`, ni `.data/`, ni le modèle YAMNet, et le lot 6 n'ajoute aucune migration. Pour revenir à une version d'avant, basculer la branche puis rejouer `just deploy`.
-- **L'app installée** : l'enlever de l'écran d'accueil (iPhone, iPad) ou la désinstaller (Chrome). Apple répond 201 aux envois vers une app retirée, jamais 410 : l'abonnement reste valide et l'appareil reste dans Téléphones, sans moyen de le retirer avant le lot 8. Les données d'avant le lot 8 sont jetables : repartir d'une base vide (`docs/runbooks/tester-les-notifications-sur-iphone.md`, étape 10).
+- **L'app installée** : l'enlever de l'écran d'accueil (iPhone, iPad) ou la désinstaller (Chrome). Apple répond 201 aux envois vers une app retirée, jamais 410 : l'abonnement reste valide et l'appareil reste dans « Appareils », d'où on le retire (lot 8).
 - **Les réglages touchés** : toucher « Jour », redécocher « Caméra à la demande », remettre la durée du compte à rebours (ce sont des réglages de la base, gardés après un redémarrage).
 - **go2rtc et le câble du Pi** : `sudo systemctl start go2rtc` ; rebrancher le câble. La caméra ne se débranche **jamais** sous tension.
 
@@ -290,7 +293,7 @@ La procédure est réussie quand :
 - **Brave** demande « Utiliser les services Google pour la messagerie Push » (`brave://settings/privacy`) pour le Web Push ; Edge est refusé par le back (entrée 26 du backlog).
 - **`npm run dev` n'a pas de service worker** : les notifications y sont « non prises en charge ». Pour essayer le service worker, `npm run build` puis `npm run preview` (depuis le lot 7 : `just web` ne sert plus l'app).
 - **Le délai de 2 min du démarrage court depuis l'allumage du Pi**, pas depuis le lancement du web : lancer les programmes vite après un redémarrage (`docs/runbooks/tester-le-live-sur-le-pi.md`).
-- **L'API n'est pas protégée avant le lot 8** : pendant l'essai, toute personne sur le réseau local peut ouvrir l'app et agir.
+- **L'API demande un appareil appairé** (lot 8) : une personne du réseau local sans invitation n'ouvre ni le live ni les réglages.
 - **Les journaux INFO du web n'apparaissent pas sous Uvicorn** avant le lot 11 : l'état se lit par `/api/state` ou dans l'app.
 - **Ne jamais reposter la même offre à go2rtc** : l'app ouvre une connexion neuve à chaque essai ; deux sessions aux mêmes identifiants ICE font mourir le live vers 30 s (`docs/features/live.md`).
 

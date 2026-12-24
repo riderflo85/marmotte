@@ -220,7 +220,7 @@ flowchart TD
      sudo systemctl start marmotte-certbot.service
      ```
 
-     La seconde commande ne renouvelle rien (rien n'est dû) mais sa dernière ligne, `ExecStartPost`, voit le fichier témoin, recharge nginx et l'efface : c'est le chemin que la minuterie suivra. Relire le numéro de série : **il a changé**, le live ouvert **continue** (un rechargement garde les connexions en cours), `ls ~/.config/marmotte/nginx-reload` ne trouve plus le fichier. Puis `systemctl list-timers marmotte-certbot.timer` : la prochaine échéance est dans 12 heures au plus. Après une heure, l'état (`curl -sS https://sentinelle.<domaine>.fr/api/state`, champ `certificate`) donne `expires_in_days` à environ 90 et `renewal_late: false`.
+     La seconde commande ne renouvelle rien (rien n'est dû) mais sa dernière ligne, `ExecStartPost`, voit le fichier témoin, recharge nginx et l'efface : c'est le chemin que la minuterie suivra. Relire le numéro de série : **il a changé**, le live ouvert **continue** (un rechargement garde les connexions en cours), `ls ~/.config/marmotte/nginx-reload` ne trouve plus le fichier. Puis `systemctl list-timers marmotte-certbot.timer` : la prochaine échéance est dans 12 heures au plus. Après une heure, l'état (`curl -sS -b /tmp/marmotte-cookie-pi https://sentinelle.<domaine>.fr/api/state`, champ `certificate` ; le cookie s'obtient comme à la ligne « L'API demande un appareil appairé » des Points d'attention) donne `expires_in_days` à environ 90 et `renewal_late: false`.
    - [ ] **6. L'heure.** Redémarrer le Pi (`sudo reboot`) : le redémarrage arrête le web, la détection et les notifications lancés à la main à l'étape 7, **les relancer (étape 7) avant de lire le résultat** (le certificat et l'état viennent du web). Puis `timedatectl` : « System clock synchronized: yes » et « NTP service: active », sur la box **et** sur le partage de connexion. Noter le délai entre l'allumage et « yes » (à la tâche 11, sur la box : 37 s, l'horloge d'abord en retard d'environ 13 s). Pendant les 15 premières minutes après le démarrage, le web lit le certificat mais ne dit rien (`renewal_late` reste faux) ; un Pi à l'heure fausse donne `expires_in_days: null`.
    - [ ] **7. Le jeton faux.** Garder le bon fichier : `cp -p ~/.config/marmotte/infomaniak.ini ~/infomaniak.ini.bon` ; y mettre un jeton inventé (même forme, valeur nue) ; changer l'adresse du Pi (point 3). Attendu : `~/marmotte-web.log` contient `The name could not be written: DnsRefused: Infomaniak answered HTTP 401…`, au plus une ligne par minute ; **la notification « Babyphone difficile à joindre » arrive après 5 minutes** (au premier essai manqué au-delà, soit jusqu'à une minute de plus), une seule, à condition que le Pi joigne le résolveur du réseau (le web y vérifie que le nom est faux avant de prévenir) ; `dig +short sentinelle.<domaine>.fr A` donne encore l'ancienne adresse. Remettre le bon fichier (`cp -p ~/infomaniak.ini.bon ~/.config/marmotte/infomaniak.ini`, puis le supprimer : `rm ~/infomaniak.ini.bon`) : le web corrige le nom **en une minute au plus**, sans être relancé (le `dig` ne le voit que 1 à 2 minutes plus tard). Ne pas lancer certbot pendant cet essai (il lit le même fichier).
    - [ ] **8. Une rafale, pendant une Sieste, live ouvert sur l'iPhone.** Depuis le PC (une autre adresse que celle de l'iPhone **et que celle du nouvel appareil** ; lancée depuis le Pi lui-même, la rafale le charge, 12 à 15 à l'essai). Pour l'alerte, jouer le pleur fort et près du micro, et noter l'heure de son début (entrée 40 du backlog) :
@@ -228,7 +228,7 @@ flowchart TD
      ```bash
      seq 300 | xargs -P 20 -I{} curl -sS -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr/api/health | sort | uniq -c
      # 12 flux d'état d'un coup, pour dépasser le plafond de 10
-     for i in $(seq 12); do curl -sS -N --max-time 15 -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr/api/state/events & done; wait
+     for i in $(seq 12); do curl -sS -N --max-time 15 -b /tmp/marmotte-cookie-pi -o /dev/null -w '%{http_code}\n' https://sentinelle.<domaine>.fr/api/state/events & done; wait
      ```
 
      Attendu : des `429` au milieu des `200` (la première commande) ; sur les 12 flux, 10 ouverts (`200`, coupés par `--max-time`) et 2 `429` ; **le live de l'iPhone et l'alerte restent intacts** ; pendant la rafale, **un nouvel appareil installe l'app du premier coup** (un navigateur privé sur un second téléphone : ouvrir l'adresse, installer, activer les notifications), sans erreur « Trop de demandes ». Chaque 429 laisse **une ligne `[warn]`** dans le journal d'erreurs de nginx (`access_log` est éteint) : `sudo grep -E 'limiting (requests|connections)' /var/log/nginx/error.log` (nginx écrit dans ce fichier, pas dans le journal de systemd) ; attendu : des lignes `limiting requests, excess: …` après la première commande, `limiting connections by zone …` après les 12 flux. Le compte du client, comme ci-dessus, reste la référence.
@@ -276,10 +276,18 @@ La procédure est réussie quand :
 - **`MARMOTTE_APP_URL` sans port.** Un `.env` qui garde `:8443` fait sauter l'étape de nginx, et ferait le certificat et l'app pour un nom que personne n'ouvre.
 - **Les 429 de nginx s'écrivent dans `/var/log/nginx/error.log`** (une ligne `[warn]` par refus ; `access_log` reste éteint pour la carte SD) : une inondation écrit autant de lignes sur la carte SD que de requêtes refusées ; logrotate (celui de Debian) fait tourner les journaux de nginx chaque jour.
 - **Le renouvellement forcé** compte pour la limite de Let's Encrypt (5 certificats identiques par semaine) : une fois suffit.
-- **L'app est à réinstaller une fois** sur chaque appareil (l'origine change : `:8443` disparaît), et les anciens appareils restent dans « Téléphones » comme destinataires tant qu'on ne les y désactive pas.
+- **L'app est à réinstaller une fois** sur chaque appareil (l'origine change : `:8443` disparaît), et les anciens appareils restent dans la liste comme destinataires tant qu'on ne les retire pas. *Amendé le 2026-12-24 (lot 8)* : l'écran s'appelle « Appareils », on y retire un appareil, et la mise à jour du lot 8 supprime les anciens.
 - **Un test en cours ne se fait pas pendant un renouvellement** : certbot et le web lisent le même fichier de jeton.
 - **La session SSH tombe** au changement d'adresse du Pi (point 3) : la rouvrir sur la nouvelle adresse ou par le nom du Pi (`marmotte-dev.local`) ; garder une session au calme sur un autre appareil.
-- **L'API n'est pas protégée avant le lot 8** : pendant l'essai, n'importe qui sur le réseau local peut ouvrir le live et changer les réglages, à un rythme limité par adresse.
+- **L'API demande un appareil appairé** (*amendé le 2026-12-24, lot 8*) : `/api/health` reste publique, mais `/api/state` et `/api/state/events` répondent 401 tout de suite sans clé, et la limite de 10 flux ne serait jamais atteinte. Avant ces points, faire rejoindre le nid au PC (il prend une place), avec un code demandé par « Ajouter un appareil » sur un appareil du nid :
+
+  ```bash
+  curl --max-time 65 -c /tmp/marmotte-cookie-pi -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/json' \
+    -d '{"nest_name":"<nom du nid>","security_code":"<code de sécurité>","invitation_code":"<code>","device_name":"PC curl"}' \
+    https://sentinelle.<domaine>.fr/api/pairing/join
+  ```
+
+  Puis retirer « PC curl » et supprimer le fichier à la fin.
 
 ## Références
 
