@@ -6,6 +6,7 @@ import { getStateOptions } from "../api/generated/@tanstack/react-query.gen";
 import { isWelcomeDone } from "../device/identity.ts";
 import type { createAppRouter } from "../router.tsx";
 import { isInService } from "./babyphone.ts";
+import type { PairingStatus, PairingStore } from "./pairing.ts";
 
 /**
  * How long the app must have been in the background, at least, for coming back to the front to count as an opening
@@ -20,8 +21,15 @@ const LIVE_PATH = "/live";
 /** The path of the first launch (the shell has no nav bar there, and no reminder of the notifications). */
 export const WELCOME_PATH = "/welcome";
 
+/** The path of the screen of a removed device (no nav bar there). */
+export const UNPAIRED_PATH = "/unpaired";
+
 /**
- * Where the opening of the app goes, by the rules of the design:
+ * Where the opening of the app goes, by the rules of the design. First the pairing:
+ * - unpaired: the screen that says so on a device paired before, the welcome otherwise, even from the live; nowhere from
+ *   the welcome, where the parent is pairing the device.
+ *
+ * Then:
  * 1. on the live, nowhere (`null`): an alert that was touched shows the baby first, whatever the mode;
  * 2. the first launch is not over: the welcome (`null` if the app is already there);
  * 3. the babyphone is in service: the live;
@@ -33,14 +41,21 @@ export function openingTarget(input: {
   path: string;
   welcomeDone: boolean;
   state: StateOut | null;
-}): "/welcome" | "/live" | null {
+  pairing: PairingStatus;
+  wasPaired: boolean;
+}): "/welcome" | "/live" | "/unpaired" | null {
+  if (input.pairing === "unpaired") {
+    const target = input.wasPaired ? UNPAIRED_PATH : WELCOME_PATH;
+    return input.path === WELCOME_PATH || input.path === target ? null : target;
+  }
+  const inService = input.state !== null && isInService(input.state);
   if (input.path === LIVE_PATH) {
     return null;
   }
   if (!input.welcomeDone) {
     return input.path === WELCOME_PATH ? null : WELCOME_PATH;
   }
-  return input.state !== null && isInService(input.state) ? LIVE_PATH : null;
+  return inService ? LIVE_PATH : null;
 }
 
 /** What the opening needs of the router: where the app is, and a way to move it. */
@@ -62,6 +77,8 @@ export type OpeningDeps = {
   queryClient: QueryClient;
   /** The new version of the app that may wait. */
   appUpdate: OpeningUpdate;
+  /** What the app knows of the pairing: a state that answers marks the device paired. */
+  pairing: PairingStore;
   /** Sends the subscription of this device to the babyphone again: not waited for, its failure is only logged. */
   resend: () => Promise<void>;
   /**
@@ -85,8 +102,9 @@ export type OpeningDeps = {
  * 1. a new version that waits is applied first (the page reloads, and nothing else is done; if it cannot be applied,
  *    that is logged and the opening goes on);
  * 2. the subscription of this device goes to the babyphone again, without waiting (a push service may end it silently);
- * 3. the state is read (8 s at most, no retry; an error counts as no state), then `openingTarget` says where to go. If
- *    the parent moved while the state was read, the app stays where the parent went.
+ * 3. the state is read, once at each opening (it renews the cookie of the device, and tells a removal), 8 s at most,
+ *    no retry, an error counts as no state; it is waited for only where it decides something. Then `openingTarget` says
+ *    where to go. If the parent moved while the state was read, the app stays where the parent went.
  *
  * Two openings that overlap (the launch and a return to the front) are one: the second call gets the run in progress.
  *
@@ -97,6 +115,7 @@ export class OpeningController {
   readonly #router: OpeningRouter;
   readonly #queryClient: QueryClient;
   readonly #appUpdate: OpeningUpdate;
+  readonly #pairing: PairingStore;
   readonly #resend: () => Promise<void>;
   readonly #storage: Storage | null;
   readonly #now: () => number;
@@ -110,6 +129,7 @@ export class OpeningController {
     this.#router = deps.router;
     this.#queryClient = deps.queryClient;
     this.#appUpdate = deps.appUpdate;
+    this.#pairing = deps.pairing;
     this.#resend = deps.resend;
     this.#storage = deps.storage;
     this.#now = deps.now ?? (() => Date.now());
@@ -137,18 +157,26 @@ export class OpeningController {
 
     const path = this.#router.state.location.pathname;
     const welcomeDone = this.#storage === null || isWelcomeDone(this.#storage);
-    // The state matters only once the first launch is over and away from the live: elsewhere the answer is known
-    // already, and the parent must not wait for a babyphone that may not answer.
-    const needsState = welcomeDone && path !== LIVE_PATH;
-    const state = needsState ? await this.#readState() : null;
+    // The state decides something only once the first launch is over, away from the live, on a device not known to be
+    // removed: elsewhere the parent must not wait for a babyphone that may not answer.
+    const waits = welcomeDone && path !== LIVE_PATH && this.#pairing.snapshot() !== "unpaired";
+    const read = this.#readState();
+    const state = waits ? await read : null;
     // The parent may have gone elsewhere while the state was read (up to 8 s): the rule was made for the screen the app
     // opened on, and it must not drag the parent away from the one they chose, or off the live they just reached.
     if (this.#router.state.location.pathname !== path) {
       return;
     }
 
-    let target: "/welcome" | "/live" | "/" | null = openingTarget({ path, welcomeDone, state });
-    if (target === null && welcomeDone && path === WELCOME_PATH) {
+    const pairing = this.#pairing.snapshot();
+    let target: ReturnType<typeof openingTarget> | "/" = openingTarget({
+      path,
+      welcomeDone,
+      state,
+      pairing,
+      wasPaired: this.#pairing.wasPaired(),
+    });
+    if (target === null && welcomeDone && path === WELCOME_PATH && pairing !== "unpaired") {
       // The first launch just ended and the babyphone is not in service: the state is the home of the app.
       target = "/";
     }
@@ -203,7 +231,17 @@ export class OpeningController {
     const timeout = new Promise<null>((resolve) => {
       timer = setTimeout(() => resolve(null), REQUEST_TIMEOUT_MS);
     });
-    const read = this.#queryClient.fetchQuery({ ...getStateOptions(), retry: false }).catch(() => null);
+    const before = this.#pairing.snapshot();
+    const read = this.#queryClient
+      .fetchQuery({ ...getStateOptions(), retry: false })
+      .then((state) => {
+        // Only if nothing changed meanwhile: an answer sent before a removal must not pair the device again.
+        if (before !== "paired" && this.#pairing.snapshot() === before) {
+          this.#pairing.markPaired();
+        }
+        return state;
+      })
+      .catch(() => null);
     try {
       return await Promise.race([read, timeout]);
     } finally {

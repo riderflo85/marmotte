@@ -51,6 +51,25 @@ export class ApiRefusal extends Error {
   }
 }
 
+/**
+ * Whether the babyphone refused a request because it does not know this device (any more): 401 with the code
+ * `not_paired`, and nothing else. A cut, a restart or another refusal must never read as a removal.
+ */
+export function isNotPaired(error: unknown): boolean {
+  return error instanceof ApiRefusal && error.status === 401 && error.code === "not_paired";
+}
+
+/** What hears of a `not_paired` refusal (`onNotPaired`). */
+let notPairedListener: () => void = () => {};
+
+/** Calls `listener` at each `not_paired` refusal of a request (`isNotPaired`); gives the function that stops it. */
+export function onNotPaired(listener: () => void): () => void {
+  notPairedListener = listener;
+  return () => {
+    notPairedListener = () => {};
+  };
+}
+
 /** The statuses with which nginx answers when the web service does not: 502 (stopped), 504 (too slow). */
 const GATEWAY_STATUSES = [502, 504];
 
@@ -118,7 +137,11 @@ function refusalInterceptor(error: unknown, response: Response | undefined): unk
     return new GatewayError(response.status);
   }
   if (response && isRefusalBody(error)) {
-    return new ApiRefusal(response.status, error.code, error.detail, error.retry_after_s, error.phone_name);
+    const refusal = new ApiRefusal(response.status, error.code, error.detail, error.retry_after_s, error.phone_name);
+    if (isNotPaired(refusal)) {
+      notPairedListener();
+    }
+    return refusal;
   }
   return error;
 }

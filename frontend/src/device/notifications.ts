@@ -14,7 +14,7 @@ import { isUnreachable, REQUEST_TIMEOUT_MS } from "../api/client.ts";
 import { registerSubscription } from "../api/generated";
 import { getVapidKeyOptions } from "../api/generated/@tanstack/react-query.gen";
 import { queryClient } from "../services.ts";
-import { getPhoneId, setPhoneId } from "./identity.ts";
+import { isSubscribed, setSubscribed } from "./identity.ts";
 import { notifyNotificationsChanged } from "./notificationsChange.ts";
 import type { Platform } from "./platform.ts";
 import { deviceStorage } from "./storage.ts";
@@ -110,11 +110,11 @@ export function pushSupport(platform: Platform, env: PushEnv = defaultPushEnv())
 }
 
 /**
- * Whether the notifications are on for this device: the parent allowed them and the babyphone gave this device an
- * identifier. Anything else is a device that the babyphone cannot reach.
+ * Whether the notifications are on for this device: the parent allowed them and the babyphone registered its
+ * subscription. Anything else is a device that the babyphone cannot reach.
  */
 export function notificationsEnabled(env: PushEnv = defaultPushEnv()): boolean {
-  return env.notification?.permission === "granted" && env.storage !== null && getPhoneId(env.storage) !== null;
+  return env.notification?.permission === "granted" && env.storage !== null && isSubscribed(env.storage);
 }
 
 /**
@@ -144,7 +144,7 @@ export function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
  * - `unreachable`: the babyphone did not answer.
  */
 export type EnableResult =
-  | { ok: true; phoneId: number }
+  | { ok: true }
   | { ok: false; reason: "denied" | "unsupported" | "refused-by-babyphone" | "babyphone-error" | "unreachable" };
 
 type Failure = Extract<EnableResult, { ok: false }>;
@@ -245,7 +245,7 @@ async function readPublicKey(env: PushEnv, preferCached: boolean): Promise<strin
 
 /**
  * Subscribes the browser and registers the subscription at the babyphone, once the permission is granted: the key of
- * the babyphone, the subscription, the registration, and the identifier the babyphone answers, which the device keeps.
+ * the babyphone, the subscription and the registration, which the device remembers.
  * Never throws: what nobody planned for is logged for the developer and counts as a browser that cannot.
  */
 async function subscribeAndRegister(
@@ -261,7 +261,7 @@ async function subscribeAndRegister(
     return UNSUPPORTED;
   }
   if (result.ok) {
-    // The device is registered and has its id: the screens that show whether the notifications are on (the reminder, the
+    // The subscription is registered: the screens that show whether the notifications are on (the reminder, the
     // list of the phones) read it again. Outside the `try`, so that what a screen does cannot undo the result.
     notifyNotificationsChanged();
   }
@@ -314,14 +314,14 @@ async function subscribeAndRegisterSteps(
     return { ok: false, reason: "babyphone-error" };
   }
   if (env.storage !== null) {
-    setPhoneId(env.storage, data.phone_id);
+    setSubscribed(env.storage);
   }
-  return { ok: true, phoneId: data.phone_id };
+  return { ok: true };
 }
 
 /**
  * Switches the notifications on for this device: asks the parent, subscribes the browser with the
- * key of the babyphone, registers the subscription there, and keeps the identifier it gives.
+ * key of the babyphone, registers the subscription there, and remembers it.
  *
  * Call it from the tap of the parent and do not `await` anything before: the permission is asked on the very first
  * line, because iOS only accepts it inside the gesture. The chain after it is the permission, `serviceWorker.ready`,
@@ -364,7 +364,7 @@ export type ResendOutcome = "sent" | "skipped" | "failed";
  * Sends the subscription of this device to the babyphone again, silently: at each opening of the app, because a push
  * service may end a subscription without telling (Apple does not always say), and the babyphone must have the current
  * one. Only when the parent already allowed the notifications: it never asks, never shows anything, never throws, and
- * says what happened (`ResendOutcome`). The identifier the babyphone answers replaces the one of the device.
+ * says what happened (`ResendOutcome`).
  *
  * The current subscription goes, or a new one if the browser lost its own (or made it with another key).
  */

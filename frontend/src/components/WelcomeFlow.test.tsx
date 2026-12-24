@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { captureInstallPrompt } from "../device/install.ts";
-import { getDeviceName, getPhoneId, isWelcomeDone, setDeviceName } from "../device/identity.ts";
+import { getDeviceName, isSubscribed, isWelcomeDone, setDeviceName } from "../device/identity.ts";
 import type { Platform } from "../device/platform.ts";
 import { useFakeApi } from "../test/fakeApi.ts";
 import { makeFakePush, type FakePushOptions, pushRoutes, VAPID_KEY } from "../test/fakePush.ts";
@@ -229,7 +229,7 @@ describe("WelcomeFlow", () => {
     expect(isWelcomeDone(localStorage)).toBe(true);
     expect(notification.requestPermission).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();
-    expect(getPhoneId(localStorage)).toBeNull();
+    expect(isSubscribed(localStorage)).toBe(false);
   });
 
   it("the notifications step says what they are for, and what to do against Do Not Disturb", () => {
@@ -272,7 +272,7 @@ describe("WelcomeFlow", () => {
     expect(await screen.findByRole("button", { name: "Envoyer un test" })).toBeInTheDocument();
     expect(body).not.toHaveProperty("name");
     expect(getDeviceName(localStorage)).toBe("Salon");
-    expect(getPhoneId(localStorage)).toBe(4);
+    expect(isSubscribed(localStorage)).toBe(true);
     expect(screen.queryByRole("button", { name: "Plus tard" })).not.toBeInTheDocument();
 
     // WHEN the parent finishes

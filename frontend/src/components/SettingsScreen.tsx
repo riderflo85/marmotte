@@ -4,6 +4,7 @@ import { type ReactNode, useId, useState } from "react";
 import { failureText } from "../api/failureText.ts";
 import { patchPhone, type PreferencesPatchIn, Sensitivity } from "../api/generated";
 import {
+  getNestOptions,
   getPreferencesOptions,
   getPreferencesQueryKey,
   patchPreferencesMutation,
@@ -30,7 +31,6 @@ import { NotificationsPanel } from "./NotificationsPanel.tsx";
 import styles from "./SettingsScreen.module.css";
 import { Switch } from "./Switch.tsx";
 import { useCanPromptInstall } from "./useCanPromptInstall.ts";
-import { useDevicePhoneId } from "./useDeviceNotifications.ts";
 import { usePushEnv } from "./usePushEnv.ts";
 
 /** What the parent reads when a setting could not be saved, for a reason the app has no text for (provisional texts: lot 12). */
@@ -291,45 +291,39 @@ type DeviceNameSettingProps = {
   onSaved: (name: string) => void;
 };
 
-/** What the parent reads once the name is saved: the babyphone has it too, or only this device does. */
+/** What the parent reads once the name is saved. */
 const NAME_SENT_TEXT = "Nom enregistré.";
-const NAME_KEPT_TEXT = "Nom enregistré sur cet appareil.";
 
 /** What the parent reads when the babyphone did not take the new name, for a reason the app has no text for. */
 const RENAME_FAILURE_TEXT = "Le nom n'a pas pu être changé. Réessaie.";
 
 /**
  * The name of this device, as the parents see it in the list of the phones. Saving sends it to the babyphone
- * (`PATCH /api/phones/{id}`) and keeps it on the device; a refusal keeps neither, so that the parent can try again.
- * While the babyphone does not know this device yet, the name is only kept here, and the field says so.
+ * (`PATCH /api/phones/{id}`, the identifier coming from the nest) and keeps it on the device; a failure keeps neither,
+ * so that the parent can try again.
  */
 function DeviceNameSetting({ env, savedName, onSaved }: DeviceNameSettingProps) {
   const fieldId = useId();
-  const hintId = useId();
   const [draft, setDraft] = useState(savedName);
-  const phoneId = useDevicePhoneId(env.storage);
+  const queryClient = useQueryClient();
   const cleanName = cleanDeviceName(draft);
 
-  // The save is a mutation: its state tells that it is going on, and that it is done. Its value says whether the
-  // babyphone has the name.
+  // The save is a mutation: its state tells that it is going on, and that it is done.
   // https://tanstack.com/query/latest/docs/framework/react/reference/useMutation
   const rename = useMutation({
-    mutationFn: async (name: string): Promise<boolean> => {
-      if (phoneId !== null) {
-        await patchPhone({ path: { phone_id: phoneId }, body: { name }, throwOnError: true });
-      }
+    mutationFn: async (name: string): Promise<void> => {
+      // https://tanstack.com/query/latest/docs/reference/QueryClient#queryclientensurequerydata
+      const { phone_id } = await queryClient.ensureQueryData(getNestOptions());
+      await patchPhone({ path: { phone_id }, body: { name }, throwOnError: true });
       if (env.storage !== null) {
         setDeviceName(env.storage, name);
       }
-      return phoneId !== null;
     },
     onSuccess: (_sent, name) => {
       setDraft(name);
       onSaved(name);
     },
   });
-
-  const showHint = phoneId === null;
 
   return (
     <div className={styles.setting}>
@@ -343,7 +337,6 @@ function DeviceNameSetting({ env, savedName, onSaved }: DeviceNameSettingProps) 
           value={draft}
           maxLength={MAX_DEVICE_NAME_LENGTH}
           autoComplete="off"
-          aria-describedby={showHint ? hintId : undefined}
           onChange={(event) => {
             rename.reset();
             setDraft(limitDeviceName(event.target.value));
@@ -358,12 +351,7 @@ function DeviceNameSetting({ env, savedName, onSaved }: DeviceNameSettingProps) 
           Enregistrer le nom
         </button>
       </div>
-      {showHint && (
-        <p id={hintId} className={styles.hint}>
-          Le babyphone ne connaît pas encore cet appareil : le nom est seulement gardé ici.
-        </p>
-      )}
-      {rename.isSuccess && <p role="status">{rename.data ? NAME_SENT_TEXT : NAME_KEPT_TEXT}</p>}
+      {rename.isSuccess && <p role="status">{NAME_SENT_TEXT}</p>}
       {rename.isError && (
         <p role="alert" className={styles.error}>
           {failureText(rename.error, RENAME_FAILURE_TEXT)}

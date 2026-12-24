@@ -2,6 +2,7 @@ import { onTestFinished, vi } from "vitest";
 
 import { fakeApi, type FakeRoute, useFakeApi } from "./fakeApi.ts";
 import { type FakeWebRtc, fakeWebRtc } from "./fakeWebRtc.ts";
+import { makeNest } from "./stateFixture.ts";
 
 /** What `stubLive` gives: the fake WebRTC, and the relay the live talks to. */
 export type FakeLive = FakeWebRtc & {
@@ -41,6 +42,8 @@ export function stubLive(extraRoutes: Record<string, FakeRoute> = {}): FakeLive 
     },
   );
   const routes: Record<string, FakeRoute> = {
+    // The screens that ask which device this is get an answer; a test that cares gives its own.
+    "GET /api/nest": { body: makeNest() },
     ...extraRoutes,
     "POST /api/live/offer": async (request: Request): Promise<Response> => {
       const { sdp } = (await request.json()) as { sdp: string };

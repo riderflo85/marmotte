@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, type Route, test } from "@playwright/t
 
 import type {
   ErrorOut,
+  GetNestResponse,
   GetPreferencesResponse,
   GetStateResponse,
   GetVapidKeyResponse,
@@ -16,7 +17,7 @@ import type {
   StateOut,
 } from "../src/api/generated";
 import { WELCOME_DONE_KEY } from "../src/device/identity.ts";
-import { makePreferences } from "../src/test/stateFixture.ts";
+import { makeNest, makePreferences } from "../src/test/stateFixture.ts";
 
 /** What a journey starts from. */
 export type Scenario = {
@@ -247,6 +248,8 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
           });
         case "GET /api/preferences":
           return reply<GetPreferencesResponse>(route, makePreferences());
+        case "GET /api/nest":
+          return reply<GetNestResponse>(route, makeNest());
         case "GET /api/phones":
           return reply<ListPhonesResponse>(route, state.recipients);
         case "GET /api/notifications/vapid-key":

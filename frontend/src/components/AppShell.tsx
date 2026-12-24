@@ -1,7 +1,7 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { WELCOME_PATH } from "../state/opening.ts";
+import { UNPAIRED_PATH, WELCOME_PATH } from "../state/opening.ts";
 import styles from "./AppShell.module.css";
 import { NavBar } from "./NavBar.tsx";
 
@@ -26,8 +26,9 @@ export function AppShell({ banners }: AppShellProps) {
         {/* https://tanstack.com/router/latest/docs/framework/react/api/router/outletComponent */}
         <Outlet />
       </main>
-      {/* The first launch is a guided flow with its own way out ("Plus tard"): no nav bar there. */}
-      {pathname !== WELCOME_PATH && <NavBar />}
+      {/* The first launch is a guided flow with its own way out ("Plus tard"), and a removed device has nowhere else
+          to go: no nav bar there. */}
+      {pathname !== WELCOME_PATH && pathname !== UNPAIRED_PATH && <NavBar />}
     </div>
   );
 }

@@ -1,13 +1,16 @@
 /*
- * What the device keeps of itself between two launches of the app: the identifier the babyphone gave it, its name, and
- * whether the first launch is over. The `Storage` is given by the caller (`deviceStorage()`, or one of a test): the
+ * What the device keeps of itself between two launches of the app: its name, whether it was paired, whether the
+ * babyphone has its subscription, and whether the first launch is over. The `Storage` is given by the caller (`deviceStorage()`, or one of a test): the
  * browser may refuse it, and what is kept here is a convenience, so no read or write ever throws.
  *
  * https://developer.mozilla.org/en-US/docs/Web/API/Web_Storage_API/Using_the_Web_Storage_API
  */
 
-/** The key of the identifier that the babyphone gave to this device (`phone_id` of its answer to a subscription). */
-export const PHONE_ID_KEY = "marmotte.phoneId";
+/** The key of the marker "this device was paired": kept after a removal, which it tells from a new device. */
+export const PAIRED_KEY = "marmotte.paired";
+
+/** The key of the marker "the babyphone registered the push subscription of this device". */
+export const SUBSCRIBED_KEY = "marmotte.subscribed";
 
 /** The key of the name of this device, as the parents see it in the list of the phones of the babyphone. */
 export const DEVICE_NAME_KEY = "marmotte.deviceName";
@@ -15,7 +18,7 @@ export const DEVICE_NAME_KEY = "marmotte.deviceName";
 /** The key of the marker "the first launch is over". */
 export const WELCOME_DONE_KEY = "marmotte.welcomeDone";
 
-/** The value kept under `WELCOME_DONE_KEY` when the first launch is over. */
+/** The value kept under a marker that is set. */
 const DONE = "true";
 
 /** The text kept under `key`, or `null` when there is none or the storage refuses to be read. */
@@ -37,16 +40,29 @@ function write(storage: Storage, key: string, value: string): void {
   }
 }
 
-/** The identifier of this device at the babyphone, or `null` if it never registered (or the value is not an id). */
-export function getPhoneId(storage: Storage): number | null {
-  const raw = read(storage, PHONE_ID_KEY);
-  // An identifier is a whole number from 1: nothing else was ever stored by `setPhoneId`.
-  return raw !== null && /^[1-9]\d*$/.test(raw) ? Number(raw) : null;
+/** Whether this device was paired at least once. */
+export function isPaired(storage: Storage): boolean {
+  return read(storage, PAIRED_KEY) === DONE;
 }
 
-/** Keeps the identifier that the babyphone gave to this device. */
-export function setPhoneId(storage: Storage, id: number): void {
-  write(storage, PHONE_ID_KEY, String(id));
+/** Remembers that this device was paired. */
+export function setPaired(storage: Storage): void {
+  write(storage, PAIRED_KEY, DONE);
+}
+
+/** Whether the babyphone has the push subscription of this device. */
+export function isSubscribed(storage: Storage): boolean {
+  return read(storage, SUBSCRIBED_KEY) === DONE;
+}
+
+/** Remembers that the babyphone registered the push subscription of this device. */
+export function setSubscribed(storage: Storage): void {
+  write(storage, SUBSCRIBED_KEY, DONE);
+}
+
+/** Forgets it: the babyphone removed this device, and its subscription with it. */
+export function clearSubscribed(storage: Storage): void {
+  write(storage, SUBSCRIBED_KEY, "");
 }
 
 /** The name of this device, or `null` if the parent never chose one. */

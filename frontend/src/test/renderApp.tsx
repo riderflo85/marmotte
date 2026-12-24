@@ -4,7 +4,7 @@ import { render } from "@testing-library/react";
 import { onTestFinished } from "vitest";
 
 import { createAppRouter } from "../router.tsx";
-import { provideOpening } from "../services.ts";
+import { pairing, provideOpening } from "../services.ts";
 import { OpeningController } from "../state/opening.ts";
 
 /**
@@ -31,6 +31,7 @@ export async function renderApp(
     queryClient,
     appUpdate: { isWaiting: () => false, apply: () => Promise.resolve() },
     resend: () => Promise.resolve(),
+    pairing,
     storage: window.localStorage,
   });
   provideOpening(opening);

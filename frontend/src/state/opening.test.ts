@@ -17,6 +17,7 @@ import { stubMatchMedia } from "../test/fakeMatchMedia.ts";
 import { stubDocumentVisibility } from "../test/fakePage.ts";
 import { renderApp } from "../test/renderApp.tsx";
 import { makeState } from "../test/stateFixture.ts";
+import { PairingStore } from "./pairing.ts";
 import { OpeningController, openingTarget, REOPEN_AFTER_MS } from "./opening.ts";
 
 /** The babyphone in the sieste: in service, whatever it shows. */
@@ -59,7 +60,26 @@ describe("openingTarget", () => {
     // GIVEN where the app is, whether the first launch is over, and the state (or none)
     // WHEN the opening looks for where to go
     // THEN it gives the target of the rules of the design
-    expect(openingTarget({ path: input.path, welcomeDone: input.welcomeDone, state: input.state })).toBe(input.target);
+    const { path, welcomeDone, state, target } = input;
+    expect(openingTarget({ path, welcomeDone, state, pairing: "unknown", wasPaired: false })).toBe(target);
+  });
+
+  it.each([
+    // Removed: the screen that says so, even from the live; a device never paired goes to the first launch.
+    { path: "/", pairing: "unpaired", wasPaired: true, target: "/unpaired" },
+    { path: "/live", pairing: "unpaired", wasPaired: true, target: "/unpaired" },
+    { path: "/unpaired", pairing: "unpaired", wasPaired: true, target: null },
+    { path: "/", pairing: "unpaired", wasPaired: false, target: "/welcome" },
+    { path: "/live", pairing: "unpaired", wasPaired: false, target: "/welcome" },
+    { path: "/welcome", pairing: "unpaired", wasPaired: false, target: null },
+    // The parent is pairing the device again: the app does not pull them back.
+    { path: "/welcome", pairing: "unpaired", wasPaired: true, target: null },
+    // Not known yet: the usual rules.
+    { path: "/live", pairing: "unknown", wasPaired: true, target: null },
+  ] as const)("$path, $pairing, paired before: $wasPaired gives $target", ({ path, pairing, wasPaired, target }) => {
+    // GIVEN a sieste, and what the app knows of the pairing
+    // WHEN the opening looks for where to go, THEN
+    expect(openingTarget({ path, welcomeDone: true, state: IN_SERVICE, pairing, wasPaired })).toBe(target);
   });
 
   it("a babyphone that restarts in a sieste is in service", () => {
@@ -68,7 +88,7 @@ describe("openingTarget", () => {
 
     // WHEN the app opens on the state
     // THEN the target is the live: the service counts, not the mode
-    expect(openingTarget({ path: "/", welcomeDone: true, state })).toBe("/live");
+    expect(openingTarget({ path: "/", welcomeDone: true, state, pairing: "paired", wasPaired: true })).toBe("/live");
   });
 });
 
@@ -93,6 +113,7 @@ async function openingAt(
     apply?: () => Promise<void>;
     storage?: Storage | null;
     queryClient?: QueryClient;
+    pairing?: PairingStore;
   } = {},
 ) {
   const { read = OUT_OF_SERVICE, welcomeDone = true, waiting = false } = options;
@@ -127,7 +148,9 @@ async function openingAt(
   const clock = { now: 1_000_000 };
   const apply = vi.fn(options.apply ?? (() => Promise.resolve()));
   const resend = vi.fn(options.resend ?? (() => Promise.resolve()));
+  const pairing = options.pairing ?? new PairingStore(localStorage);
   const opening = new OpeningController({
+    pairing,
     router,
     queryClient,
     appUpdate: { isWaiting: () => waiting, apply },
@@ -135,10 +158,59 @@ async function openingAt(
     storage: options.storage === undefined ? localStorage : options.storage,
     now: () => clock.now,
   });
-  return { opening, router, queryClient, reads, clock, apply, resend, release };
+  return { opening, router, queryClient, reads, clock, apply, resend, release, pairing };
 }
 
 describe("OpeningController.open", () => {
+  it("the state is read once when the app opens on the live", async () => {
+    // GIVEN an alert that opens the live of a babyphone that never answers
+    const { opening, reads } = await openingAt("/live", { read: "never" });
+
+    // WHEN the app opens
+    await opening.open();
+
+    // THEN the opening is over without the answer (the live does not wait), and the state was asked for once
+    await vi.waitFor(() => expect(reads.count).toBe(1));
+  });
+
+  it("a state that answers marks the device paired", async () => {
+    // GIVEN an app that does not know yet
+    const { opening, pairing } = await openingAt("/", { read: OUT_OF_SERVICE });
+
+    // WHEN the app opens
+    await opening.open();
+
+    // THEN
+    expect(pairing.snapshot()).toBe("paired");
+  });
+
+  it("the first launch of a removed device is not left for the state", async () => {
+    // GIVEN a parent pairing the device again, the welcome already over once
+    const { opening, pairing, router } = await openingAt("/welcome", { read: "error" });
+    pairing.markUnpaired();
+
+    // WHEN the app opens
+    await opening.open();
+
+    // THEN they stay there
+    expect(router.state.location.pathname).toBe("/welcome");
+  });
+
+  it("an answer that arrives after a removal does not pair the device again", async () => {
+    // GIVEN a read of the state that is not over
+    const { opening, pairing, router, release } = await openingAt("/", { read: "deferred" });
+    const opened = opening.open();
+
+    // WHEN the device is removed meanwhile, then the old answer arrives
+    pairing.markUnpaired();
+    release();
+    await opened;
+
+    // THEN the device stays unpaired, and the app does not go to the live
+    expect(pairing.snapshot()).toBe("unpaired");
+    expect(router.state.location.pathname).not.toBe("/live");
+  });
+
   it("opening never leaves /live", async () => {
     // GIVEN an alert that was touched while the app was open on another screen: the window is on the live, and the
     // babyphone is out of service (the sieste ended since)
@@ -158,9 +230,9 @@ describe("OpeningController.open", () => {
     // WHEN the opening applies its rule
     await opening.open();
 
-    // THEN the live stays (the baby comes first), and the state was not even read
+    // THEN the live stays (the baby comes first), and the state is read for the pairing alone
     expect(router.state.location.pathname).toBe("/live");
-    expect(reads.count).toBe(0);
+    await vi.waitFor(() => expect(reads.count).toBe(1));
   });
 
   it("launch in service goes to the live", async () => {
@@ -260,7 +332,7 @@ describe("OpeningController.open", () => {
   });
 
   it("first launch goes to welcome", async () => {
-    // GIVEN a device whose first launch is not over (and no route for the state: the test fails if it is read)
+    // GIVEN a device whose first launch is not over
     const { opening, router, reads } = await openingAt("/", { welcomeDone: false });
 
     // WHEN the app opens
@@ -268,7 +340,7 @@ describe("OpeningController.open", () => {
 
     // THEN the welcome shows at once, without waiting for the babyphone
     expect(router.state.location.pathname).toBe("/welcome");
-    expect(reads.count).toBe(0);
+    await vi.waitFor(() => expect(reads.count).toBe(1));
   });
 
   it("a device that cannot keep anything does not go to the welcome for ever", async () => {
@@ -421,13 +493,14 @@ describe("OpeningController.open", () => {
     // GIVEN the app on the live, the babyphone in service
     const { opening, router, reads } = await openingAt("/live", { read: IN_SERVICE });
     await opening.open();
+    await vi.waitFor(() => expect(reads.count).toBe(1));
 
     // WHEN the parent goes to the state by the nav bar
     await router.navigate({ to: "/" });
 
-    // THEN the state shows and stays: only an opening sends to the live
+    // THEN the state shows and stays: only an opening sends to the live, and nothing else was read
     expect(router.state.location.pathname).toBe("/");
-    expect(reads.count).toBe(0);
+    expect(reads.count).toBe(1);
   });
 });
 
@@ -554,7 +627,12 @@ describe("the opening on the screens of the app", () => {
     stubLive({ "GET /api/state": { body: IN_SERVICE } });
     setWelcomeDone(localStorage);
     const { queryClient, opening, router } = await renderApp("/");
-    const stopMonitor = startConnectionMonitor({ stream: stateStream, alarm, queryClient });
+    const stopMonitor = startConnectionMonitor({
+      stream: stateStream,
+      alarm,
+      queryClient,
+      pairing: new PairingStore(null),
+    });
     onTestFinished(() => {
       stopMonitor();
       // The alarm of the app is shared by the tests of this file: armed again, quiet, out of service.

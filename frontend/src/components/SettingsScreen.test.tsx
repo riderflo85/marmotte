@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PreferencesOut, StateOut } from "../api/generated";
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
-import { getDeviceName, setDeviceName, setPhoneId } from "../device/identity.ts";
+import { getDeviceName, setDeviceName, setSubscribed } from "../device/identity.ts";
 import { captureInstallPrompt } from "../device/install.ts";
 import type { Platform } from "../device/platform.ts";
 import { type FakeRoute, useFakeApi } from "../test/fakeApi.ts";
@@ -105,7 +105,7 @@ async function renderWithPush(
 /** A browser that can do Web Push, whose permission is granted (the babyphone knows this device as the phone 7). */
 function enabledDevice(options: FakePushOptions = {}) {
   const push = makeFakePush({ permission: "granted", existing: fakeSubscription(), ...options });
-  setPhoneId(localStorage, 7);
+  setSubscribed(localStorage);
   return push;
 }
 
@@ -398,22 +398,6 @@ describe("SettingsScreen, this device", () => {
     expect(screen.getByRole("button", { name: "Enregistrer le nom" })).toBeDisabled();
   });
 
-  it("renaming a device that the babyphone does not know only keeps the name here", async () => {
-    // GIVEN a device without identifier (no route for a change: a request would fail the test)
-    await renderWithPush(makeFakePush());
-    // AND the screen tells what a name is worth for now
-    expect(screen.getByText(/le nom est seulement gardé ici/)).toBeInTheDocument();
-
-    // WHEN the parent gives the device another name
-    type(screen.getByLabelText("Nom de l'appareil"), "Chambre");
-    await press(screen.getByRole("button", { name: "Enregistrer le nom" }));
-
-    // THEN the device keeps the name, and the screen does not say that the babyphone has it
-    expect(await screen.findByText("Nom enregistré sur cet appareil.")).toBeInTheDocument();
-    expect(getDeviceName(localStorage)).toBe("Chambre");
-    expect(screen.queryByText("Nom enregistré.")).not.toBeInTheDocument();
-  });
-
   it.each<[string, FakeRoute, RegExp]>([
     ["does not answer", () => Promise.reject(new TypeError("Failed to fetch")), /ne répond pas/],
     ["fails", { status: 500, body: { detail: "Server error." } }, /Le nom n'a pas pu être changé/],
@@ -448,12 +432,19 @@ describe("SettingsScreen, this device", () => {
     expect(screen.queryByText("Nom enregistré.")).not.toBeInTheDocument();
   });
 
-  it("a device that the babyphone knows has no hint under its name", async () => {
-    // GIVEN a device that has an identifier at the babyphone
-    await renderWithPush(enabledDevice());
+  it("a babyphone that cannot say which device this is changes nothing", async () => {
+    // GIVEN a babyphone that does not give its nest (no route for a change: a request would fail the test)
+    await renderWithPush(makeFakePush(), {
+      routes: { "GET /api/nest": () => Promise.reject(new TypeError("Failed to fetch")) },
+    });
 
-    // THEN there is no hint under the name
-    expect(screen.queryByText(/le nom est seulement gardé ici/)).not.toBeInTheDocument();
+    // WHEN the parent gives the device another name
+    type(screen.getByLabelText("Nom de l'appareil"), "Chambre");
+    await press(screen.getByRole("button", { name: "Enregistrer le nom" }));
+
+    // THEN the screen says why, and nothing is kept
+    expect(await screen.findByRole("alert")).toHaveTextContent(/ne répond pas/);
+    expect(getDeviceName(localStorage)).toBeNull();
   });
 
   it.each([

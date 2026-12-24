@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 
 import { CameraStatus } from "../api/generated";
 import { usePageVisible } from "../connection/hooks.ts";
-import { useBabyphoneState } from "../state/hooks.ts";
+import { useBabyphoneState, usePairing } from "../state/hooks.ts";
 import { defaultLiveDeps, LiveSession, type LiveSnapshot } from "./session.ts";
 
 /** What a screen needs to show a live: its snapshot and a way to hear of its changes (a `LiveSession` has both). */
@@ -39,7 +39,10 @@ export function useLiveSession(active: boolean): LiveSession {
   // `defaultLiveDeps()`: the connection and the stream of the browser, and the relay of the babyphone.
   const [session] = useState(() => new LiveSession(defaultLiveDeps()));
   const visible = usePageVisible();
-  const open = active && visible;
+  const removed = usePairing() === "unpaired";
+  // A removed device has no live, at once: the screen that replaces this one may take time, or never load on a bad
+  // network, and the image and the sound go from go2rtc to the phone, past the refusals of the API.
+  const open = active && visible && !removed;
   useEffect(() => {
     if (!open) {
       return;

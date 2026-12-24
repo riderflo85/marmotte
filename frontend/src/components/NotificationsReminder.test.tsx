@@ -8,7 +8,7 @@ import {
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { setPhoneId } from "../device/identity.ts";
+import { setSubscribed } from "../device/identity.ts";
 import { enableNotifications, type PushEnv } from "../device/notifications.ts";
 import { useFakeApi } from "../test/fakeApi.ts";
 import { makeFakePush, pushRoutes } from "../test/fakePush.ts";
@@ -27,7 +27,7 @@ async function renderReminder(env: PushEnv) {
 }
 
 describe("NotificationsReminder", () => {
-  it("is a discreet link to the settings while the device has no id", async () => {
+  it("is a discreet link to the settings while the device is not registered", async () => {
     // GIVEN a device whose permission is granted, but that the babyphone never registered
     const { env } = makeFakePush({ permission: "granted" });
 
@@ -40,9 +40,9 @@ describe("NotificationsReminder", () => {
   });
 
   it.each([["default"], ["denied"]] as const)("is shown when the permission is %s", async (permission) => {
-    // GIVEN a device that has an id, and a permission that is not granted
+    // GIVEN a registered device, and a permission that is not granted
     const { env } = makeFakePush({ permission });
-    setPhoneId(localStorage, 3);
+    setSubscribed(localStorage);
 
     // WHEN the reminder shows
     await renderReminder(env);
@@ -62,10 +62,10 @@ describe("NotificationsReminder", () => {
     expect(await screen.findByRole("link")).toHaveAttribute("href", "/settings");
   });
 
-  it("is not shown when the permission is granted and the device has an id", async () => {
+  it("is not shown when the permission is granted and the babyphone has its subscription", async () => {
     // GIVEN a device whose notifications are on
     const { env } = makeFakePush({ permission: "granted" });
-    setPhoneId(localStorage, 3);
+    setSubscribed(localStorage);
 
     // WHEN the reminder shows
     await renderReminder(env);
@@ -84,7 +84,7 @@ describe("NotificationsReminder", () => {
 
     // WHEN the notifications get switched on (by the panel of the settings, for instance)
     await act(async () => {
-      expect(await enableNotifications(env)).toEqual({ ok: true, phoneId: 7 });
+      expect(await enableNotifications(env)).toEqual({ ok: true });
     });
 
     // THEN the reminder is gone

@@ -1,8 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 
+import { getState } from "./api/generated";
 import { AlarmController } from "./connection/alarm.ts";
 import { WebAudioAlarmPlayer } from "./connection/webAudioAlarm.ts";
+import { deviceStorage } from "./device/storage.ts";
 import type { OpeningController } from "./state/opening.ts";
+import { PairingStore } from "./state/pairing.ts";
 import { StateStream } from "./state/stateStream.ts";
 
 /**
@@ -27,7 +30,14 @@ export const queryClient = new QueryClient({
  * The follower of the state of the babyphone: it reads the stream of states and writes each one into `queryClient`.
  * Created here, started by `main.tsx` at launch: building it opens nothing.
  */
-export const stateStream = new StateStream(queryClient);
+export const stateStream = new StateStream(queryClient, {
+  checkPairing: async () => {
+    await getState({ throwOnError: true });
+  },
+});
+
+/** What the app knows of the pairing of this device; `main.tsx` acts on its changes (`followPairing`). */
+export const pairing = new PairingStore(deviceStorage());
 
 /**
  * What rings the alarm on this device: beeps by Web Audio and a vibration. Building it makes no sound and creates no

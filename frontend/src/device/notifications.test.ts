@@ -4,7 +4,7 @@ import { REQUEST_TIMEOUT_MS } from "../api/client.ts";
 import { getVapidKeyOptions } from "../api/generated/@tanstack/react-query.gen";
 import { fakeSubscription, makeFakePush, pushRoutes, VAPID_KEY, VAPID_KEY_BYTES } from "../test/fakePush.ts";
 import { type FakeRoute, useFakeApi } from "../test/fakeApi.ts";
-import { getPhoneId, setPhoneId } from "./identity.ts";
+import { isSubscribed, setSubscribed } from "./identity.ts";
 import {
   enableNotifications,
   notificationsEnabled,
@@ -90,25 +90,25 @@ describe("pushSupport", () => {
 });
 
 describe("notificationsEnabled", () => {
-  it("needs the permission and a phone id", () => {
+  it("needs the permission and a registration at the babyphone", () => {
     // GIVEN a browser where the permission is granted
     const { env } = makeFakePush({ permission: "granted" });
 
-    // WHEN the babyphone has not given an id yet
+    // WHEN the babyphone has not registered it yet
     // THEN the notifications are not enabled
     expect(notificationsEnabled(env)).toBe(false);
 
     // WHEN it has
-    setPhoneId(localStorage, 4);
+    setSubscribed(localStorage);
 
     // THEN they are
     expect(notificationsEnabled(env)).toBe(true);
   });
 
-  it("is not enabled when the permission is not granted, whatever the id", () => {
-    // GIVEN a phone id and a permission that is not granted
+  it("is not enabled when the permission is not granted, even once registered", () => {
+    // GIVEN a registration and a permission that is not granted
     const { env } = makeFakePush({ permission: "denied" });
-    setPhoneId(localStorage, 4);
+    setSubscribed(localStorage);
 
     // WHEN it is asked for
     // THEN the notifications are not enabled
@@ -117,7 +117,7 @@ describe("notificationsEnabled", () => {
 });
 
 describe("enableNotifications", () => {
-  it("enables: asks, subscribes with the key, sends endpoint and keys, stores the phone id", async () => {
+  it("enables: asks, subscribes with the key, sends endpoint and keys, remembers the registration", async () => {
     // GIVEN a browser that can subscribe and a babyphone that registers it as the phone 7
     const requests: Request[] = [];
     useFakeApi({
@@ -138,9 +138,9 @@ describe("enableNotifications", () => {
       endpoint: "https://push.example/abc",
       keys: { p256dh: "P256DH-KEY", auth: "AUTH-KEY" },
     });
-    // AND the id it answered is kept by the device
-    expect(result).toEqual({ ok: true, phoneId: 7 });
-    expect(getPhoneId(localStorage)).toBe(7);
+    // AND the device remembers the registration
+    expect(result).toEqual({ ok: true });
+    expect(isSubscribed(localStorage)).toBe(true);
   });
 
   it("asks the permission before anything else, in the gesture", async () => {
@@ -169,7 +169,7 @@ describe("enableNotifications", () => {
     // THEN it is a refusal of the permission: nothing was subscribed, sent or kept
     expect(result).toEqual({ ok: false, reason: "denied" });
     expect(subscribe).not.toHaveBeenCalled();
-    expect(getPhoneId(localStorage)).toBeNull();
+    expect(isSubscribed(localStorage)).toBe(false);
   });
 
   it("a prompt closed without an answer counts as denied", async () => {
@@ -196,9 +196,9 @@ describe("enableNotifications", () => {
     // WHEN the notifications are enabled
     const result = await enableNotifications(env);
 
-    // THEN the babyphone refused this browser, and the device keeps no id
+    // THEN the babyphone refused this browser, and the device does not count as registered
     expect(result).toEqual({ ok: false, reason: "refused-by-babyphone" });
-    expect(getPhoneId(localStorage)).toBeNull();
+    expect(isSubscribed(localStorage)).toBe(false);
   });
 
   it.each<[string, FakeRoute]>([
@@ -217,7 +217,7 @@ describe("enableNotifications", () => {
 
     // THEN the result says the babyphone failed (to try again), not that the browser is refused
     expect(result).toEqual({ ok: false, reason: "babyphone-error" });
-    expect(getPhoneId(localStorage)).toBeNull();
+    expect(isSubscribed(localStorage)).toBe(false);
   });
 
   it.each<[string, FakeRoute]>([
@@ -243,7 +243,7 @@ describe("enableNotifications", () => {
     const { env } = makeFakePush();
 
     // WHEN the notifications are enabled
-    // THEN no id was given: the babyphone did not register the device
+    // THEN the babyphone did not register the device
     expect(await enableNotifications(env)).toEqual({ ok: false, reason: "babyphone-error" });
   });
 
@@ -260,7 +260,7 @@ describe("enableNotifications", () => {
     // WHEN the notifications are enabled
     // THEN the result says the babyphone did not answer
     expect(await enableNotifications(env)).toEqual({ ok: false, reason: "unreachable" });
-    expect(getPhoneId(localStorage)).toBeNull();
+    expect(isSubscribed(localStorage)).toBe(false);
   });
 
   it("a 502 from nginx is an unreachable babyphone: the web service is stopped", async () => {
@@ -274,7 +274,7 @@ describe("enableNotifications", () => {
     // WHEN the notifications are enabled
     // THEN the result says the babyphone did not answer (not that it failed to register the device)
     expect(await enableNotifications(env)).toEqual({ ok: false, reason: "unreachable" });
-    expect(getPhoneId(localStorage)).toBeNull();
+    expect(isSubscribed(localStorage)).toBe(false);
   });
 
   it("an unreachable babyphone when the key is asked for", async () => {
@@ -302,7 +302,7 @@ describe("enableNotifications", () => {
     // WHEN the notifications are enabled
     // THEN nothing was sent, and the result says the browser cannot
     expect(await enableNotifications(env)).toEqual({ ok: false, reason: "unsupported" });
-    expect(getPhoneId(localStorage)).toBeNull();
+    expect(isSubscribed(localStorage)).toBe(false);
   });
 
   it("a subscribe that the browser refuses for lack of permission is denied", async () => {
@@ -375,7 +375,7 @@ describe("enableNotifications", () => {
     const result = await enableNotifications(env);
 
     // THEN that subscription is the one sent, and no new one was made
-    expect(result).toEqual({ ok: true, phoneId: 9 });
+    expect(result).toEqual({ ok: true });
     expect(subscribe).not.toHaveBeenCalled();
     expect(existing.unsubscribe).not.toHaveBeenCalled();
   });
@@ -430,9 +430,9 @@ describe("enableNotifications", () => {
     // WHEN the notifications are enabled
     const result = await enableNotifications({ ...env, storage: null });
 
-    // THEN it works, but the device keeps no id
-    expect(result).toEqual({ ok: true, phoneId: 5 });
-    expect(getPhoneId(localStorage)).toBeNull();
+    // THEN it works, but the device does not count as registered
+    expect(result).toEqual({ ok: true });
+    expect(isSubscribed(localStorage)).toBe(false);
   });
 });
 
@@ -580,7 +580,7 @@ describe("the key of the babyphone, preloaded before the tap", () => {
 
 describe("resendSubscription", () => {
   it("resend posts the current subscription silently", async () => {
-    // GIVEN a granted permission, a subscription the browser has, and a babyphone that gives the id 12
+    // GIVEN a granted permission, a subscription the browser has, and a babyphone that registers it
     const requests: Request[] = [];
     useFakeApi({
       ...pushRoutes(),
@@ -588,7 +588,7 @@ describe("resendSubscription", () => {
     });
     const existing = fakeSubscription({ endpoint: "https://push.example/current" });
     const { env, notification, subscribe } = makeFakePush({ permission: "granted", existing });
-    setPhoneId(localStorage, 7);
+    setSubscribed(localStorage);
 
     // WHEN the subscription is sent again
     const outcome = await resendSubscription(env);
@@ -604,8 +604,8 @@ describe("resendSubscription", () => {
     // AND nobody was asked, and no new subscription was made
     expect(notification.requestPermission).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();
-    // AND the id that the babyphone gave replaces the one of the device
-    expect(getPhoneId(localStorage)).toBe(12);
+    // AND the device still counts as registered
+    expect(isSubscribed(localStorage)).toBe(true);
   });
 
   it("resend makes a new subscription when the browser lost its own", async () => {
@@ -624,7 +624,7 @@ describe("resendSubscription", () => {
     // AND a new one was made with the key of the babyphone, and sent
     expect(subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: VAPID_KEY_BYTES });
     expect((await requests[0].json()).endpoint).toBe(created.toJSON().endpoint);
-    expect(getPhoneId(localStorage)).toBe(3);
+    expect(isSubscribed(localStorage)).toBe(true);
   });
 
   it.each([["default"], ["denied"]] as const)("resend is skipped without permission: %s", async (permission) => {
@@ -652,7 +652,7 @@ describe("resendSubscription", () => {
     await expect(resendSubscription(env)).resolves.toBe("skipped");
   });
 
-  it("resend says nothing when the babyphone cannot be reached, and keeps the old id", async () => {
+  it("resend says nothing when the babyphone cannot be reached, and still counts as registered", async () => {
     // GIVEN a babyphone that does not answer
     useFakeApi({
       "GET /api/notifications/vapid-key": () => {
@@ -660,13 +660,13 @@ describe("resendSubscription", () => {
       },
     });
     const { env } = makeFakePush({ permission: "granted", existing: fakeSubscription() });
-    setPhoneId(localStorage, 7);
+    setSubscribed(localStorage);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     // WHEN the subscription is sent again
     // THEN nothing is thrown, it says that it failed, and nothing is logged as a problem of the app
     await expect(resendSubscription(env)).resolves.toBe("failed");
-    expect(getPhoneId(localStorage)).toBe(7);
+    expect(isSubscribed(localStorage)).toBe(true);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -679,12 +679,12 @@ describe("resendSubscription", () => {
     // GIVEN a granted permission, and a babyphone that does not register the subscription
     useFakeApi({ ...pushRoutes(), "POST /api/notifications/subscriptions": route });
     const { env } = makeFakePush({ permission: "granted", existing: fakeSubscription() });
-    setPhoneId(localStorage, 7);
+    setSubscribed(localStorage);
 
     // WHEN the subscription is sent again
-    // THEN nothing is thrown, it says that it failed, and the device keeps its id
+    // THEN nothing is thrown, it says that it failed, and the device still counts as registered
     await expect(resendSubscription(env)).resolves.toBe("failed");
-    expect(getPhoneId(localStorage)).toBe(7);
+    expect(isSubscribed(localStorage)).toBe(true);
   });
 
   it("resend failed when the browser cannot subscribe", async () => {
@@ -726,18 +726,18 @@ describe("resendSubscription", () => {
 });
 
 describe("telling the screens that the notifications changed", () => {
-  it("enabling tells them once the device has its id", async () => {
+  it("enabling tells them once the device is registered", async () => {
     // GIVEN a screen that follows the notifications, and a babyphone that registers the phone 7
     useFakeApi(pushRoutes(7));
     const { env } = makeFakePush();
-    const listener = vi.fn(() => expect(getPhoneId(localStorage)).toBe(7));
+    const listener = vi.fn(() => expect(isSubscribed(localStorage)).toBe(true));
     const stop = subscribeToNotificationsChange(listener);
 
     // WHEN the notifications are enabled
     await enableNotifications(env);
     stop();
 
-    // THEN the screen was told, after the id was kept
+    // THEN the screen was told, after the registration was kept
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
@@ -757,8 +757,8 @@ describe("telling the screens that the notifications changed", () => {
 
     // THEN both went through, whatever the screen did
     expect(resent).toBe("sent");
-    expect(enabled).toEqual({ ok: true, phoneId: 7 });
-    expect(getPhoneId(localStorage)).toBe(7);
+    expect(enabled).toEqual({ ok: true });
+    expect(isSubscribed(localStorage)).toBe(true);
     warn.mockRestore();
   });
 
@@ -791,12 +791,12 @@ describe("telling the screens that the notifications changed", () => {
     await enableNotifications(env);
     stop();
 
-    // THEN the screen was not told: the device has no id
+    // THEN the screen was not told: the device is not registered
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it("sending the subscription again tells them too: the id may have changed", async () => {
-    // GIVEN a granted permission, and a babyphone that gives a new id
+  it("sending the subscription again tells them too", async () => {
+    // GIVEN a granted permission, and a babyphone that registers it
     useFakeApi(pushRoutes(12));
     const { env } = makeFakePush({ permission: "granted" });
     const listener = vi.fn();
@@ -806,7 +806,7 @@ describe("telling the screens that the notifications changed", () => {
     await resendSubscription(env);
     stop();
 
-    // THEN the screens that read the id were told
+    // THEN the screens that read it were told
     expect(listener).toHaveBeenCalledTimes(1);
   });
 });

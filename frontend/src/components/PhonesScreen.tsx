@@ -1,19 +1,23 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { failureText } from "../api/failureText.ts";
 import type { PhoneOut } from "../api/generated";
-import { patchPhoneMutation, takePhoneAlertsMutation } from "../api/generated/@tanstack/react-query.gen";
+import {
+  getNestOptions,
+  patchPhoneMutation,
+  takePhoneAlertsMutation,
+} from "../api/generated/@tanstack/react-query.gen";
 import { useBabyphoneSilent } from "../connection/hooks.ts";
-import { deviceStorage } from "../device/storage.ts";
 import { isLastRecipientInService } from "../state/babyphone.ts";
 import { useBabyphoneState, useStreamSnapshot } from "../state/hooks.ts";
 import { type BatchResult, turnAlertsOn } from "../state/recipients.ts";
 import { isOldState } from "../state/stateStream.ts";
 import styles from "./PhonesScreen.module.css";
 import { Switch } from "./Switch.tsx";
-import { useDevicePhoneId } from "./useDeviceNotifications.ts";
+import { useNotificationsEnabled } from "./useDeviceNotifications.ts";
+import { usePushEnv } from "./usePushEnv.ts";
 
 /** Why the last recipient of the alerts cannot stop, while the babyphone is in service (F-32). */
 const LAST_RECIPIENT_REASON =
@@ -22,12 +26,11 @@ const LAST_RECIPIENT_REASON =
 /** What a device that cannot receive the alerts any more has to do to get them back (F-37), said on the line of another device. */
 const INVALID_SUBSCRIPTION_HINT = "Ouvre Marmotte sur cet appareil pour les réactiver";
 
-/** Why « Je prends les alertes » is greyed on a device that has no identifier yet: the notifications are not on. */
-const TAKE_REASON_NO_ID = "Active les notifications de cet appareil pour recevoir les alertes";
+/** Why « Je prends les alertes » is greyed while the babyphone has not said which device this is. */
+const TAKE_REASON_UNKNOWN = "Le babyphone n'a pas encore dit quel est cet appareil.";
 
-/** Why it is greyed on a device whose identifier the list of the babyphone no longer has (its data were wiped). */
-const TAKE_REASON_UNKNOWN =
-  "Cet appareil n'est plus connu du babyphone : réactive ses notifications dans les Réglages.";
+/** Why it is greyed on a device whose notifications are not on. */
+const TAKE_REASON_OFF = "Active les notifications de cet appareil pour recevoir les alertes";
 
 /** Why it is greyed on a device whose own subscription the push service ended. */
 const TAKE_REASON_INVALID = "Les notifications de cet appareil ne marchent plus : réactive-les dans les Réglages.";
@@ -125,8 +128,8 @@ function PhoneRow({ phone, thisDevice, lastInService, busy, failure, onToggle }:
  * parent changes it:
  * - the switch of each device (`PATCH /api/phones/{id}`), greyed for the last recipient while the babyphone is in
  *   service (the same rule as the back's, `isLastRecipientInService`, and the refusal `last_recipient` has its text too);
- * - « Je prends les alertes » (F-33): this device becomes the only recipient, which needs the identifier that the babyphone
- *   gives once the notifications are on;
+ * - « Je prends les alertes » (F-33): this device becomes the only recipient, which needs a subscription that
+ *   works on this device;
  * - « Tous les appareils »: every device whose subscription is valid receives the alerts (one request per device).
  *
  * No answer is written into the cache of the state (the alarm reads there the state of the last contact): a change shows
@@ -136,9 +139,10 @@ export function PhonesScreen() {
   const { state } = useBabyphoneState();
   const unreachable = useBabyphoneSilent();
   const stream = useStreamSnapshot();
-  const [storage] = useState(deviceStorage);
-  // The identifier of this device follows the notifications: it comes when they are switched on.
-  const phoneId = useDevicePhoneId(storage);
+  // Which device this is comes from the nest, read again when the devices of the state change (`StateStream`).
+  // https://tanstack.com/query/latest/docs/framework/react/reference/useQuery
+  const phoneId = useQuery(getNestOptions()).data?.phone_id ?? null;
+  const enabled = useNotificationsEnabled(usePushEnv());
 
   // Each action is a mutation: its state (pending, failure) is what the screen reads.
   // https://tanstack.com/query/latest/docs/framework/react/reference/useMutation
@@ -168,15 +172,13 @@ export function PhonesScreen() {
     enableAll.reset();
     toggle.mutate({ path: { phone_id: phone.id }, body: { receives_alerts: receives } });
   };
-  // « Je prends les alertes » needs this device to be known by the babyphone, with a subscription that works.
-  const thisPhone = phoneId === null ? undefined : state.recipients.find((phone) => phone.id === phoneId);
+  // « Je prends les alertes » needs a subscription that works on this device.
+  const thisPhone = state.recipients.find((phone) => phone.id === phoneId);
   let takeReason: string | null = null;
-  if (phoneId === null) {
-    takeReason = TAKE_REASON_NO_ID;
-  } else if (thisPhone === undefined) {
+  if (thisPhone === undefined) {
     takeReason = TAKE_REASON_UNKNOWN;
   } else if (!thisPhone.subscription_valid) {
-    takeReason = TAKE_REASON_INVALID;
+    takeReason = enabled ? TAKE_REASON_INVALID : TAKE_REASON_OFF;
   }
   const takeAlerts = (): void => {
     if (takeReason === null) {
@@ -250,9 +252,10 @@ export function PhonesScreen() {
           </button>
           {takeReason !== null && (
             <p id={takeReasonId} className={styles.reason}>
-              {takeReason} {/* The notifications are switched on in the settings. */}
+              {takeReason}{" "}
+              {/* The notifications are switched on in the settings: they do nothing for a device not known yet. */}
               {/* https://tanstack.com/router/latest/docs/framework/react/api/router/linkComponent */}
-              <Link to="/settings">Aller aux réglages</Link>
+              {takeReason !== TAKE_REASON_UNKNOWN && <Link to="/settings">Aller aux réglages</Link>}
             </p>
           )}
         </div>

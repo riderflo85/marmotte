@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import type { StateOut } from "../api/generated";
 import { getStateOptions } from "../api/generated/@tanstack/react-query.gen";
-import { stateStream } from "../services.ts";
+import { pairing, stateStream } from "../services.ts";
+import type { PairingStatus } from "./pairing.ts";
 import type { StateStream, StreamSnapshot } from "./stateStream.ts";
 
 /**
@@ -49,4 +50,17 @@ export function useStreamSnapshot(stream: StateStream = stateStream): StreamSnap
   // `subscribe` is a method that needs its object: a function of its own, stable while the stream is the same.
   const subscribe = useCallback((listener: () => void) => stream.subscribe(listener), [stream]);
   return useSyncExternalStore(subscribe, () => stream.snapshot());
+}
+
+/**
+ * What the app knows of the pairing of this device (`PairingStore.snapshot`).
+ *
+ * https://react.dev/reference/react/useSyncExternalStore
+ */
+export function usePairing(): PairingStatus {
+  return useSyncExternalStore(subscribeToPairing, () => pairing.snapshot());
+}
+
+function subscribeToPairing(listener: () => void): () => void {
+  return pairing.subscribe(listener);
 }

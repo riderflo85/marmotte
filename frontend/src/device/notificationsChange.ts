@@ -1,11 +1,11 @@
 /*
- * What tells the screens that the notifications of this device changed: the identifier the babyphone gave it (set when
- * the notifications are switched on, and again when the subscription is sent again). The permission and the identifier
+ * What tells the screens that the notifications of this device changed: the babyphone registered its subscription, or
+ * removed the device. The permission and that marker
  * live in the browser and in the storage, which tell nobody when they change; a screen that reads them (the reminder, the
  * list of the phones) reads them again when it is told here, so that it never shows what is no longer true.
  */
 
-/** The parties to tell: the screens that read whether the notifications are on, or the identifier of this device. */
+/** The parties to tell: the screens that read whether the notifications are on. */
 const listeners = new Set<() => void>();
 
 /**

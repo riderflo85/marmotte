@@ -11,8 +11,9 @@ import { resendSubscription } from "./device/notifications.ts";
 import { deviceStorage } from "./device/storage.ts";
 import { appUpdate, registerAppServiceWorker } from "./pwa/update.ts";
 import { createAppRouter } from "./router.tsx";
-import { alarm, alarmPlayer, provideOpening, queryClient, stateStream } from "./services.ts";
+import { alarm, alarmPlayer, pairing, provideOpening, queryClient, stateStream } from "./services.ts";
 import { OpeningController } from "./state/opening.ts";
+import { followPairing } from "./state/pairing.ts";
 import "./styles/variables.css";
 import "./styles/base.css";
 
@@ -44,7 +45,7 @@ stateStream.start();
 // touch of the parent: the first touch unlocks it. The monitor feeds the alarm every second, and restarts the silence
 // clock of the stream when the app comes back to the front: it starts after the stream.
 installAudioUnlock(alarmPlayer);
-startConnectionMonitor({ stream: stateStream, alarm, queryClient });
+startConnectionMonitor({ stream: stateStream, alarm, queryClient, pairing });
 
 const router = createAppRouter(queryClient);
 
@@ -52,10 +53,13 @@ const router = createAppRouter(queryClient);
 // app goes to the live if the babyphone is in service (or to the welcome, the first time). It needs the router, so it
 // is built here and handed to the screens that apply it too (the end of the first launch).
 const storage = deviceStorage();
+// Before any answer can come: it hears the refusals of a removed device, stops the stream and shows the screen.
+followPairing({ pairing, stream: stateStream, queryClient, router, storage });
 const opening = new OpeningController({
   router,
   queryClient,
   appUpdate,
+  pairing,
   // The opening does not read what the resend came to: nothing is shown to the parent at the opening.
   resend: async () => {
     await resendSubscription();

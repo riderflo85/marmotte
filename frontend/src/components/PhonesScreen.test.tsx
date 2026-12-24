@@ -1,13 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { PhoneOut, StateOut } from "../api/generated";
-import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
-import { setPhoneId } from "../device/identity.ts";
-import { notifyNotificationsChanged } from "../device/notificationsChange.ts";
+import { getNestQueryKey, getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { setSubscribed } from "../device/identity.ts";
 import type { FakeRoute } from "../test/fakeApi.ts";
 import { renderAppWithState } from "../test/renderAppWithState.tsx";
-import { makePhone, makeState } from "../test/stateFixture.ts";
+import { makeNest, makePhone, makeState } from "../test/stateFixture.ts";
 import { streamBrings, streamIs } from "../test/stream.ts";
 
 /** What the babyphone refuses with: the body of the API (a sentence and a code), as a 409. */
@@ -38,10 +37,21 @@ function recording(sent: Sent[], key: string, answer: (body: unknown) => Respons
   };
 }
 
-/** Renders the phones screen of a babyphone in the state `state`, with the routes the babyphone answers. */
-async function renderPhones(state: StateOut | null, routes: Record<string, FakeRoute> = {}) {
-  const rendered = await renderAppWithState(state, { path: "/phones", routes });
+/**
+ * Renders the phones screen of a babyphone in the state `state`, with the routes the babyphone answers; `me` is the
+ * identifier of this device (none of the list by default).
+ */
+async function renderPhones(state: StateOut | null, routes: Record<string, FakeRoute> = {}, me = 99) {
+  const rendered = await renderAppWithState(state, {
+    path: "/phones",
+    routes: { "GET /api/nest": { body: makeNest({ phone_id: me }) }, ...routes },
+  });
   await screen.findByRole("heading", { level: 1, name: "Téléphones" });
+  if (state !== null) {
+    await waitFor(() => expect(rendered.queryClient.getQueryData(getNestQueryKey())).toBeDefined());
+    // Query tells its observers on the next turn of the event loop.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  }
   return rendered;
 }
 
@@ -102,10 +112,9 @@ describe("PhonesScreen", () => {
 
   it("marks this device", async () => {
     // GIVEN a device that the babyphone gave the identifier 2
-    setPhoneId(localStorage, 2);
 
     // WHEN the screen shows the list
-    await renderPhones(makeState({ recipients: [SALON, CHAMBRE] }));
+    await renderPhones(makeState({ recipients: [SALON, CHAMBRE] }), {}, 2);
 
     // THEN only the line of this device says so
     expect(within(rowOf("Chambre")).getByText("(cet appareil)")).toBeInTheDocument();
@@ -202,10 +211,16 @@ describe("PhonesScreen", () => {
   });
 
   it("an invalid subscription on this device leads to the settings, where the notifications are switched on again", async () => {
-    // GIVEN this device is the phone 2, and the push service ended its subscription
-    setPhoneId(localStorage, 2);
+    // GIVEN this device is the phone 2, its notifications on here, and the push service ended its subscription
+    vi.stubGlobal("Notification", { permission: "granted" });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    setSubscribed(localStorage);
     await renderPhones(
       makeState({ recipients: [SALON, makePhone({ id: 2, name: "Chambre", subscription_valid: false })] }),
+      {},
+      2,
     );
 
     // THEN its line has the badge, and a link to the settings instead of the advice to open the app on it
@@ -220,14 +235,17 @@ describe("PhonesScreen", () => {
 
   it("take the alerts uses this device", async () => {
     // GIVEN this device is the phone 2 of the babyphone, and the babyphone accepts
-    setPhoneId(localStorage, 2);
     const sent: Sent[] = [];
     const state = makeState({ recipients: [SALON, CHAMBRE] });
-    const { queryClient } = await renderPhones(state, {
-      "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () =>
-        Response.json([{ ...SALON, receives_alerts: false }, CHAMBRE]),
-      ),
-    });
+    const { queryClient } = await renderPhones(
+      state,
+      {
+        "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () =>
+          Response.json([{ ...SALON, receives_alerts: false }, CHAMBRE]),
+        ),
+      },
+      2,
+    );
 
     // WHEN the parent takes the alerts
     const take = screen.getByRole("button", { name: "Je prends les alertes" });
@@ -241,11 +259,14 @@ describe("PhonesScreen", () => {
   });
 
   it("take the alerts is greyed without notifications", async () => {
-    // GIVEN a device that never registered at the babyphone: it has no identifier
+    // GIVEN this device, which the babyphone has no subscription of
+    const me = makePhone({ id: 2, name: "Chambre", subscription_valid: false });
     const sent: Sent[] = [];
-    await renderPhones(makeState({ recipients: [SALON] }), {
-      "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () => Response.json([])),
-    });
+    await renderPhones(
+      makeState({ recipients: [SALON, me] }),
+      { "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () => Response.json([])) },
+      2,
+    );
 
     // THEN the button is greyed, and the reason is read with it
     const take = screen.getByRole("button", { name: "Je prends les alertes" });
@@ -261,21 +282,23 @@ describe("PhonesScreen", () => {
     expect(sent).toEqual([]);
   });
 
-  it("take the alerts is greyed when the babyphone no longer knows this device", async () => {
-    // GIVEN a device with an identifier that the list of the babyphone does not have (its data were wiped)
-    setPhoneId(localStorage, 9);
+  it("take the alerts is greyed while the list does not have this device", async () => {
+    // GIVEN a device that the list of the babyphone does not have yet
     const sent: Sent[] = [];
-    await renderPhones(makeState({ recipients: [SALON] }), {
-      "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () => Response.json([])),
-    });
+    await renderPhones(
+      makeState({ recipients: [SALON] }),
+      {
+        "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () => Response.json([])),
+      },
+      9,
+    );
 
-    // THEN the button is greyed, and the reason is read with it, with the way to the settings
+    // THEN the button is greyed, and the reason is read with it, alone
     const take = screen.getByRole("button", { name: "Je prends les alertes" });
     expect(take).toBeDisabled();
-    expect(take).toHaveAccessibleDescription(
-      /Cet appareil n'est plus connu du babyphone : réactive ses notifications dans les Réglages\./,
-    );
-    expect(screen.getByRole("link", { name: "Aller aux réglages" })).toHaveAttribute("href", "/settings");
+    expect(take).toHaveAccessibleDescription(/Le babyphone n'a pas encore dit quel est cet appareil\./);
+    // AND no way to the settings, which could not help
+    expect(screen.queryByRole("link", { name: "Aller aux réglages" })).not.toBeInTheDocument();
     // AND this device is not marked in the list
     expect(screen.queryByText("(cet appareil)")).not.toBeInTheDocument();
 
@@ -287,14 +310,19 @@ describe("PhonesScreen", () => {
   });
 
   it("take the alerts is greyed when the subscription of this device no longer works", async () => {
-    // GIVEN this device is the phone 2, and the push service ended its subscription
-    setPhoneId(localStorage, 2);
+    // GIVEN this device is the phone 2, its notifications on here, and the push service ended its subscription
+    vi.stubGlobal("Notification", { permission: "granted" });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    setSubscribed(localStorage);
     const sent: Sent[] = [];
     await renderPhones(
       makeState({ recipients: [SALON, makePhone({ id: 2, name: "Chambre", subscription_valid: false })] }),
       {
         "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () => Response.json([])),
       },
+      2,
     );
 
     // THEN the button is greyed, and the reason is read with it, with the way to the settings
@@ -313,20 +341,17 @@ describe("PhonesScreen", () => {
   });
 
   it("take the alerts follows the notifications of this device when they come on", async () => {
-    // GIVEN a screen shown before this device was registered
-    await renderPhones(makeState({ recipients: [SALON, CHAMBRE] }));
+    // GIVEN this device, whose notifications are not on yet
+    const without = makePhone({ id: 2, name: "Chambre", subscription_valid: false });
+    const { queryClient } = await renderPhones(makeState({ recipients: [SALON, without] }), {}, 2);
     const take = screen.getByRole("button", { name: "Je prends les alertes" });
     expect(take).toBeDisabled();
 
-    // WHEN the babyphone gives this device its identifier (the notifications were just switched on)
-    await act(async () => {
-      setPhoneId(localStorage, 2);
-      notifyNotificationsChanged();
-    });
+    // WHEN the babyphone has its subscription
+    await streamBrings(queryClient, makeState({ recipients: [SALON, CHAMBRE] }));
 
     // THEN the button is free, and this device is marked
     expect(take).toBeEnabled();
-    expect(screen.queryByText(/Active les notifications de cet appareil/)).not.toBeInTheDocument();
     expect(within(rowOf("Chambre")).getByText("(cet appareil)")).toBeInTheDocument();
   });
 
@@ -487,10 +512,13 @@ describe("PhonesScreen", () => {
 
   it("a refusal of taking the alerts shows its text", async () => {
     // GIVEN this device is in the list, but the babyphone refuses when the request comes: it lost its notifications
-    setPhoneId(localStorage, 1);
-    await renderPhones(makeState({ recipients: [SALON] }), {
-      "POST /api/phones/take-alerts": { status: 409, body: { detail: "Refused.", code: "last_recipient" } },
-    });
+    await renderPhones(
+      makeState({ recipients: [SALON] }),
+      {
+        "POST /api/phones/take-alerts": { status: 409, body: { detail: "Refused.", code: "last_recipient" } },
+      },
+      1,
+    );
 
     // WHEN the parent takes the alerts
     await press(screen.getByRole("button", { name: "Je prends les alertes" }));
@@ -501,11 +529,14 @@ describe("PhonesScreen", () => {
 
   it("a new action starts clean: the failure of the previous one is gone", async () => {
     // GIVEN a failed change of a switch
-    setPhoneId(localStorage, 1);
-    await renderPhones(makeState({ recipients: [SALON, CHAMBRE] }), {
-      "PATCH /api/phones/2": LAST_RECIPIENT_REFUSAL,
-      "POST /api/phones/take-alerts": { body: [] },
-    });
+    await renderPhones(
+      makeState({ recipients: [SALON, CHAMBRE] }),
+      {
+        "PATCH /api/phones/2": LAST_RECIPIENT_REFUSAL,
+        "POST /api/phones/take-alerts": { body: [] },
+      },
+      1,
+    );
     await press(switchOf("Chambre"));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
 

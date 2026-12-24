@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   ApiRefusal,
@@ -6,6 +6,7 @@ import {
   fetchWithTimeout,
   GatewayError,
   isUnreachable,
+  onNotPaired,
   REQUEST_TIMEOUT_MS,
 } from "./client.ts";
 import { createClient, createConfig } from "./generated/client";
@@ -153,6 +154,38 @@ describe("configureApiClient", () => {
     apiClient.setConfig({ baseUrl: TEST_BASE_URL });
     return apiClient;
   }
+
+  /** What `onNotPaired` hears of one request to a babyphone whose answer is `answer`. */
+  async function unpairedCalls(answer: () => Promise<Response>): Promise<number> {
+    fetchMock.mockImplementation(answer);
+    const listener = vi.fn();
+    onTestFinished(onNotPaired(listener));
+    const apiClient = createClient(createConfig());
+    configureApiClient(apiClient);
+    apiClient.setConfig({ baseUrl: TEST_BASE_URL });
+    await postSieste({ client: apiClient, body: {} }).catch(() => {});
+    return listener.mock.calls.length;
+  }
+
+  it("a 401 not_paired marks the device unpaired", async () => {
+    // GIVEN a babyphone that no longer knows this device
+    const answer = async () => jsonResponse(401, { detail: "x", code: "not_paired" });
+
+    // WHEN any request is made, THEN the app hears it
+    expect(await unpairedCalls(answer)).toBe(1);
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ["a 502 leaves the device paired", async () => new Response("<html></html>", { status: 502 })],
+    ["a network failure leaves the device paired", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a timeout leaves the device paired", () => Promise.reject(new DOMException("x", "TimeoutError"))],
+    ["a 401 of another code leaves the device paired", async () => jsonResponse(401, { detail: "x", code: "other" })],
+    ["a 403 not_paired leaves the device paired", async () => jsonResponse(403, { detail: "x", code: "not_paired" })],
+  ])("%s", async (_name, answer) => {
+    // GIVEN a failure that says nothing of a removal
+    // WHEN a request is made, THEN the device stays as it was
+    expect(await unpairedCalls(answer)).toBe(0);
+  });
 
   it("turns a 409 body into an ApiRefusal", async () => {
     // GIVEN a babyphone that refuses the Sieste with a 409

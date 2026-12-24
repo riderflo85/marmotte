@@ -1,4 +1,4 @@
-import { fetchWithTimeout, OFFER_TIMEOUT_MS } from "../api/client.ts";
+import { fetchWithTimeout, isNotPaired, OFFER_TIMEOUT_MS } from "../api/client.ts";
 import { postOffer } from "../api/generated";
 import type { LiveTrouble } from "../connection/diagnosis.ts";
 import { type MediaKind, ProgressWatch, readReceivedCounter } from "./progress.ts";
@@ -306,6 +306,11 @@ export class LiveSession {
       if (generation !== this.#generation) {
         // Replaced or closed while the step was failing: nothing to say, only the connection to close.
         connection?.close();
+        return;
+      }
+      if (isNotPaired(error)) {
+        // This device was removed: no new try.
+        this.close();
         return;
       }
       console.warn("The live could not be had, trying again.", error);

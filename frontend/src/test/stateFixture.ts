@@ -1,4 +1,4 @@
-import type { PhoneOut, PreferencesOut, StateOut } from "../api/generated";
+import type { NestOut, PhoneOut, PreferencesOut, StateOut } from "../api/generated";
 
 /**
  * `T` with every field optional, down to the fields of the objects inside it. An array is given whole: its elements are
@@ -69,6 +69,18 @@ export function makePhone(overrides: Partial<PhoneOut> = {}): PhoneOut {
     last_seen_at: "2026-12-01T12:00:00.000Z",
     receives_alerts: true,
     subscription_valid: true,
+    ...overrides,
+  };
+}
+
+/** The nest as the device `phone_id` reads it (`GET /api/nest`), `overrides` change what the test needs. */
+export function makeNest(overrides: Partial<NestOut> = {}): NestOut {
+  return {
+    name: "Test burrow",
+    people: [{ id: 1, name: "Parent A", is_admin: true }],
+    phone_id: 1,
+    person_id: 1,
+    is_admin: true,
     ...overrides,
   };
 }
