@@ -4,6 +4,7 @@ from datetime import datetime
 from ninja import Schema
 
 from marmotte.nest.schemas.pairing import Name
+from marmotte.nest.schemas.pairing import SecurityCode
 from marmotte.notifications.utils.queue import valid_subscriptions
 from marmotte.phones.models import Phone
 
@@ -28,6 +29,11 @@ class PhonePatchIn(Schema):
     """Turn the alerts of the phone on (``true``) or off (``false``); unchanged when absent."""
     name: Name | None = None
     """New name, for a device of the person of the calling one; unchanged when absent."""
+
+
+class PhoneRemoveIn(Schema):
+    security_code: SecurityCode | None = None
+    """Security code of the nest, asked to a member who removes the device of another person."""
 
 
 def phones_out(phones: Sequence[Phone]) -> list[PhoneOut]:

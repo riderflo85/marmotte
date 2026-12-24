@@ -11,6 +11,7 @@ from marmotte.common.live_status import LiveStatus
 from marmotte.common.live_status import write_live_status
 from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.ircut import IrCutError
+from marmotte.live.utils.live_sessions import LiveSessions
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.runtime import set_runtime
 from marmotte.status.utils.mic_test import MicTester
@@ -81,12 +82,14 @@ def make_runtime(
 
     It has a fake IR-cut filter and no camera watcher: a test that needs one sets ``camera_watcher`` on the runtime.
     """
+    go2rtc = FakeGo2rtc() if go2rtc is None else go2rtc
     return WebRuntime(
         boot_clock=FakeBootClock() if boot_clock is None else boot_clock,
         camera=FakeCameraProbe() if camera is None else camera,
         network=FakeProbe() if network is None else network,
         tester=MicTester() if tester is None else tester,
-        go2rtc=FakeGo2rtc() if go2rtc is None else go2rtc,
+        go2rtc=go2rtc,
+        live_sessions=LiveSessions(go2rtc),
         ircut=FakeIrCutFilter() if ircut is None else ircut,
     )
 

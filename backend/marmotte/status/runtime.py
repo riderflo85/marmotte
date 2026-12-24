@@ -29,6 +29,7 @@ from marmotte.live.utils.go2rtc import Go2rtcApi
 from marmotte.live.utils.go2rtc import Go2rtcClient
 from marmotte.live.utils.ircut import IrCutFilter
 from marmotte.live.utils.ircut import make_ircut_filter
+from marmotte.live.utils.live_sessions import LiveSessions
 from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.certificate import make_certificate_watcher
 from marmotte.naming.utils.infomaniak import InfomaniakClient
@@ -57,6 +58,8 @@ class WebRuntime:
     """The API of go2rtc, for the relay of the live."""
     ircut: IrCutFilter
     """The IR-cut filter of the camera: the one of the board on the Pi, a simulated one on the PC."""
+    live_sessions: LiveSessions
+    """Which devices may have a live open, and the restart of go2rtc that cuts one of them."""
     camera_watcher: CameraWatcher | None = None
     """The watcher that the task of the web service runs; ``None`` when nothing watches the camera (some tests)."""
     certificate_watcher: CertificateWatcher | None = None
@@ -118,6 +121,7 @@ def _create_runtime() -> WebRuntime:
         tester=MicTester(),
         go2rtc=go2rtc,
         ircut=make_ircut_filter(settings.SIMULATION),
+        live_sessions=LiveSessions(go2rtc),
         camera_watcher=watcher,
         certificate_watcher=make_certificate_watcher(
             settings.SIMULATION, settings.RUN_DIR, settings.APP_URL, boot_clock

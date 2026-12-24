@@ -48,6 +48,8 @@ def subscribe(phone: Phone, endpoint: str, p256dh: str, auth: str) -> tuple[Push
                 _move_deliveries(known, own)
                 known.delete()
             if not removed and old.person_id == current.person_id:
+                # Its live is not cut, unlike a replacement at a join: it is the same browser of the same person, and a
+                # restart of go2rtc would cut what they are watching.
                 revoke_phone(old, now, notify=None)
             elif not removed:
                 old.receives_alerts = False

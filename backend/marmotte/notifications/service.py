@@ -12,6 +12,7 @@ from concurrent.futures import Executor
 from datetime import datetime
 from datetime import timedelta
 
+from django.db import transaction
 from django.utils import timezone
 
 from marmotte.notifications.models import UNFINISHED_STATUSES
@@ -22,6 +23,7 @@ from marmotte.notifications.utils.processing import Clock
 from marmotte.notifications.utils.processing import expire_overdue
 from marmotte.notifications.utils.processing import process_due
 from marmotte.notifications.utils.push import PushSender
+from marmotte.phones.models import Phone
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,8 @@ PURGE_EVERY = timedelta(hours=24)
 
 
 def purge_old(now: datetime) -> int:
-    """Delete the notifications queued more than ``RETENTION`` before ``now``, with their deliveries.
+    """Delete the notifications queued more than ``RETENTION`` before ``now``, with their deliveries, and the removed
+    devices that no delivery waits for any more.
 
     A notification that still has a delivery waiting (pending, or being sent) is kept, however old: after a jump of the
     clock of more than ``RETENTION``, an alert not yet sent must not vanish. It goes at a later purge, once all its
@@ -50,6 +53,12 @@ def purge_old(now: datetime) -> int:
     purged = deleted.get(Notification._meta.label, 0)
     if purged:
         logger.info("Notifications older than %d days purged: %d", RETENTION.days, purged)
+    # One transaction, the collect included: the browser of a removed device may be subscribing again right now.
+    with transaction.atomic():
+        removed = Phone.all_objects.filter(revoked_at__isnull=False)
+        _, deleted = removed.exclude(push_subscription__deliveries__status__in=UNFINISHED_STATUSES).delete()
+    if deleted.get(Phone._meta.label, 0):
+        logger.info("Removed devices purged: %d", deleted[Phone._meta.label])
     return purged
 
 

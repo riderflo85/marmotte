@@ -7,9 +7,11 @@ from pathlib import Path
 import pytest
 from django.contrib.auth.hashers import check_password
 from django.contrib.auth.hashers import make_password
+from django.db import OperationalError
 from django.db import connection
 from django.db import connections
 from django.utils import timezone
+from pytest_django import DjangoCaptureOnCommitCallbacks
 from pytest_django import Settings
 
 from marmotte.base.utils.errors import ActionRefused
@@ -32,6 +34,7 @@ from marmotte.notifications.models import Notification
 from marmotte.notifications.tests.factories import make_person
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.phones.models import Phone
+from marmotte.status.tests.fakes import install_runtime
 
 NEST_NAME = "Test burrow"
 SECURITY_CODE = "test-security-code"
@@ -645,6 +648,102 @@ class TestRecoverAdmin:
         refusal = _refusal(lambda: self._recover(label_code))
         # THEN
         assert refusal.code == RefusalCode.PAIRING_REFUSED
+
+
+@pytest.mark.django_db
+class TestReplacedDeviceLive:
+    """A replaced device keeps image and sound until go2rtc restarts; ``django_db`` commits nothing by itself."""
+
+    @pytest.fixture
+    def cuts(self, monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
+        """The devices whose live was cut, one entry per call."""
+        cuts: list[list[int]] = []
+        monkeypatch.setattr(install_runtime().live_sessions, "cut", lambda ids: cuts.append(list(ids)))
+        return cuts
+
+    def test_a_replacement_at_a_join_cuts_its_live_once_committed(
+        self, cuts: list[list[int]], django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks
+    ) -> None:
+        """The device replaced by an invitation has its live cut, only after the commit."""
+        # GIVEN
+        _nest()
+        admin = _admin()
+        old = _member()
+        code = _invite(admin, person_id=_person_id(old), replaces_id=old.pk)
+        # WHEN
+        with django_capture_on_commit_callbacks(execute=True):
+            _join(code)
+            assert cuts == []
+        # THEN
+        assert cuts == [[old.pk]]
+
+    def test_the_return_of_the_super_admin_cuts_the_live_of_the_replaced_device(
+        self,
+        cuts: list[list[int]],
+        label_code: str,
+        django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+    ) -> None:
+        """A stolen phone replaced by the return of the super admin has its live cut."""
+        # GIVEN
+        _nest()
+        stolen = _admin()
+        # WHEN
+        with django_capture_on_commit_callbacks(execute=True):
+            recover_admin(label_code, SECURITY_CODE, "New device", now=NOW)
+        # THEN
+        assert cuts == [[stolen.pk]]
+
+    def test_a_cut_that_fails_does_not_lose_the_new_device(
+        self,
+        label_code: str,
+        monkeypatch: pytest.MonkeyPatch,
+        django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+    ) -> None:
+        """The pairing is committed: its key must reach the new device, whatever the cut does."""
+
+        # GIVEN
+        def fail(ids: object) -> None:
+            raise OSError("no runtime")
+
+        monkeypatch.setattr(install_runtime().live_sessions, "cut", fail)
+        _nest()
+        _admin()
+        # WHEN
+        with django_capture_on_commit_callbacks(execute=True):
+            _, key = recover_admin(label_code, SECURITY_CODE, "New device", now=NOW)
+        # THEN
+        assert key
+
+    @pytest.mark.parametrize("revoked", [False, True], ids=["refused", "rolled-back-after-the-removal"])
+    def test_a_join_that_fails_cuts_nothing(
+        self,
+        cuts: list[list[int]],
+        revoked: bool,
+        monkeypatch: pytest.MonkeyPatch,
+        django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+    ) -> None:
+        """Nothing is cut by a join that is refused, or undone after the old device was removed."""
+        # GIVEN
+        _nest()
+        admin = _admin()
+        old = _member()
+        code = _invite(admin, person_id=_person_id(old), replaces_id=old.pk)
+
+        def fail(*args: object, **kwargs: object) -> None:
+            raise OperationalError("database is locked")
+
+        if revoked:
+            monkeypatch.setattr(pairing, "enqueue", fail)
+        # WHEN
+        with django_capture_on_commit_callbacks(execute=True):
+            if revoked:
+                with pytest.raises(OperationalError):
+                    _join(code)
+            else:
+                _refusal(lambda: _join(code, security_code="wrong-code"))
+        # THEN
+        assert cuts == []
+        assert Phone.objects.filter(pk=old.pk).exists()
 
 
 @pytest.mark.django_db

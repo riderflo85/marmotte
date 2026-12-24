@@ -459,6 +459,37 @@ class TestSendClaimed:
         assert len(errors) == 1
         assert claim_due(Claimant.SERVICE, START + timedelta(hours=1)) == []
 
+    @pytest.mark.parametrize("fails", [True, False], ids=["write-raises", "row-gone"])
+    def test_a_refusal_not_recorded_is_not_said_to_be_final(
+        self, caplog: pytest.LogCaptureFixture, fails: bool
+    ) -> None:
+        """Without the write of ``FAILED``, the reason of the refusal is logged without « never sent again »."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        enqueue(NotificationKind.CRY, START, now=START)
+        [delivery_id] = claim_due(Claimant.SERVICE, START)
+
+        def interfere(_target: PushTarget) -> None:
+            if not fails:
+                Delivery.objects.filter(pk=delivery_id).update(claimed_by=Claimant.DETECTION)
+
+        def refuse_the_write(execute: Callable, sql: str, params: object, many: bool, context: object) -> object:
+            if fails and sql.startswith("UPDATE") and '"last_http_status"' in sql:
+                raise OperationalError("database is locked")
+            return execute(sql, params, many, context)
+
+        sender = _HookedSender(interfere, status_result(400))
+        # WHEN
+        with caplog.at_level(logging.ERROR, logger=PROCESSING_LOGGER), connection.execute_wrapper(refuse_the_write):
+            if fails:
+                with pytest.raises(OperationalError):
+                    send_claimed(delivery_id, sender, Claimant.SERVICE, _clock([START]))
+            else:
+                send_claimed(delivery_id, sender, Claimant.SERVICE, _clock([START]))
+        # THEN
+        assert "HTTP 400" in caplog.text
+        assert "never sent again" not in caplog.text
+
     def test_a_local_refusal_is_not_said_to_come_from_the_push_service(self, caplog: pytest.LogCaptureFixture) -> None:
         """A message refused before any request is logged as not sent, not as refused by the push service."""
         # GIVEN
@@ -818,6 +849,8 @@ class TestAddressChangedDuringSend:
         assert levels == {logging.WARNING if changed else logging.ERROR}
         assert ("never sent again" in caplog.text) is not changed
         assert ("address changed" in caplog.text) is changed
+        # A network error leads to the changed address too: the message was not taken, nothing says it was refused.
+        assert ("not taken" in caplog.text) is changed
         assert "web.push.apple.com" not in caplog.text
 
     def test_a_delivery_moved_to_another_row_of_the_same_address_invalidates_that_row(self) -> None:

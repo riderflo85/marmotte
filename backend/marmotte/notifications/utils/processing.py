@@ -49,6 +49,7 @@ from marmotte.notifications.utils.push import SendResult
 from marmotte.notifications.utils.push import send_or_retry
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.notifications.utils.queue import recipients
+from marmotte.phones.models import Phone
 
 logger = logging.getLogger(__name__)
 
@@ -276,7 +277,7 @@ def _record(delivery: Delivery, result: SendResult, claimant: Claimant, claimed_
             )
             if moved:
                 logger.warning(
-                    "Message refused for a former address, the address changed: tried again with the new one: %s %s",
+                    "Message not taken for a former address, the address changed: tried again with the new one: %s %s",
                     _describe(delivery),
                     result.error,
                 )
@@ -298,21 +299,25 @@ def _record(delivery: Delivery, result: SendResult, claimant: Claimant, claimed_
         case SendOutcome.GONE:
             return _record_gone(held, delivery, result, now, written)
         case SendOutcome.FAILED:
-            _log_failed(delivery, result)
-            return bool(held.update(status=DeliveryStatus.FAILED, **written))
+            given_up = False
+            try:
+                given_up = bool(held.update(status=DeliveryStatus.FAILED, **written))
+            finally:
+                # The reason of the refusal is logged even when the write raises.
+                _log_failed(delivery, result, given_up)
+            return given_up
         case _:
             assert_never(result.outcome)
 
 
-def _log_failed(delivery: Delivery, result: SendResult) -> None:
-    """Log a refusal after which the delivery is given up."""
+def _log_failed(delivery: Delivery, result: SendResult, given_up: bool) -> None:
+    """Log a refusal that is final; ``given_up`` says whether the delivery was marked so."""
+    fate = "never sent again" if given_up else "not marked as failed"
     if result.http_status is None:
         # Refused here (endpoint, keys), before any request: the push service did not see the message.
-        logger.error(
-            "Message not sent, refused before any request, never sent again: %s %s", _describe(delivery), result.error
-        )
+        logger.error("Message not sent, refused before any request, %s: %s %s", fate, _describe(delivery), result.error)
     else:
-        logger.error("Push service refused the message, never sent again: %s %s", _describe(delivery), result.error)
+        logger.error("Push service refused the message, %s: %s %s", fate, _describe(delivery), result.error)
 
 
 def _record_sent(delivery: Delivery, claimant: Claimant, now: datetime, written: dict[str, object]) -> bool:
@@ -358,7 +363,8 @@ def _record_gone(
         invalidated = PushSubscription.objects.filter(pk=delivery.subscription_id, invalid_at__isnull=True).update(
             invalid_at=now, invalid_reason=f"HTTP {result.http_status}"
         )
-        if not invalidated:
+        # A removed device has no app left to open: nobody is told (read now, it may have left during the send).
+        if not invalidated or not Phone.objects.filter(pk=delivery.subscription.phone_id).exists():
             return True
         others = recipients()
         enqueue(NotificationKind.SUBSCRIPTION_INVALID, now, now=now, to=others, phone_name=phone.name)

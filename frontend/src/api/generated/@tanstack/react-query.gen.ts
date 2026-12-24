@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { getNest, getPairing, getPreferences, getState, getVapidKey, health, listPhones, type Options, patchNest, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postInvitation, postJoin, postMicTest, postNest, postOffer, postRecover, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
-import type { GetNestData, GetNestError, GetNestResponse, GetPairingData, GetPairingResponse, GetPreferencesData, GetPreferencesResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchNestData, PatchNestError, PatchNestResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostInvitationData, PostInvitationError, PostInvitationResponse, PostJoinData, PostJoinError, PostJoinResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostNestData, PostNestError, PostNestResponse, PostOfferData, PostOfferError, PostOfferResponse, PostRecoverData, PostRecoverError, PostRecoverResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
+import { getNest, getPairing, getPreferences, getState, getVapidKey, health, listPhones, type Options, patchNest, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postInvitation, postJoin, postMicTest, postNest, postOffer, postPhoneRemoval, postRecover, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
+import type { GetNestData, GetNestError, GetNestResponse, GetPairingData, GetPairingResponse, GetPreferencesData, GetPreferencesResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchNestData, PatchNestError, PatchNestResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostInvitationData, PostInvitationError, PostInvitationResponse, PostJoinData, PostJoinError, PostJoinResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostNestData, PostNestError, PostNestResponse, PostOfferData, PostOfferError, PostOfferResponse, PostPhoneRemovalData, PostPhoneRemovalError, PostPhoneRemovalResponse, PostRecoverData, PostRecoverError, PostRecoverResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
 
 /**
  * Post Accept Camera Failure
@@ -89,7 +89,8 @@ export const healthOptions = (options?: Options<HealthData>) => queryOptions<Hea
  * just left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the
  * relay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera
  * watcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,
- * ``live_unavailable``) when go2rtc does not answer.
+ * ``live_unavailable``) when go2rtc does not answer, and (401, ``not_paired``) when the device was removed during the
+ * negotiation: it gets no answer and go2rtc is restarted.
  */
 export const postOfferMutation = (options?: Partial<Options<PostOfferData>>): UseMutationOptions<PostOfferResponse, PostOfferError, Options<PostOfferData>> => {
     const mutationOptions: UseMutationOptions<PostOfferResponse, PostOfferError, Options<PostOfferData>> = {
@@ -447,6 +448,29 @@ export const patchPhoneMutation = (options?: Partial<Options<PatchPhoneData>>): 
     const mutationOptions: UseMutationOptions<PatchPhoneResponse, PatchPhoneError, Options<PatchPhoneData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await patchPhone({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Post Phone Removal
+ *
+ * Remove a device from the nest and cut what it has open: its state stream and its live.
+ *
+ * A member gives the security code to remove the device of another person: a wrong one is refused (409,
+ * ``wrong_security_code``), and after too many the device waits (429). Never the last device of the super admin (409,
+ * ``last_admin_device``), nor, in service, the last recipient of the alerts (409, ``last_recipient``).
+ */
+export const postPhoneRemovalMutation = (options?: Partial<Options<PostPhoneRemovalData>>): UseMutationOptions<PostPhoneRemovalResponse, PostPhoneRemovalError, Options<PostPhoneRemovalData>> => {
+    const mutationOptions: UseMutationOptions<PostPhoneRemovalResponse, PostPhoneRemovalError, Options<PostPhoneRemovalData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postPhoneRemoval({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

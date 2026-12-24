@@ -5,6 +5,7 @@ import socket
 import pytest
 
 from marmotte.live.utils.go2rtc import Go2rtcRefused
+from marmotte.live.utils.go2rtc import Go2rtcUnavailable
 from marmotte.naming.tests.fakes import FakeDns
 from marmotte.naming.utils import name_watch
 from marmotte.naming.utils.infomaniak import RECORD_TTL_S
@@ -655,16 +656,19 @@ class TestNameWatcher:
             ("create", SOURCE, "AAAA"),
         ]
 
-    def test_failed_restart_does_not_stop_the_name(self, caplog: pytest.LogCaptureFixture) -> None:
-        """A go2rtc that refuses to restart is logged, and the name is written all the same."""
+    @pytest.mark.parametrize(
+        "error", [Go2rtcRefused(500, "no"), Go2rtcUnavailable("timed out")], ids=["refused", "stall"]
+    )
+    def test_failed_restart_does_not_stop_the_name(self, error: Exception, caplog: pytest.LogCaptureFixture) -> None:
+        """A go2rtc that does not restart is logged once, not asked again, and the name is written all the same."""
         # GIVEN
         rig = Rig()
-        rig.restart_error = Go2rtcRefused(500, "no")
+        rig.restart_error = error
         rig.tick()
         rig.ipv4 = NEW
         # WHEN
         with caplog.at_level(logging.ERROR):
-            rig.tick(2)
+            rig.tick(20)
         # THEN
         assert rig.changes == 1
         assert rig.held() == [("A", NEW)]

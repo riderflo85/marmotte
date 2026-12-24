@@ -31,6 +31,7 @@ from marmotte.nest.utils.label import check_label_code
 from marmotte.nest.utils.revoke import revoke_phone
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.phones.models import Phone
+from marmotte.status.runtime import get_runtime
 
 INVITATION_TTL = timedelta(minutes=5)
 """Validity of an invitation code."""
@@ -207,7 +208,10 @@ def _invited(nest_name: str, invitation_code: str, now: datetime) -> tuple[Nest,
 
 
 def _new_phone(person: Person, name: str, now: datetime, *, replaced: Phone | None = None) -> tuple[Phone, str]:
-    """Write a device of ``person`` and give its key; ``replaced`` is removed, and leaves it its alerts."""
+    """Write a device of ``person`` and give its key; call it in a transaction.
+
+    ``replaced`` is removed, leaves it its alerts, and has its live cut once the transaction is committed.
+    """
     key = make_device_key()
     phone = Phone.objects.create(
         name=name,
@@ -219,4 +223,8 @@ def _new_phone(person: Person, name: str, now: datetime, *, replaced: Phone | No
     # After the creation: the person still has a device, and does not leave with the old one.
     if replaced is not None:
         revoke_phone(replaced, now, notify=None)
+        # It may be a stolen phone that is watching; never cut for a transaction that is rolled back.
+        replaced_id = replaced.pk
+        # robust: the new device is committed, an error of the cut is logged and must not lose its key.
+        transaction.on_commit(lambda: get_runtime().live_sessions.cut([replaced_id]), robust=True)
     return phone, key

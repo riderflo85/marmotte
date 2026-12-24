@@ -10,10 +10,13 @@ from marmotte.nest.utils.auth import calling_phone
 from marmotte.phones.models import Phone
 from marmotte.phones.schemas import PhoneOut
 from marmotte.phones.schemas import PhonePatchIn
+from marmotte.phones.schemas import PhoneRemoveIn
 from marmotte.phones.schemas import phone_out
 from marmotte.phones.schemas import phones_out
 from marmotte.phones.utils.edit import edit_phone
 from marmotte.phones.utils.recipients import take_alerts
+from marmotte.phones.utils.removal import remove_phone
+from marmotte.status.runtime import get_runtime
 
 router = Router(tags=["phones"])
 
@@ -57,3 +60,22 @@ def patch_phone(request: HttpRequest, phone_id: int, payload: PhonePatchIn) -> P
     except ActionRefused as refusal:
         return refusal_response(refusal)
     return phone_out(phone)
+
+
+@router.post("/{phone_id}/remove", response={204: None, 401: ErrorOut, 404: ErrorOut, 409: ErrorOut, 429: ErrorOut})
+def post_phone_removal(request: HttpRequest, phone_id: int, payload: PhoneRemoveIn) -> Status[None] | Status[ErrorOut]:
+    """Remove a device from the nest and cut what it has open: its state stream and its live.
+
+    A member gives the security code to remove the device of another person: a wrong one is refused (409,
+    ``wrong_security_code``), and after too many the device waits (429). Never the last device of the super admin (409,
+    ``last_admin_device``), nor, in service, the last recipient of the alerts (409, ``last_recipient``).
+    """
+    try:
+        remove_phone(calling_phone(request), phone_id, payload.security_code)
+    except Phone.DoesNotExist:
+        return Status(404, PHONE_NOT_FOUND)
+    except ActionRefused as refusal:
+        return refusal_response(refusal)
+    # The stream closes by itself, at its next look at the state.
+    get_runtime().live_sessions.cut([phone_id])
+    return Status(204, None)

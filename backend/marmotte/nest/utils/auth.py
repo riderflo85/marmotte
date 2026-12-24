@@ -1,12 +1,15 @@
 """Who calls the API: the device key of the cookie, and the origin of the writes."""
 
 from django.conf import settings
+from django.contrib.auth.hashers import check_password
 from django.http import HttpRequest
 from django.utils import timezone
 from ninja.security import APIKeyCookie
 
 from marmotte.base.utils.errors import ActionRefused
 from marmotte.common.enums import RefusalCode
+from marmotte.nest.models import Nest
+from marmotte.nest.utils.attempts import limiter
 from marmotte.nest.utils.codes import hash_token
 from marmotte.nest.utils.seen import touch_seen
 from marmotte.phones.models import Phone
@@ -74,3 +77,28 @@ def require_admin(phone: Phone) -> None:
     """Refuse (``admin_only``) a device that is not one of the super admin."""
     if phone.person is None or not phone.person.is_admin:
         raise ActionRefused(RefusalCode.ADMIN_ONLY, "Only the super admin can do this.")
+
+
+def read_nest() -> Nest:
+    """Return the nest, or refuse (``not_paired``): it was erased since the device was authenticated."""
+    nest = Nest.current()
+    if nest is None:
+        raise ActionRefused(RefusalCode.NOT_PAIRED, "This device is not paired.")
+    return nest
+
+
+def wrong_security_code() -> ActionRefused:
+    """Build the refusal of a security code that is not the one of the nest."""
+    return ActionRefused(RefusalCode.WRONG_SECURITY_CODE, "That is not the security code of the nest.")
+
+
+def check_security_code(phone: Phone, code: str | None) -> str:
+    """Try ``code``, a wrong one counted against ``phone``; return the hash it matched.
+
+    Slow: call it outside any write transaction, then check in the transaction that the hash is still the one in force.
+    """
+    with limiter.attempt(f"phone:{phone.pk}", RefusalCode.WRONG_SECURITY_CODE):
+        checked_hash = read_nest().security_code_hash
+        if not check_password(code or "", checked_hash):
+            raise wrong_security_code()
+    return checked_hash

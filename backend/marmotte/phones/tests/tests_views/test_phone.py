@@ -1,6 +1,9 @@
+import asyncio
 from typing import Any
 
 import pytest
+from django.conf import settings
+from django.contrib.auth.hashers import make_password
 from django.db import transaction
 from django.http import HttpRequest
 from django.test import Client
@@ -11,6 +14,7 @@ from marmotte.common.enums import NotificationKind
 from marmotte.common.enums import RefusalCode
 from marmotte.common.enums import Service
 from marmotte.modes.models import ModeState
+from marmotte.nest.models import Nest
 from marmotte.nest.utils.auth import calling_phone
 from marmotte.nest.utils.revoke import revoke_phone
 from marmotte.notifications.models import Notification
@@ -19,7 +23,10 @@ from marmotte.notifications.tests.factories import make_phone
 from marmotte.phones.models import Phone
 from marmotte.phones.utils.edit import edit_phone
 from marmotte.phones.views import phone as phone_view
+from marmotte.status.tests.fakes import install_runtime
 
+SAME_ORIGIN = {"sec-fetch-site": "same-origin"}
+"""The header of a request of the app."""
 UNKNOWN_ID = 9999
 """Identifier of a phone that does not exist."""
 
@@ -283,3 +290,75 @@ class TestPhoneViews:
         assert (response.status_code, response.json()["code"]) == (401, "not_paired")
         phone.refresh_from_db()
         assert phone.receives_alerts is True
+
+
+@pytest.mark.django_db
+class TestRemovePhoneView:
+    def test_removes_the_device_and_cuts_its_live(self, admin_phone: Phone, phone_client: Client) -> None:
+        """POST /api/phones/{id}/remove answers 204 and asks to cut the live of that device."""
+        # GIVEN
+        runtime = install_runtime()
+        target = make_phone("Target", receives_alerts=False)
+        asyncio.run(runtime.live_sessions.tick())
+        # WHEN
+        response = _remove(phone_client, target.pk)
+        asyncio.run(runtime.live_sessions.tick())
+        # THEN
+        assert response.status_code == 204
+        assert not Phone.objects.filter(pk=target.pk).exists()
+        # Unknown at the start, the sessions restart go2rtc at the first cut.
+        assert runtime.go2rtc.restarts == 1  # pyright: ignore[reportAttributeAccessIssue]
+
+    def test_unknown_device_is_404(self, phone_client: Client) -> None:
+        """An identifier that is not a device of the nest is 404."""
+        # GIVEN
+        install_runtime()
+        # WHEN
+        response = _remove(phone_client, UNKNOWN_ID)
+        # THEN
+        assert response.status_code == 404
+        assert response.json()["code"] == "not_found"
+
+    def test_refusals_of_the_rules(self, admin_phone: Phone, phone_client: Client) -> None:
+        """The last admin device is 409."""
+        # GIVEN
+        install_runtime()
+        # WHEN
+        response = _remove(phone_client, admin_phone.pk)
+        # THEN
+        assert response.status_code == 409
+        assert response.json()["code"] == "last_admin_device"
+
+    def test_wrong_codes_then_429(self, admin_phone: Phone) -> None:
+        """A member with a wrong code gets 409, then 429 with the time to wait."""
+        # GIVEN
+        install_runtime()
+        Nest.objects.create(name="Test burrow", security_code_hash=make_password("correct-horse"))
+        make_phone("Member phone", key="member-key")
+        member = Client(headers=SAME_ORIGIN)
+        member.cookies[settings.DEVICE_COOKIE_NAME] = "member-key"
+        target = make_phone("Target", receives_alerts=False)
+        # WHEN
+        responses = [_remove(member, target.pk, "wrong-code") for _ in range(6)]
+        # THEN
+        assert [response.status_code for response in responses] == [409] * 5 + [429]
+        assert responses[-1].json()["retry_after_s"] > 0
+
+    def test_a_caller_removed_after_its_authentication_is_401(
+        self, admin_phone: Phone, phone_client: Client, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A device removed between its authentication and the removal it asks for is not paired."""
+        # GIVEN
+        install_runtime()
+        target = make_phone("Target", receives_alerts=False)
+        _remove_after_authentication(monkeypatch)
+        # WHEN
+        response = _remove(phone_client, target.pk)
+        # THEN
+        assert response.status_code == 401
+        assert response.json()["code"] == "not_paired"
+
+
+def _remove(client: Client, phone_id: int, security_code: str | None = None) -> Any:  # noqa: ANN401
+    body = {"security_code": security_code}
+    return client.post(f"/api/phones/{phone_id}/remove", body, content_type="application/json")

@@ -480,7 +480,7 @@ class TestStartAndStopWebLoop:
         assert go2rtc.closed is True
 
     def test_without_a_watcher_only_the_loop_runs(self) -> None:
-        """A runtime with no camera watcher gets the loop of the web alone."""
+        """A runtime with no camera watcher gets the loop of the web, and the cutter of the lives."""
         # GIVEN
         runtime = install_runtime()
 
@@ -497,3 +497,4 @@ class TestStartAndStopWebLoop:
         # THEN
         assert "web-loop" in running
         assert "camera-watcher" not in running
+        assert "live-cutter" in running

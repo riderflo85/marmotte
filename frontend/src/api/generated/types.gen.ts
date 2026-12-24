@@ -451,6 +451,16 @@ export type PhonePatchIn = {
 };
 
 /**
+ * PhoneRemoveIn
+ */
+export type PhoneRemoveIn = {
+    /**
+     * Security Code
+     */
+    security_code?: string | null;
+};
+
+/**
  * PreferencesOut
  */
 export type PreferencesOut = {
@@ -758,6 +768,10 @@ export type PostOfferData = {
 };
 
 export type PostOfferErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
     /**
      * Service Unavailable
      */
@@ -1219,6 +1233,48 @@ export type PatchPhoneResponses = {
 };
 
 export type PatchPhoneResponse = PatchPhoneResponses[keyof PatchPhoneResponses];
+
+export type PostPhoneRemovalData = {
+    body: PhoneRemoveIn;
+    path: {
+        /**
+         * Phone Id
+         */
+        phone_id: number;
+    };
+    query?: never;
+    url: '/api/phones/{phone_id}/remove';
+};
+
+export type PostPhoneRemovalErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Not Found
+     */
+    404: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorOut;
+};
+
+export type PostPhoneRemovalError = PostPhoneRemovalErrors[keyof PostPhoneRemovalErrors];
+
+export type PostPhoneRemovalResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type PostPhoneRemovalResponse = PostPhoneRemovalResponses[keyof PostPhoneRemovalResponses];
 
 export type GetPreferencesData = {
     body?: never;

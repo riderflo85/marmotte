@@ -35,8 +35,13 @@ def _subscribed(phone: Phone) -> bool:
     return PushSubscription.objects.filter(phone=phone).exists()
 
 
-def _require_a_recipient_left(phone: Phone) -> None:
-    """Refuse (``last_recipient``), in service, to leave ``phone`` out when no other subscribed device is alerted."""
+def require_a_recipient_left(phone: Phone) -> None:
+    """Refuse (``last_recipient``), in service, to leave ``phone`` out when no other subscribed device is alerted.
+
+    A device that is not a recipient, or has no subscription, can always be left out. Call it inside a transaction.
+    """
+    if not phone.receives_alerts or not _subscribed(phone):
+        return
     others = Phone.objects.filter(receives_alerts=True, push_subscription__isnull=False).exclude(pk=phone.pk)
     if in_service(ModeState.load().snapshot()) and not others.exists():
         raise ActionRefused(
@@ -64,8 +69,7 @@ def set_receives_alerts(phone: Phone, receives: bool, *, now: datetime | None = 
         if receives:
             _add_recipient(current, now)
         else:
-            if _subscribed(current):
-                _require_a_recipient_left(current)
+            require_a_recipient_left(current)
             remove_recipient(current, now=now)
     logger.info("Recipient %s: phone=%s", "added" if receives else "removed", current.pk)
     return current

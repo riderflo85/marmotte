@@ -428,6 +428,29 @@ class TestGo2rtcClient:
         # WHEN / THEN
         assert _call(handler, lambda client: client.restart()) is None
 
+    @pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ReadError])
+    def test_restart_of_a_go2rtc_that_is_gone_succeeds(self, error: type[httpx.TransportError]) -> None:
+        """A connection refused or reset: go2rtc is down or exiting, no session is left."""
+
+        # GIVEN
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise error("gone")
+
+        # WHEN / THEN
+        assert _call(handler, lambda client: client.restart()) is None
+
+    @pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.ConnectTimeout, httpx.WriteTimeout])
+    def test_restart_that_times_out_fails(self, error: type[httpx.TimeoutException]) -> None:
+        """A go2rtc that stalls may still hold its sessions: the restart has failed."""
+
+        # GIVEN
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise error("timed out")
+
+        # WHEN / THEN
+        with pytest.raises(Go2rtcUnavailable):
+            _call(handler, lambda client: client.restart())
+
     def test_restart_refused_raises(self) -> None:
         """A go2rtc that answers with an error status did not exit: the caller is told."""
 

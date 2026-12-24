@@ -6,13 +6,17 @@ from typing import Any
 
 import pytest
 from django.test import AsyncClient
+from django.utils import timezone
 
 from marmotte.base.tests.log_lines import log_lines
 from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.tests.fakes import make_answer
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.go2rtc import Go2rtcRefused
+from marmotte.live.utils.live_sessions import LiveSessions
 from marmotte.live.utils.relay import relay_offer
+from marmotte.phones.models import Phone
+from marmotte.status.runtime import get_runtime
 from marmotte.status.tests.fakes import install_runtime
 
 OFFER_LOGGER = "marmotte.live.views.offer"
@@ -31,6 +35,24 @@ ANSWER_SOUND_ONLY = make_answer(video=False)
 async def _permanent_camera() -> bool:
     """The setting of the parents for the watcher of the tests: the camera is permanent."""
     return False
+
+
+class RemovingGo2rtc(FakeGo2rtc):
+    """A go2rtc during whose answer the calling device is removed from the nest."""
+
+    def __init__(self, phone: Phone) -> None:
+        super().__init__()
+        self.phone = phone
+        self.sessions: LiveSessions | None = None
+        """Sessions that, for another removal, restart go2rtc during the negotiation."""
+
+    async def offer(self, sdp: str, *, timeout_s: float) -> str:
+        if self.sessions is not None:
+            self.sessions.cut([self.phone.pk])
+            await self.sessions.tick()
+        answer = await super().offer(sdp, timeout_s=timeout_s)
+        await Phone.all_objects.filter(pk=self.phone.pk).aupdate(revoked_at=timezone.now())
+        return answer
 
 
 class StubbedWatcher(CameraWatcher):
@@ -210,3 +232,41 @@ class TestOfferView:
         lines = log_lines(caplog, OFFER_LOGGER)
         assert [level for level, _ in lines] == [logging.WARNING]
         assert lines[0][1].startswith("Live refused: live_unavailable: ")
+
+    @pytest.mark.parametrize("restarted_meanwhile", [False, True])
+    def test_an_offer_answered_after_the_removal_is_cut(
+        self, async_phone_client: AsyncClient, admin_phone: Phone, restarted_meanwhile: bool
+    ) -> None:
+        """A device removed during the negotiation gets no answer, and go2rtc is restarted."""
+        # GIVEN
+        go2rtc = RemovingGo2rtc(admin_phone)
+        go2rtc.answer = ANSWER_WITH_VIDEO
+        runtime = install_runtime(go2rtc=go2rtc)
+        runtime.live_sessions.cut([0])
+        asyncio.run(runtime.live_sessions.tick())
+        go2rtc.restarts = 0
+        if restarted_meanwhile:
+            go2rtc.sessions = runtime.live_sessions
+        # WHEN
+        response = _post(async_phone_client, {"sdp": OFFER})
+        asyncio.run(runtime.live_sessions.tick())
+        # THEN
+        assert response.status_code == 401
+        assert response.json()["code"] == "not_paired"
+        assert go2rtc.restarts == (2 if restarted_meanwhile else 1)
+
+    def test_a_phone_that_got_an_answer_is_cut_when_removed(
+        self, async_phone_client: AsyncClient, admin_phone: Phone, go2rtc: FakeGo2rtc
+    ) -> None:
+        """The device is noted, even if a restart happens during its negotiation."""
+        # GIVEN
+        sessions = get_runtime().live_sessions
+        sessions.cut([0])
+        asyncio.run(sessions.tick())
+        go2rtc.restarts = 0
+        # WHEN
+        _post(async_phone_client, {"sdp": OFFER})
+        sessions.cut([admin_phone.pk])
+        asyncio.run(sessions.tick())
+        # THEN
+        assert go2rtc.restarts == 1

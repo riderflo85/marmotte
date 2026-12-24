@@ -628,6 +628,25 @@
         "title": "PhonePatchIn",
         "type": "object"
       },
+      "PhoneRemoveIn": {
+        "properties": {
+          "security_code": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Code"
+          }
+        },
+        "title": "PhoneRemoveIn",
+        "type": "object"
+      },
       "PreferencesOut": {
         "properties": {
           "anti_burst_pause_s": {
@@ -1097,7 +1116,7 @@
     },
     "/api/live/offer": {
       "post": {
-        "description": "Relay the WebRTC offer of a phone to go2rtc and give back its answer, which says whether it carries a video.\n\n``video`` false means sound only: the camera does not work, or is not free yet (a camera on demand that a viewer has\njust left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the\nrelay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera\nwatcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,\n``live_unavailable``) when go2rtc does not answer.",
+        "description": "Relay the WebRTC offer of a phone to go2rtc and give back its answer, which says whether it carries a video.\n\n``video`` false means sound only: the camera does not work, or is not free yet (a camera on demand that a viewer has\njust left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the\nrelay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera\nwatcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,\n``live_unavailable``) when go2rtc does not answer, and (401, ``not_paired``) when the device was removed during the\nnegotiation: it gets no answer and go2rtc is restarted.",
         "operationId": "post_offer",
         "parameters": [],
         "requestBody": {
@@ -1120,6 +1139,16 @@
               }
             },
             "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "503": {
             "content": {
@@ -1955,6 +1984,87 @@
         ]
       }
     },
+    "/api/phones/{phone_id}/remove": {
+      "post": {
+        "description": "Remove a device from the nest and cut what it has open: its state stream and its live.\n\nA member gives the security code to remove the device of another person: a wrong one is refused (409,\n``wrong_security_code``), and after too many the device waits (429). Never the last device of the super admin (409,\n``last_admin_device``), nor, in service, the last recipient of the alerts (409, ``last_recipient``).",
+        "operationId": "post_phone_removal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "phone_id",
+            "required": true,
+            "schema": {
+              "title": "Phone Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneRemoveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Post Phone Removal",
+        "tags": [
+          "phones"
+        ]
+      }
+    },
     "/api/preferences": {
       "get": {
         "description": "Give the settings of the babyphone.",
@@ -2049,7 +2159,7 @@
     },
     "/api/state/events": {
       "get": {
-        "description": "Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.\n\nThe durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the\nloop is late), and do not count as a change: the app counts them down by itself between two events. A phone that\nleaves ends the stream, which holds nothing to clean.",
+        "description": "Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.\n\nThe durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the\nloop is late), and do not count as a change: the app counts them down by itself between two events. A phone that\nleaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.",
         "operationId": "stream_state",
         "parameters": [],
         "responses": {

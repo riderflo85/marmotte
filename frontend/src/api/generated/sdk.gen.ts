@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetNestData, GetNestErrors, GetNestResponses, GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchNestData, PatchNestErrors, PatchNestResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
+import type { GetNestData, GetNestErrors, GetNestResponses, GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchNestData, PatchNestErrors, PatchNestResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostPhoneRemovalData, PostPhoneRemovalErrors, PostPhoneRemovalResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -51,7 +51,8 @@ export const health = <ThrowOnError extends boolean = false>(options?: Options<H
  * just left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the
  * relay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera
  * watcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,
- * ``live_unavailable``) when go2rtc does not answer.
+ * ``live_unavailable``) when go2rtc does not answer, and (401, ``not_paired``) when the device was removed during the
+ * negotiation: it gets no answer and go2rtc is restarted.
  */
 export const postOffer = <ThrowOnError extends boolean = false>(options: Options<PostOfferData, ThrowOnError>): RequestResult<PostOfferResponses, PostOfferErrors, ThrowOnError> => (options.client ?? client).post<PostOfferResponses, PostOfferErrors, ThrowOnError>({
     security: [{
@@ -357,6 +358,29 @@ export const patchPhone = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
+ * Post Phone Removal
+ *
+ * Remove a device from the nest and cut what it has open: its state stream and its live.
+ *
+ * A member gives the security code to remove the device of another person: a wrong one is refused (409,
+ * ``wrong_security_code``), and after too many the device waits (429). Never the last device of the super admin (409,
+ * ``last_admin_device``), nor, in service, the last recipient of the alerts (409, ``last_recipient``).
+ */
+export const postPhoneRemoval = <ThrowOnError extends boolean = false>(options: Options<PostPhoneRemovalData, ThrowOnError>): RequestResult<PostPhoneRemovalResponses, PostPhoneRemovalErrors, ThrowOnError> => (options.client ?? client).post<PostPhoneRemovalResponses, PostPhoneRemovalErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/phones/{phone_id}/remove',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Get Preferences
  *
  * Give the settings of the babyphone.
@@ -417,7 +441,7 @@ export const getState = <ThrowOnError extends boolean = false>(options?: Options
  *
  * The durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the
  * loop is late), and do not count as a change: the app counts them down by itself between two events. A phone that
- * leaves ends the stream, which holds nothing to clean.
+ * leaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.
  */
 export const streamState = <ThrowOnError extends boolean = false>(options?: Options<StreamStateData, ThrowOnError, StreamStateResponse>): Promise<ServerSentEventsResult<StreamStateResponses>> => (options?.client ?? client).sse.get<StreamStateResponses, unknown, ThrowOnError>({
     security: [{
