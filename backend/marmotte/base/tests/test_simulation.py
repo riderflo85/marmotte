@@ -1,6 +1,8 @@
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.simulation import SIMULATION_FILE_NAME
 from marmotte.common.simulation import SimulationState
@@ -92,3 +94,27 @@ class TestSimulation:
             certificate_days=None,
         )
         assert '"boot_id": "x"' in path.read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize(
+        ("field", "expected"),
+        [
+            ("", None),
+            (', "reset_button_until_s": 12.5', 12.5),
+            (', "reset_button_until_s": "soon"', None),
+            (', "reset_button_until_s": [1]', None),
+            (', "reset_button_until_s": null', None),
+        ],
+    )
+    def test_reset_button_field(self, tmp_path: Path, field: str, expected: float | None) -> None:
+        """A file without the field, or with a wrong value, keeps its boot; the button is not held."""
+        # GIVEN
+        path = tmp_path / SIMULATION_FILE_NAME
+        path.write_text(
+            f'{{"boot_id": "x", "boot_monotonic_s": 1.5, "camera": "failed", "network": "ok"{field}}}',
+            encoding="utf-8",
+        )
+        # WHEN
+        state = read_simulation(tmp_path)
+        # THEN
+        assert (state.boot_id, state.camera) == ("x", ComponentStatus.FAILED)
+        assert state.reset_button_until_s == expected

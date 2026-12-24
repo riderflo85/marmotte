@@ -1,5 +1,6 @@
-"""Change the simulated state of the babyphone on the PC: reboot, camera, network, certificate."""
+"""Change the simulated state of the babyphone on the PC: reboot, camera, network, certificate, button."""
 
+import time
 from argparse import ArgumentParser
 from argparse import ArgumentTypeError
 from dataclasses import replace
@@ -15,6 +16,9 @@ from marmotte.common.simulation import SimulationState
 from marmotte.common.simulation import new_boot
 from marmotte.common.simulation import read_simulation
 from marmotte.common.simulation import write_simulation
+
+RESET_BUTTON_HOLD_S = 12.0
+"""Seconds ``reset-button`` holds the simulated button: more than the 10 readings the web service asks for."""
 
 CHOICES = [ComponentStatus.OK.value, ComponentStatus.FAILED.value]
 """The states that a simulated camera or network can be put in."""
@@ -41,12 +45,13 @@ def _certificate_days(text: str) -> int | None:
 
 
 class Command(BaseCommand):
-    help = "Change the simulated state of the babyphone (reboot, camera, network, certificate) or show it."
+    help = "Change the simulated state of the babyphone (reboot, camera, network, certificate, button) or show it."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         subparsers = parser.add_subparsers(dest="what", required=True)
         subparsers.add_parser("reboot", help="start a new simulated boot (new identifier, uptime back to zero)")
         subparsers.add_parser("show", help="show the simulated state")
+        subparsers.add_parser("reset-button", help="hold the hidden button long enough to wipe the nest")
         for name in ("camera", "network"):
             subparser = subparsers.add_parser(name, help=f"set the state of the simulated {name}")
             subparser.add_argument("status", choices=CHOICES)
@@ -76,6 +81,9 @@ class Command(BaseCommand):
                 days = cast("int | None", options["days"])  # already read by _certificate_days
                 write_simulation(run_dir, replace(state, certificate_days=days))
                 self.stdout.write(f"certificate: {_describe(days)}")
+            case "reset-button":
+                write_simulation(run_dir, replace(state, reset_button_until_s=time.monotonic() + RESET_BUTTON_HOLD_S))
+                self.stdout.write(f"reset button: held for {RESET_BUTTON_HOLD_S:.0f} s")
             case "show":
                 self._show(state, SimulatedBootClock(run_dir).read())
 

@@ -4,10 +4,14 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from asgiref.sync import sync_to_async
 from django.test import AsyncClient
 from django.test import Client
 from django.utils import timezone
 
+from marmotte.common.boot import BootReading
+from marmotte.nest.models import Nest
+from marmotte.nest.utils.reset import reset_nest
 from marmotte.phones.models import Phone
 from marmotte.status.tests.fakes import install_runtime
 from marmotte.status.utils.state import build_state
@@ -54,6 +58,28 @@ class TestEventsView:
             events = aiter(response.streaming_content)  # pyright: ignore[reportAttributeAccessIssue]
             await asyncio.wait_for(anext(events), WAIT_TIMEOUT_S)
             await Phone.all_objects.filter(pk=admin_phone.pk).aupdate(revoked_at=timezone.now())
+
+            async def rest() -> list[bytes]:
+                return [chunk async for chunk in events]
+
+            return await asyncio.wait_for(rest(), WAIT_TIMEOUT_S)
+
+        # WHEN
+        after = asyncio.run(scenario())
+        # THEN
+        assert after == []
+
+    def test_a_wipe_of_the_nest_ends_the_stream(self, async_phone_client: AsyncClient) -> None:
+        """The wipe of the nest closes the streams that were open."""
+        # GIVEN
+        install_runtime()
+        Nest.objects.create(name="Test burrow", security_code_hash="hash")
+
+        async def scenario() -> list[bytes]:
+            response = await async_phone_client.get("/api/state/events")
+            events = aiter(response.streaming_content)  # pyright: ignore[reportAttributeAccessIssue]
+            await asyncio.wait_for(anext(events), WAIT_TIMEOUT_S)
+            await sync_to_async(reset_nest)(BootReading(boot_id="b", uptime_s=100.0))
 
             async def rest() -> list[bytes]:
                 return [chunk async for chunk in events]

@@ -157,3 +157,18 @@ class TestSimulateCommand:
         with pytest.raises(CommandError):
             _simulate("certificate", days)
         assert not (_run_dir(settings) / SIMULATION_FILE_NAME).exists()
+
+    def test_reset_button_is_held_for_12_seconds(self, settings: Settings) -> None:
+        """The "reset-button" command holds the simulated button for the next 12 seconds, and changes nothing else."""
+        # GIVEN
+        settings.SIMULATION = True
+        before = read_simulation(_run_dir(settings))
+        start_s = time.monotonic()
+        # WHEN
+        out, _ = _simulate("reset-button")
+        # THEN
+        after = read_simulation(_run_dir(settings))
+        assert after.reset_button_until_s is not None
+        assert start_s + 12.0 <= after.reset_button_until_s <= time.monotonic() + 12.0
+        assert after.boot_id == before.boot_id
+        assert "reset button" in out
