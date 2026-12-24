@@ -94,7 +94,7 @@ type BlockedReasonProps = {
 };
 
 /**
- * Why a launch is refused, and where the parent can put it right when there is a way: the phones (`no_recipient`,
+ * Why a launch is refused, and where the parent can put it right when there is a way: the devices (`no_recipient`,
  * `no_valid_recipient`), the microphone test (`mic_not_ok`).
  */
 function BlockedReason({ id, reason }: BlockedReasonProps) {
@@ -104,10 +104,10 @@ function BlockedReason({ id, reason }: BlockedReasonProps) {
       {(reason === RefusalCode.NO_RECIPIENT || reason === RefusalCode.NO_VALID_RECIPIENT) && (
         <>
           {" "}
-          {/* The phones screen is where a device is chosen, and where the badge of an invalid subscription is. */}
+          {/* The devices screen is where a device is chosen, and where the badge of an invalid subscription is. */}
           {/* https://tanstack.com/router/latest/docs/framework/react/api/router/linkComponent */}
           <Link to="/phones">
-            {reason === RefusalCode.NO_RECIPIENT ? "Choisir les téléphones" : "Voir les téléphones"}
+            {reason === RefusalCode.NO_RECIPIENT ? "Choisir les appareils" : "Voir les appareils"}
           </Link>
         </>
       )}

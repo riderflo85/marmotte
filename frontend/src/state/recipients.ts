@@ -1,4 +1,5 @@
-import { patchPhone } from "../api/generated";
+import { type NestOut, patchPhone, type PersonOut, type PhoneOut, type StateOut } from "../api/generated";
+import { isLastRecipientInService } from "./babyphone.ts";
 
 /** What turning the alerts on for several devices came to: how many were asked, and the failures of those that failed. */
 export type BatchResult = { total: number; failures: unknown[] };
@@ -21,4 +22,39 @@ export async function turnAlertsOn(ids: number[]): Promise<BatchResult> {
     throw failures[0];
   }
   return { total: ids.length, failures };
+}
+
+/** The devices of one person; `person` is `null` while the nest does not say who has them. */
+export type DeviceGroup = { person: PersonOut | null; devices: PhoneOut[] };
+
+/** The devices grouped by person, the person who calls first and their calling device at the top. */
+export function devicesByPerson(devices: PhoneOut[], nest: NestOut | undefined): DeviceGroup[] {
+  const people = [...(nest?.people ?? [])].sort(
+    (a, b) => Number(b.id === nest?.person_id) - Number(a.id === nest?.person_id),
+  );
+  const groups: DeviceGroup[] = people.map((person) => ({
+    person,
+    devices: devices
+      .filter((device) => device.person_id === person.id)
+      .sort((a, b) => Number(b.id === nest?.phone_id) - Number(a.id === nest?.phone_id)),
+  }));
+  // The stream may bring a new person before the nest is read again.
+  groups.push({
+    person: null,
+    devices: devices.filter((device) => !people.some((person) => person.id === device.person_id)),
+  });
+  return groups.filter((group) => group.devices.length > 0);
+}
+
+/** Why a device cannot be removed, in the order the babyphone refuses, or `null`. */
+export function removalBlock(
+  state: StateOut,
+  device: PhoneOut,
+  nest: NestOut,
+): "last_admin_device" | "last_recipient" | null {
+  const isAdmins = nest.people.some((person) => person.id === device.person_id && person.is_admin);
+  if (isAdmins && state.recipients.filter((other) => other.person_id === device.person_id).length === 1) {
+    return "last_admin_device";
+  }
+  return isLastRecipientInService(state, device.id) ? "last_recipient" : null;
 }

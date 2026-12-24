@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getPairing, type PairedOut } from "../../api/generated";
 import { refusalText } from "../../api/refusals.ts";
@@ -14,44 +14,44 @@ import { RecoverForm } from "./RecoverForm.tsx";
  * Whether a nest exists, asked to the babyphone: `null` while it is asked. A plain request, not a TanStack query: the
  * cache is emptied when the app learns that the device is not paired, which would leave the query waiting for ever.
  *
- * `reread` asks again (the hidden button may have wiped the nest); no answer to it changes nothing.
+ * `reread` asks again (the hidden button may have wiped the nest). Only the latest reading asked counts, whatever the
+ * order of the answers. `appeared`: a nest came to exist after a reading said there was none.
  */
 function useNestExists() {
-  const [exists, setExists] = useState<boolean | null>(null);
+  const [nest, setNest] = useState<{ exists: boolean | null; appeared: boolean }>({ exists: null, appeared: false });
   const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let gone = false;
+  const asked = useRef(0);
+  const setExists = useCallback((exists: boolean): void => {
+    setNest((before) => ({ exists, appeared: exists && (before.appeared || before.exists === false) }));
+  }, []);
+  const reread = useCallback((): void => {
+    const mine = ++asked.current;
     void getPairing({ throwOnError: true }).then(
       ({ data }) => {
-        if (!gone) {
+        if (mine === asked.current) {
+          setFailed(false);
           setExists(data.nest_exists);
         }
       },
+      // Shown only while nothing is known yet.
       () => {
-        if (!gone) {
+        if (mine === asked.current) {
           setFailed(true);
         }
       },
     );
+  }, [setExists]);
+  useEffect(() => {
+    reread();
     return () => {
-      gone = true;
+      asked.current += 1;
     };
-  }, [attempt]);
-  const reread = useCallback((): void => {
-    void getPairing({ throwOnError: true }).then(
-      ({ data }) => {
-        setFailed(false);
-        setExists(data.nest_exists);
-      },
-      () => {},
-    );
-  }, []);
+  }, [reread]);
   const retry = (): void => {
     setFailed(false);
-    setAttempt((current) => current + 1);
+    reread();
   };
-  return { exists, failed, retry, reread, setExists };
+  return { ...nest, failed, retry, reread, setExists };
 }
 
 type PairingStepProps = {
@@ -69,12 +69,10 @@ type PairingStepProps = {
 
 /** The pairing of the device: create the nest when there is none, join it, or come back as super admin. */
 export function PairingStep({ platform, storage, onPaired, onInstall }: PairingStepProps) {
-  const { exists, failed, retry, reread, setExists } = useNestExists();
+  const { exists, appeared, failed, retry, reread, setExists } = useNestExists();
   /** A request is being sent: the form stays, its answer must not be lost. */
   const [busy, setBusy] = useState(false);
   const [recovering, setRecovering] = useState(false);
-  /** Somebody else created the nest while the form was open. */
-  const [beaten, setBeaten] = useState(false);
   const [deviceName, onDeviceName] = useState(
     () => (storage === null ? null : getDeviceName(storage)) ?? defaultDeviceName(platform.kind),
   );
@@ -99,7 +97,7 @@ export function PairingStep({ platform, storage, onPaired, onInstall }: PairingS
     return () => document.removeEventListener("visibilitychange", onChange);
   }, [busy, reread]);
 
-  if (failed) {
+  if (failed && exists === null) {
     return (
       <>
         <StepTitle key="failed">Le nid</StepTitle>
@@ -135,16 +133,7 @@ export function PairingStep({ platform, storage, onPaired, onInstall }: PairingS
     );
   }
   if (!exists) {
-    return (
-      <CreateNestForm
-        {...form}
-        onPaired={(paired) => enter(paired, true)}
-        onNestExists={() => {
-          setBeaten(true);
-          setExists(true);
-        }}
-      />
-    );
+    return <CreateNestForm {...form} onPaired={(paired) => enter(paired, true)} onNestExists={() => setExists(true)} />;
   }
   if (recovering) {
     return (
@@ -159,7 +148,7 @@ export function PairingStep({ platform, storage, onPaired, onInstall }: PairingS
   return (
     <>
       <StepTitle key="join">Rejoindre le nid</StepTitle>
-      {beaten && <p role="alert">{refusalText("nest_exists")}</p>}
+      {appeared && <p role="alert">{refusalText("nest_exists")}</p>}
       <p>Sur un appareil du nid, demande une invitation.</p>
       {platform.iosNotInstalled && (
         <p className={styles.warning}>

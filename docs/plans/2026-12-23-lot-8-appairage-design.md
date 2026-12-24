@@ -162,6 +162,8 @@ La personne devient super admin. L'app rappelle de noter le code de sécurité, 
 3. Sur le nouvel appareil, l'app installée demande le nom du nid, le code de sécurité, le code d'invitation et le nom de l'appareil.
 4. L'appareil est créé, l'invitation est consommée et le cookie est posé, en une seule transaction. L'appareil qui invite et ceux du super admin reçoivent « Nouvel appareil dans le nid ».
 
+**Partager** (ajouté par l'auteur le 2026-12-24) : sous le QR code, un bouton passe par la feuille de partage du système (mail, messages, WhatsApp…), avec au choix le lien ou le QR code en image, dessinée dans l'app ; sans partage possible, le bouton copie le lien, et l'adresse reste lisible à l'écran. Seuls partent l'adresse de l'app et une phrase : **jamais** le code d'invitation, le code de sécurité ni le nom du nid. Le code d'invitation se donne de vive voix ou se recopie depuis l'écran.
+
 Règles :
 
 - **Seul le super admin invite un appareil à son propre nom** : sinon, un membre pourrait se faire passer pour lui.

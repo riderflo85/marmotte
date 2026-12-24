@@ -56,7 +56,7 @@ const SCREENS = [
   ["/", "État"],
   ["/live", "Live"],
   ["/setup", "Mise en place"],
-  ["/phones", "Téléphones"],
+  ["/phones", "Appareils"],
   ["/settings", "Réglages"],
   ["/welcome", "Bienvenue"],
 ] as const;
@@ -121,7 +121,7 @@ describe("the nav bar", () => {
     expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["État", "/"],
       ["Live", "/live"],
-      ["Téléphones", "/phones"],
+      ["Appareils", "/phones"],
       ["Réglages", "/settings"],
     ]);
   });
@@ -446,7 +446,7 @@ describe("the live in the layout of the state and the live", () => {
     await goTo(router, "/phones");
 
     // THEN the live is closed, and the live pane is gone
-    expect(await screen.findByRole("heading", { name: "Téléphones" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Appareils" })).toBeInTheDocument();
     expect(live.connections[0]!.closed).toBe(true);
     expect(document.querySelector("video")).toBeNull();
   });

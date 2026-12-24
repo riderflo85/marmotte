@@ -265,4 +265,84 @@ describe("PairingStep", () => {
     await screen.findByRole("heading", { name: "Rejoindre le nid" });
     expect(screen.queryByText(/sera à appairer à part/)).not.toBeInTheDocument();
   });
+
+  /** A babyphone that answers each reading of the nest when the test says: `answer(n, exists)`, `null` fails it. */
+  function heldReadings() {
+    const held: ((exists: boolean | null) => void)[] = [];
+    fakePairingApi({
+      "GET /api/pairing": () =>
+        new Promise<Response>((resolve, reject) => {
+          held.push((exists) =>
+            exists === null ? reject(new TypeError("down")) : resolve(Response.json({ nest_exists: exists })),
+          );
+        }),
+    });
+    render(<PairingStep platform={DESKTOP} storage={localStorage} onPaired={vi.fn()} onInstall={vi.fn()} />);
+    const turn = () => act(() => new Promise<void>((done) => setTimeout(done, 0)));
+    return {
+      held,
+      turn,
+      answer: async (reading: number, exists: boolean | null) => {
+        held[reading]?.(exists);
+        await turn();
+      },
+      back: async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await turn();
+      },
+    };
+  }
+
+  it("keeps the form when an earlier reading fails late", async () => {
+    // GIVEN a first reading still out, and a second one that answered
+    const { answer, back, turn } = heldReadings();
+    await turn();
+    await back();
+    await answer(1, true);
+
+    // WHEN
+    await answer(0, null);
+
+    // THEN
+    expect(screen.getByRole("heading", { name: "Rejoindre le nid" })).toBeInTheDocument();
+    expect(screen.queryByText("Le babyphone ne répond pas.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the latest reading asked, whatever the order of the answers", async () => {
+    const { answer, back, turn } = heldReadings();
+    await turn();
+    await answer(0, false);
+    await screen.findByRole("heading", { name: "Créer le nid" });
+    await back();
+    await back();
+
+    await answer(2, true);
+    await answer(1, false);
+
+    expect(screen.getByRole("heading", { name: "Rejoindre le nid" })).toBeInTheDocument();
+  });
+
+  it("says why the form changed when the nest appears while « Créer le nid » is shown", async () => {
+    const { answer, back, turn } = heldReadings();
+    await turn();
+    await answer(0, false);
+    await screen.findByRole("heading", { name: "Créer le nid" });
+    await back();
+
+    await answer(1, true);
+
+    expect(screen.getByRole("heading", { name: "Rejoindre le nid" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Le nid existe déjà : rejoins-le.");
+  });
+
+  it("waits for the latest reading when an earlier one fails", async () => {
+    const { answer, back, turn } = heldReadings();
+    await turn();
+    await back();
+
+    await answer(0, null);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Recherche du babyphone…");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

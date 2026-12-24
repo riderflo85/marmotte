@@ -38,6 +38,8 @@ export class ApiRefusal extends Error {
   readonly retryAfterS: number | null;
   /** Name of the device unused for the longest time, when the nest is full. */
   readonly phoneName: string | null;
+  /** A free name to offer, when a person already has the one asked. */
+  readonly suggestedName: string | null;
 
   // No parameter properties: `erasableSyntaxOnly` refuses them.
   constructor(
@@ -46,6 +48,7 @@ export class ApiRefusal extends Error {
     detail: string,
     retryAfterS: number | null = null,
     phoneName: string | null = null,
+    suggestedName: string | null = null,
   ) {
     super(detail);
     this.name = "ApiRefusal";
@@ -54,6 +57,7 @@ export class ApiRefusal extends Error {
     this.detail = detail;
     this.retryAfterS = retryAfterS;
     this.phoneName = phoneName;
+    this.suggestedName = suggestedName;
   }
 }
 
@@ -160,7 +164,14 @@ function refusalInterceptor(error: unknown, response: Response | undefined, requ
     return new GatewayError(response.status);
   }
   if (response && isRefusalBody(error)) {
-    const refusal = new ApiRefusal(response.status, error.code, error.detail, error.retry_after_s, error.phone_name);
+    const refusal = new ApiRefusal(
+      response.status,
+      error.code,
+      error.detail,
+      error.retry_after_s,
+      error.phone_name,
+      error.suggested_name,
+    );
     const stale = request !== undefined && (sentAt.get(request) ?? pairings) !== pairings;
     if (isNotPaired(refusal) && !stale) {
       notPairedListener();

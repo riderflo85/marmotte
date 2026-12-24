@@ -17,7 +17,7 @@ import type { Platform } from "../device/platform.ts";
 import { type FakeRoute, useFakeApi } from "../test/fakeApi.ts";
 import { fakeSubscription, makeFakePush, type FakePushOptions, pushRoutes } from "../test/fakePush.ts";
 import { renderAppWithState } from "../test/renderAppWithState.tsx";
-import { makePhone, makePreferences, makeState } from "../test/stateFixture.ts";
+import { makeNest, makePhone, makePreferences, makeState } from "../test/stateFixture.ts";
 import { NotificationsReminder } from "./NotificationsReminder.tsx";
 import { SettingsScreen } from "./SettingsScreen.tsx";
 
@@ -59,7 +59,7 @@ async function renderSettings(
   const babyphone = fakePreferences(options.preferences ?? makePreferences());
   const rendered = await renderAppWithState(options.state === undefined ? makeState() : options.state, {
     path: "/settings",
-    routes: { ...babyphone.routes, ...options.routes },
+    routes: { ...babyphone.routes, "GET /api/nest": { body: makeNest({ is_admin: false }) }, ...options.routes },
   });
   await screen.findByRole("heading", { level: 1, name: "Réglages" });
   return { ...rendered, babyphone };

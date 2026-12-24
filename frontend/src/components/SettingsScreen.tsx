@@ -27,6 +27,7 @@ import {
   COUNTDOWN_MIN_S,
   parseWholeSeconds,
 } from "../state/preferenceBounds.ts";
+import { NestSettings } from "./nest/NestSettings.tsx";
 import { NotificationsPanel } from "./NotificationsPanel.tsx";
 import styles from "./SettingsScreen.module.css";
 import { Switch } from "./Switch.tsx";
@@ -298,7 +299,7 @@ const NAME_SENT_TEXT = "Nom enregistré.";
 const RENAME_FAILURE_TEXT = "Le nom n'a pas pu être changé. Réessaie.";
 
 /**
- * The name of this device, as the parents see it in the list of the phones. Saving sends it to the babyphone
+ * The name of this device, as the parents see it in the list of the devices. Saving sends it to the babyphone
  * (`PATCH /api/phones/{id}`, the identifier coming from the nest) and keeps it on the device; a failure keeps neither,
  * so that the parent can try again.
  */
@@ -389,7 +390,7 @@ type SettingsScreenProps = {
 };
 
 /**
- * The settings screen: the settings of the babyphone (each saved on its own), this device (its name, its notifications,
+ * The settings screen: the settings of the babyphone (each saved on its own), the nest (for the super admin), this device (its name, its notifications,
  * the installation when the browser offers it) and the version of the babyphone.
  */
 export function SettingsScreen({ platform, env }: SettingsScreenProps) {
@@ -408,6 +409,7 @@ export function SettingsScreen({ platform, env }: SettingsScreenProps) {
       <Section title="Babyphone">
         <BabyphoneSettings />
       </Section>
+      <NestSettings />
       <Section title="Cet appareil">
         <DeviceNameSetting env={pushEnv} savedName={name} onSaved={setName} />
         {canInstall && <InstallOffer />}

@@ -46,7 +46,7 @@ async function renderPhones(state: StateOut | null, routes: Record<string, FakeR
     path: "/phones",
     routes: { "GET /api/nest": { body: makeNest({ phone_id: me }) }, ...routes },
   });
-  await screen.findByRole("heading", { level: 1, name: "Téléphones" });
+  await screen.findByRole("heading", { level: 1, name: "Appareils" });
   if (state !== null) {
     await waitFor(() => expect(rendered.queryClient.getQueryData(getNestQueryKey())).toBeDefined());
     // Query tells its observers on the next turn of the event loop.
@@ -57,7 +57,7 @@ async function renderPhones(state: StateOut | null, routes: Record<string, FakeR
 
 /** The line of the list for the device called `name`. */
 function rowOf(name: string): HTMLElement {
-  const row = within(screen.getByRole("list", { name: "Appareils du babyphone" }))
+  const row = within(screen.getByRole("group", { name: "Appareils du babyphone" }))
     .getAllByRole("listitem")
     .find((item) => within(item).queryByText(name) !== null);
   if (row === undefined) {
@@ -94,7 +94,7 @@ describe("PhonesScreen", () => {
     );
 
     // THEN each one is listed with its own switch, set as the babyphone has it
-    const list = screen.getByRole("list", { name: "Appareils du babyphone" });
+    const list = screen.getByRole("group", { name: "Appareils du babyphone" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(3);
     expect(switchOf("Salon")).toBeChecked();
     expect(switchOf("Chambre")).toBeChecked();
@@ -106,7 +106,7 @@ describe("PhonesScreen", () => {
     await renderPhones(makeState({ recipients: [] }));
 
     // THEN there is no list, and the screen says why
-    expect(screen.queryByRole("list", { name: "Appareils du babyphone" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Appareils du babyphone" })).not.toBeInTheDocument();
     expect(screen.getByText(/Aucun appareil n'est enregistré/)).toBeInTheDocument();
   });
 
@@ -201,11 +201,13 @@ describe("PhonesScreen", () => {
 
     // THEN its line says that it no longer receives the alerts, and what to do
     const row = rowOf("Chambre");
-    expect(within(row).getByText("Ne reçoit plus les alertes")).toBeInTheDocument();
-    expect(within(row).getByText("Ouvre Marmotte sur cet appareil pour les réactiver")).toBeInTheDocument();
+    expect(within(row).getByText("Ne peut pas recevoir les alertes")).toBeInTheDocument();
+    expect(
+      within(row).getByText("Ouvre Marmotte sur cet appareil pour activer les notifications."),
+    ).toBeInTheDocument();
     // AND the line of a device that works has neither
-    expect(within(rowOf("Salon")).queryByText("Ne reçoit plus les alertes")).not.toBeInTheDocument();
-    expect(within(rowOf("Salon")).queryByText(/pour les réactiver/)).not.toBeInTheDocument();
+    expect(within(rowOf("Salon")).queryByText("Ne peut pas recevoir les alertes")).not.toBeInTheDocument();
+    expect(within(rowOf("Salon")).queryByText(/pour activer les notifications/)).not.toBeInTheDocument();
     // AND it is not this device: no link to the settings, they are not the way to bring it back
     expect(within(row).queryByRole("link")).not.toBeInTheDocument();
   });
@@ -225,8 +227,8 @@ describe("PhonesScreen", () => {
 
     // THEN its line has the badge, and a link to the settings instead of the advice to open the app on it
     const row = rowOf("Chambre");
-    expect(within(row).getByText("Ne reçoit plus les alertes")).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "Réactive les notifications dans les Réglages" })).toHaveAttribute(
+    expect(within(row).getByText("Ne peut pas recevoir les alertes")).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "Active les notifications dans les Réglages" })).toHaveAttribute(
       "href",
       "/settings",
     );
@@ -555,7 +557,7 @@ describe("PhonesScreen", () => {
     await renderPhones(makeState({ recipients: [SALON, CHAMBRE] }));
 
     // THEN the list is marked as out of date (greyed by the style), and still readable
-    expect(screen.getByRole("list", { name: "Appareils du babyphone" })).toHaveAttribute("data-stale", "true");
+    expect(screen.getByRole("group", { name: "Appareils du babyphone" })).toHaveAttribute("data-stale", "true");
     expect(switchOf("Salon")).toBeChecked();
   });
 
@@ -567,7 +569,7 @@ describe("PhonesScreen", () => {
     await renderPhones(makeState({ recipients: [SALON, CHAMBRE] }));
 
     // THEN the list is marked as out of date
-    expect(screen.getByRole("list", { name: "Appareils du babyphone" })).toHaveAttribute("data-stale", "true");
+    expect(screen.getByRole("group", { name: "Appareils du babyphone" })).toHaveAttribute("data-stale", "true");
   });
 
   it("without a state yet, says that it is connecting, and offers nothing", async () => {
@@ -576,7 +578,129 @@ describe("PhonesScreen", () => {
 
     // THEN the screen says it is connecting, with no list and no action
     expect(screen.getByText("Connexion au babyphone…")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Appareils du babyphone" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Appareils du babyphone" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Je prends les alertes" })).not.toBeInTheDocument();
+  });
+
+  describe("the devices of the nest", () => {
+    const PEOPLE = [
+      { id: 1, name: "Parent A", is_admin: true },
+      { id: 2, name: "Parent B", is_admin: false },
+    ];
+    const mine = makePhone({ id: 1, name: "Salon", person_id: 1 });
+    const theirs = makePhone({ id: 2, name: "Chambre", person_id: 2 });
+    const nest = (me: number) =>
+      makeNest({ people: PEOPLE, phone_id: me, person_id: me === 1 ? 1 : 2, is_admin: me === 1 });
+    const asMember = { "GET /api/nest": { body: nest(2) } };
+
+    it("groups them by person, the one who calls first, with when each was seen", async () => {
+      // GIVEN a member
+      await renderPhones(makeState({ recipients: [mine, theirs] }), asMember, 2);
+
+      // THEN
+      const names = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+      expect(names.slice(0, 2)).toEqual(["Parent B", "Parent A · super admin"]);
+      expect(within(rowOf("Chambre")).getByText(/^Vu /)).toBeInTheDocument();
+    });
+
+    it("greys the last device of the super admin, with the reason", async () => {
+      await renderPhones(makeState({ recipients: [mine, theirs] }), asMember, 2);
+
+      const remove = screen.getByRole("button", { name: "Retirer Salon" });
+      expect(remove).toBeDisabled();
+      expect(remove).toHaveAccessibleDescription("Dernier appareil du super admin : il reste dans le nid.");
+      expect(screen.getByRole("button", { name: "Retirer Chambre" })).toBeEnabled();
+    });
+
+    it("greys the last recipient in service, with the reason", async () => {
+      await renderPhones(inService([{ ...mine, receives_alerts: false }, theirs]), asMember, 2);
+
+      const remove = screen.getByRole("button", { name: "Retirer Chambre" });
+      expect(remove).toBeDisabled();
+      expect(remove).toHaveAccessibleDescription(LAST_RECIPIENT_REASON);
+    });
+
+    it("opens the confirmation and the invitation", async () => {
+      await renderPhones(makeState({ recipients: [mine, theirs] }), asMember, 2);
+
+      await press(screen.getByRole("button", { name: "Retirer Chambre" }));
+      expect(screen.getByRole("dialog", { name: "Retirer « Chambre » ?" })).toBeInTheDocument();
+      await press(screen.getByRole("button", { name: "Annuler" }));
+      await press(screen.getByRole("button", { name: "Ajouter un appareil" }));
+      expect(screen.getByRole("dialog", { name: "Ajouter un appareil" })).toBeInTheDocument();
+    });
+
+    it("reminds the super admin to change the code after the last device of a person", async () => {
+      await renderPhones(makeState({ recipients: [mine, theirs] }), {
+        "GET /api/nest": { body: nest(1) },
+        "POST /api/phones/2/remove": { status: 204 },
+      });
+      // The removal has a `fetch` of its own, built on the one of the page.
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 204 })));
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+
+      await press(screen.getByRole("button", { name: "Retirer Chambre" }));
+      await press(screen.getByRole("button", { name: "Retirer" }));
+
+      expect(await screen.findByText("Pense à changer le code de sécurité.")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      // AND the focus is on the title: the button that asked is leaving
+      expect(screen.getByRole("heading", { level: 1, name: "Appareils" })).toHaveFocus();
+    });
+
+    /** The screen of the device `me`, where the removal of « Chambre » is accepted. */
+    async function removingChambre(me: number, recipients: PhoneOut[]) {
+      await renderPhones(makeState({ recipients }), {
+        "GET /api/nest": { body: nest(me) },
+        "POST /api/phones/2/remove": { status: 204 },
+      });
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 204 })));
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+    }
+
+    async function removeChambre(): Promise<void> {
+      await press(screen.getByRole("button", { name: "Retirer Chambre" }));
+      const code = screen.queryByLabelText("Code de sécurité");
+      if (code !== null) {
+        fireEvent.change(code, { target: { value: "code secret" } });
+      }
+      await press(screen.getByRole("button", { name: "Retirer" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+
+    it("keeps the reminder when another removal is cancelled or an invitation opened", async () => {
+      const other = makePhone({ id: 3, name: "PC", person_id: 1 });
+      await removingChambre(1, [mine, theirs, other]);
+      await removeChambre();
+
+      await press(screen.getByRole("button", { name: "Retirer PC" }));
+      await press(screen.getByRole("button", { name: "Annuler" }));
+      await press(screen.getByRole("button", { name: "Ajouter un appareil" }));
+      await press(screen.getByRole("button", { name: "Fermer" }));
+
+      expect(screen.getByText("Pense à changer le code de sécurité.")).toBeInTheDocument();
+    });
+
+    it("does not remind a member", async () => {
+      const third = makePhone({ id: 3, name: "PC", person_id: 3 });
+      await removingChambre(3, [mine, theirs, third]);
+
+      await removeChambre();
+
+      expect(screen.queryByText("Pense à changer le code de sécurité.")).not.toBeInTheDocument();
+    });
+
+    it("does not remind while that person has another device", async () => {
+      const second = makePhone({ id: 3, name: "PC", person_id: 2 });
+      await removingChambre(1, [mine, theirs, second]);
+
+      await removeChambre();
+
+      expect(screen.queryByText("Pense à changer le code de sécurité.")).not.toBeInTheDocument();
+    });
   });
 });

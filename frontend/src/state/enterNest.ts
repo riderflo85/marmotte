@@ -17,13 +17,20 @@ export type Entry =
   | { kind: "unconfirmed" }
   | { kind: "failed" };
 
+/** What a request that changes the nest came to, told as `Entry` is; `data` is `null` when only `check` said it. */
+export type Sent<T> =
+  | { kind: "done"; data: T | null }
+  | { kind: "refused"; refusal: ApiRefusal }
+  | { kind: "unconfirmed" }
+  | { kind: "failed" };
+
 /**
- * Sends one way into the nest with `send`. When no answer comes, the pairing is checked with `check` (a request that
- * only a paired device gets an answer to) before anybody proposes a new try. Nothing is logged: the codes are in there.
+ * Sends a change with `send`. When no answer comes, it may have been done all the same: `check` reads the babyphone
+ * again, and resolves only if it was. Nothing is logged: the codes are in there.
  */
-export async function enterNest(send: () => Promise<PairedOut>, check: () => Promise<unknown>): Promise<Entry> {
+export async function sendAndCheck<T>(send: () => Promise<T>, check: () => Promise<unknown>): Promise<Sent<T>> {
   try {
-    return { kind: "paired", paired: await send() };
+    return { kind: "done", data: await send() };
   } catch (error) {
     if (error instanceof ApiRefusal) {
       return { kind: "refused", refusal: error };
@@ -33,11 +40,20 @@ export async function enterNest(send: () => Promise<PairedOut>, check: () => Pro
     }
     try {
       await check();
-      return { kind: "paired", paired: null };
+      return { kind: "done", data: null };
     } catch {
       return { kind: "unconfirmed" };
     }
   }
+}
+
+/**
+ * Sends one way into the nest with `send`. When no answer comes, the pairing is checked with `check` (a request that
+ * only a paired device gets an answer to) before anybody proposes a new try.
+ */
+export async function enterNest(send: () => Promise<PairedOut>, check: () => Promise<unknown>): Promise<Entry> {
+  const sent = await sendAndCheck(send, check);
+  return sent.kind === "done" ? { kind: "paired", paired: sent.data } : sent;
 }
 
 /**

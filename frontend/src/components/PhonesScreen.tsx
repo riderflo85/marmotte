@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { failureText } from "../api/failureText.ts";
 import type { PhoneOut } from "../api/generated";
@@ -11,20 +11,20 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { useBabyphoneSilent } from "../connection/hooks.ts";
 import { isLastRecipientInService } from "../state/babyphone.ts";
-import { useBabyphoneState, useStreamSnapshot } from "../state/hooks.ts";
-import { type BatchResult, turnAlertsOn } from "../state/recipients.ts";
+import { useBabyphoneState, useNow, useStreamSnapshot } from "../state/hooks.ts";
+import { lastSeenText } from "../state/lastSeen.ts";
+import { type BatchResult, devicesByPerson, removalBlock, turnAlertsOn } from "../state/recipients.ts";
 import { isOldState } from "../state/stateStream.ts";
+import { InviteDialog } from "./nest/InviteDialog.tsx";
+import { BLOCK_REASONS } from "./nest/removalReasons.ts";
+import { RemoveDialog } from "./nest/RemoveDialog.tsx";
 import styles from "./PhonesScreen.module.css";
 import { Switch } from "./Switch.tsx";
 import { useNotificationsEnabled } from "./useDeviceNotifications.ts";
 import { usePushEnv } from "./usePushEnv.ts";
 
-/** Why the last recipient of the alerts cannot stop, while the babyphone is in service (F-32). */
-const LAST_RECIPIENT_REASON =
-  "Dernier appareil qui reçoit les alertes : il les garde tant que le babyphone est en service";
-
-/** What a device that cannot receive the alerts any more has to do to get them back (F-37), said on the line of another device. */
-const INVALID_SUBSCRIPTION_HINT = "Ouvre Marmotte sur cet appareil pour les réactiver";
+/** What a device that cannot receive the alerts has to do (F-37), said on the line of another device. */
+const INVALID_SUBSCRIPTION_HINT = "Ouvre Marmotte sur cet appareil pour activer les notifications.";
 
 /** Why « Je prends les alertes » is greyed while the babyphone has not said which device this is. */
 const TAKE_REASON_UNKNOWN = "Le babyphone n'a pas encore dit quel est cet appareil.";
@@ -59,6 +59,12 @@ type PhoneRowProps = {
   thisDevice: boolean;
   /** Whether it is the only device that receives the alerts while the babyphone is in service: it cannot stop. */
   lastInService: boolean;
+  /** When the app was last opened on it, in words. */
+  seen: string;
+  /** Why it cannot be removed, or `null`. */
+  block: ReturnType<typeof removalBlock>;
+  /** The parent asks to remove it; `null` while the babyphone has not said what this device may do. */
+  onRemove: (() => void) | null;
   /** Something is being sent to the babyphone: no switch is offered meanwhile. */
   busy: boolean;
   /** What the parent reads when the last change of this device failed, or `null`. */
@@ -72,7 +78,9 @@ type PhoneRowProps = {
  * subscription, and the switch « Reçoit les alertes ». The switch shows what the babyphone says (the state of the stream):
  * a change is shown when the stream brings it. The last recipient in service is greyed, with its reason.
  */
-function PhoneRow({ phone, thisDevice, lastInService, busy, failure, onToggle }: PhoneRowProps) {
+function PhoneRow(props: PhoneRowProps) {
+  const { phone, thisDevice, lastInService, seen, block, onRemove, busy, failure, onToggle } = props;
+  const adminId = useId();
   const nameId = useId();
   const labelId = useId();
   const reasonId = useId();
@@ -83,15 +91,16 @@ function PhoneRow({ phone, thisDevice, lastInService, busy, failure, onToggle }:
           {phone.name}
         </span>
         {thisDevice && <span className={styles.mark}>(cet appareil)</span>}
-        {!phone.subscription_valid && <span className={styles.badge}>Ne reçoit plus les alertes</span>}
+        {!phone.subscription_valid && <span className={styles.badge}>Ne peut pas recevoir les alertes</span>}
       </p>
+      <p className={styles.seen}>{seen}</p>
       {!phone.subscription_valid && (
         <p className={styles.hint}>
           {thisDevice ? (
             <>
               {/* On this device the way back is here: the settings switch the notifications on again. */}
               {/* https://tanstack.com/router/latest/docs/framework/react/api/router/linkComponent */}
-              <Link to="/settings">Réactive les notifications dans les Réglages</Link>
+              <Link to="/settings">Active les notifications dans les Réglages</Link>
             </>
           ) : (
             INVALID_SUBSCRIPTION_HINT
@@ -111,7 +120,25 @@ function PhoneRow({ phone, thisDevice, lastInService, busy, failure, onToggle }:
       </label>
       {lastInService && (
         <p id={reasonId} className={styles.reason}>
-          {LAST_RECIPIENT_REASON}
+          {BLOCK_REASONS.last_recipient}
+        </p>
+      )}
+      {onRemove !== null && (
+        <button
+          type="button"
+          className={styles.secondary}
+          disabled={block !== null}
+          aria-label={`Retirer ${phone.name}`}
+          // The reason of the last recipient is already written above.
+          aria-describedby={block === "last_admin_device" ? adminId : block === null ? undefined : reasonId}
+          onClick={onRemove}
+        >
+          Retirer
+        </button>
+      )}
+      {block === "last_admin_device" && (
+        <p id={adminId} className={styles.reason}>
+          {BLOCK_REASONS.last_admin_device}
         </p>
       )}
       {failure !== null && (
@@ -124,8 +151,9 @@ function PhoneRow({ phone, thisDevice, lastInService, busy, failure, onToggle }:
 }
 
 /**
- * The phones screen: the devices that the babyphone knows (the list of the state), who receives the alerts, and how the
- * parent changes it:
+ * The devices screen: the devices of the nest (the list of the state) grouped by person, who receives the alerts, and how
+ * the parent changes it:
+ * - « Ajouter un appareil » (invitation) and « Retirer »;
  * - the switch of each device (`PATCH /api/phones/{id}`), greyed for the last recipient while the babyphone is in
  *   service (the same rule as the back's, `isLastRecipientInService`, and the refusal `last_recipient` has its text too);
  * - « Je prends les alertes » (F-33): this device becomes the only recipient, which needs a subscription that
@@ -141,7 +169,23 @@ export function PhonesScreen() {
   const stream = useStreamSnapshot();
   // Which device this is comes from the nest, read again when the devices of the state change (`StateStream`).
   // https://tanstack.com/query/latest/docs/framework/react/reference/useQuery
-  const phoneId = useQuery(getNestOptions()).data?.phone_id ?? null;
+  const nest = useQuery(getNestOptions()).data;
+  const phoneId = nest?.phone_id ?? null;
+  const now = useNow(60_000);
+  const [inviting, setInviting] = useState(false);
+  const [removing, setRemoving] = useState<number | null>(null);
+  /** The super admin removed the last device of a person: the security code that person knows is still good. */
+  const [remind, setRemind] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  /** How many dialogs closed on a device that left: the button that had opened them leaves with it. */
+  const [departures, setDepartures] = useState(0);
+  // After the window gave the focus back, to a button that is about to go: the title takes it.
+  // https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/focus
+  useEffect(() => {
+    if (departures > 0) {
+      titleRef.current?.focus();
+    }
+  }, [departures]);
   const enabled = useNotificationsEnabled(usePushEnv());
 
   // Each action is a mutation: its state (pending, failure) is what the screen reads.
@@ -158,7 +202,7 @@ export function PhonesScreen() {
   if (state === undefined) {
     return (
       <div className={styles.phones}>
-        <h1>Téléphones</h1>
+        <h1>Appareils</h1>
         <p role="status" className={styles.unknown}>
           {unreachable ? "La liste des appareils n'est pas connue." : "Connexion au babyphone…"}
         </p>
@@ -213,25 +257,72 @@ export function PhonesScreen() {
 
   return (
     <div className={styles.phones}>
-      <h1>Téléphones</h1>
+      <h1 ref={titleRef} tabIndex={-1}>
+        Appareils
+      </h1>
       {state.recipients.length === 0 ? (
         <p className={styles.empty}>Aucun appareil n'est enregistré sur le babyphone.</p>
       ) : (
         // The list is greyed (still readable) when the babyphone no longer answers: it is the last one the app knows.
-        // `role="list"`: Safari no longer announces a list whose bullets are hidden (`list-style: none`).
-        <ul className={styles.list} role="list" aria-label="Appareils du babyphone" data-stale={stale}>
-          {state.recipients.map((phone) => (
-            <PhoneRow
-              key={phone.id}
-              phone={phone}
-              thisDevice={phone.id === phoneId}
-              lastInService={isLastRecipientInService(state, phone.id)}
-              busy={busy}
-              failure={toggle.isError && toggledId === phone.id ? failureText(toggle.error, TOGGLE_FAILURE_TEXT) : null}
-              onToggle={(receives) => changeRecipient(phone, receives)}
-            />
+        <div className={styles.people} role="group" aria-label="Appareils du babyphone" data-stale={stale}>
+          {devicesByPerson(state.recipients, nest).map((group) => (
+            <section key={group.person?.id ?? "unknown"} className={styles.person}>
+              {group.person !== null && (
+                <h2>
+                  {group.person.name}
+                  {group.person.is_admin && " · super admin"}
+                </h2>
+              )}
+              {/* `role="list"`: Safari no longer announces a list whose bullets are hidden (`list-style: none`). */}
+              <ul className={styles.list} role="list">
+                {group.devices.map((phone) => (
+                  <PhoneRow
+                    key={phone.id}
+                    phone={phone}
+                    thisDevice={phone.id === phoneId}
+                    lastInService={isLastRecipientInService(state, phone.id)}
+                    seen={lastSeenText(phone.last_seen_at, now)}
+                    block={nest === undefined ? null : removalBlock(state, phone, nest)}
+                    onRemove={nest === undefined ? null : () => setRemoving(phone.id)}
+                    busy={busy}
+                    failure={
+                      toggle.isError && toggledId === phone.id ? failureText(toggle.error, TOGGLE_FAILURE_TEXT) : null
+                    }
+                    onToggle={(receives) => changeRecipient(phone, receives)}
+                  />
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
+      )}
+
+      {remind && (
+        <p role="status" className={styles.remind}>
+          Pense à changer le code de sécurité.
+        </p>
+      )}
+      <button type="button" className={styles.primary} disabled={nest === undefined} onClick={() => setInviting(true)}>
+        Ajouter un appareil
+      </button>
+      {nest !== undefined && inviting && (
+        <InviteDialog nest={nest} devices={state.recipients} onClose={() => setInviting(false)} />
+      )}
+      {nest !== undefined && removing !== null && (
+        <RemoveDialog
+          nest={nest}
+          deviceId={removing}
+          state={state}
+          onClose={(removed) => {
+            setRemoving(null);
+            if (removed !== null || !state.recipients.some((phone) => phone.id === removing)) {
+              setDepartures((count) => count + 1);
+            }
+            if (nest.is_admin && removed?.lastOfPerson === true) {
+              setRemind(true);
+            }
+          }}
+        />
       )}
 
       <section className={styles.choose} aria-labelledby={chooseId}>

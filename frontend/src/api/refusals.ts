@@ -23,7 +23,7 @@ function textOfRefusalCode(code: RefusalCode): string {
     case RefusalCode.NO_RECIPIENT:
       return "Aucun appareil ne reçoit les alertes : choisis-en au moins un.";
     case RefusalCode.NO_VALID_RECIPIENT:
-      return "Aucun appareil ne peut recevoir les alertes : réactive les notifications sur l'un d'eux.";
+      return "Aucun appareil ne peut recevoir les alertes : active les notifications sur l'un d'eux.";
     case RefusalCode.ALREADY_RUNNING:
       return "C'est déjà lancé.";
     case RefusalCode.SIESTE_RUNNING:

@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { getState, type PairedOut } from "../../api/generated";
 import { refusalText } from "../../api/refusals.ts";
 import { enterNest, type Entry } from "../../state/enterNest.ts";
+import { TooManyTries } from "../TooManyTries.tsx";
 import { useCountdown } from "../useCountdown.ts";
 import styles from "../WelcomeFlow.module.css";
 
@@ -18,12 +19,6 @@ export type EntryFormProps = {
   /** The babyphone refused the codes: the nest may not be what it was. */
   onRefused?: () => void;
 };
-
-/** A wait in words: « 4 min 59 s ». */
-function waitText(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds % 60} s`;
-}
 
 /** The sentence for a refusal; `refused` is the one of this form for wrong codes. */
 function problemText(entry: Exclude<Entry, { kind: "paired" }>, refused: string, unconfirmed: string): string {
@@ -123,15 +118,7 @@ export function EntryForm(props: FormProps) {
           {problem}
         </p>
       )}
-      {waiting && (
-        <>
-          <p role="alert" className={styles.warning}>
-            Trop d'essais.
-          </p>
-          {/* Outside the alert: a screen reader must not read each second. */}
-          <p>{`Nouvel essai possible dans ${waitText(wait)}.`}</p>
-        </>
-      )}
+      {waiting && <TooManyTries seconds={wait} className={styles.warning} />}
       {busy && <p role="status">Envoi au babyphone… cela peut prendre une minute.</p>}
       <div className={styles.actions}>
         <button type="submit" className={styles.primary} disabled={busy || waiting || !props.complete}>
