@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import type { StateOut } from "../api/generated";
 import { WIDE_QUERY } from "../components/useMediaQuery.ts";
-import type { FakeRoute } from "../test/fakeApi.ts";
-import { provideOpening } from "../services.ts";
+import { fakeApi, type FakeRoute } from "../test/fakeApi.ts";
+import { pairing, provideOpening } from "../services.ts";
 import { stubLive } from "../test/fakeLive.ts";
 import { stubMatchMedia } from "../test/fakeMatchMedia.ts";
 import { stubDocumentVisibility } from "../test/fakePage.ts";
@@ -152,11 +152,10 @@ describe("the welcome screen", () => {
     expect(screen.getByText("Marmotte")).toBeInTheDocument();
   });
 
-  /** The parent goes through the first launch: no installation, the proposed name, "Plus tard". */
+  /** The parent ends the first launch of a device that has just been paired: "Plus tard". */
   async function finishWelcome(): Promise<void> {
     await screen.findByRole("heading", { level: 1, name: "Bienvenue" });
-    fireEvent.click(screen.getByRole("button", { name: "Continuer sans installer" }));
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    act(() => pairing.markPaired());
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Plus tard" }));
     });
@@ -200,6 +199,45 @@ describe("the welcome screen", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Live" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/live");
     expect(router.history.canGoBack()).toBe(false);
+  });
+});
+
+describe("the pairing in the first launch", () => {
+  afterEach(() => {
+    localStorage.clear();
+    pairing.markPaired();
+    vi.restoreAllMocks();
+  });
+
+  it("an unpaired device joins the nest, then reaches the app", async () => {
+    // GIVEN a removed device on the first launch, the babyphone letting it in with an invitation
+    vi.spyOn(pairing, "wasPaired").mockReturnValue(false);
+    pairing.markUnpaired();
+    const routes = {
+      "GET /api/state": { body: makeState() },
+      "GET /api/pairing": { body: { nest_exists: true } },
+      "POST /api/pairing/join": { status: 201, body: { phone_id: 2, receives_alerts: false } },
+    };
+    const { router } = await renderAt("/welcome", { routes });
+    vi.stubGlobal("fetch", fakeApi(routes));
+    fireEvent.click(screen.getByRole("button", { name: "Continuer sans installer" }));
+    await screen.findByRole("heading", { name: "Rejoindre le nid" });
+
+    // WHEN
+    for (const [label, value] of [
+      ["Nom du nid", "Test burrow"],
+      ["Code de sécurité", "code secret"],
+      ["Code d'invitation", "ABC234"],
+    ]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Rejoindre" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Plus tard" }));
+
+    // THEN
+    expect(await screen.findByRole("heading", { level: 1, name: "État" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/");
+    vi.unstubAllGlobals();
   });
 });
 

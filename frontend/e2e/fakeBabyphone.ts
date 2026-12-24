@@ -3,13 +3,16 @@ import { expect, type Locator, type Page, type Route, test } from "@playwright/t
 import type {
   ErrorOut,
   GetNestResponse,
+  GetPairingResponse,
   GetPreferencesResponse,
   GetStateResponse,
   GetVapidKeyResponse,
   ListPhonesResponse,
   LiveOfferIn,
   PostEndResponse,
+  PostJoinResponse,
   PostMicTestResponse,
+  PostNestResponse,
   PostOfferResponse,
   PostSiesteResponse,
   PostSilentResponse,
@@ -27,6 +30,11 @@ export type Scenario = {
   silent?: boolean;
   /** Whether the first launch is over on this device. `true` unless the journey is the first launch itself. */
   welcomeDone?: boolean;
+  /**
+   * For a device the babyphone does not know yet: whether a nest exists. The state answers 401 until the device has
+   * created or joined the nest. Without it, the device is paired from the start.
+   */
+  unpaired?: { nestExists: boolean };
 };
 
 /** What a journey holds of the faked babyphone. */
@@ -181,6 +189,7 @@ function installFakeBrowser(): void {
 export async function installFakeBabyphone(page: Page, scenario: Scenario): Promise<FakeBabyphone> {
   let state = scenario.state;
   let silent = scenario.silent ?? false;
+  let paired = scenario.unpaired === undefined;
   const requests: string[] = [];
   const offers = new Set<string>();
 
@@ -234,7 +243,19 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
         return;
       }
 
+      if (!paired && key.startsWith("GET /api/state")) {
+        return reply<ErrorOut>(route, { code: "not_paired", detail: "Not paired." }, 401);
+      }
+
       switch (key) {
+        case "GET /api/pairing":
+          return reply<GetPairingResponse>(route, { nest_exists: scenario.unpaired?.nestExists ?? true });
+        case "POST /api/pairing/nest":
+          paired = true;
+          return reply<PostNestResponse>(route, { phone_id: 1, receives_alerts: false }, 201);
+        case "POST /api/pairing/join":
+          paired = true;
+          return reply<PostJoinResponse>(route, { phone_id: 2, receives_alerts: false }, 201);
         case "GET /api/state":
           return reply<GetStateResponse>(route, state);
         case "GET /api/state/events":

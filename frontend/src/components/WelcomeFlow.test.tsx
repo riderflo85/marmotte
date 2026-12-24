@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { captureInstallPrompt } from "../device/install.ts";
-import { getDeviceName, isSubscribed, isWelcomeDone, setDeviceName } from "../device/identity.ts";
+import { clearSubscribed, getDeviceName, isSubscribed, isWelcomeDone, setPaired } from "../device/identity.ts";
+import { notifyNotificationsChanged } from "../device/notificationsChange.ts";
 import type { Platform } from "../device/platform.ts";
-import { useFakeApi } from "../test/fakeApi.ts";
+import { PairingStore } from "../state/pairing.ts";
+import { fakePairingApi } from "../test/fakePairing.ts";
 import { makeFakePush, type FakePushOptions, pushRoutes, VAPID_KEY } from "../test/fakePush.ts";
 import { WelcomeFlow } from "./WelcomeFlow.tsx";
 
@@ -13,30 +15,61 @@ const IPHONE_IN_SAFARI: Platform = { kind: "iphone", installed: false, iosNotIns
 const IPHONE_INSTALLED: Platform = { kind: "iphone", installed: true, iosNotInstalled: false };
 const DESKTOP: Platform = { kind: "desktop", installed: false, iosNotInstalled: false };
 
+const PAIRING_ROUTES = { "GET /api/pairing": { body: { nest_exists: true } } };
+
+/** A babyphone that knows this device and its notifications. */
+function useFakeAnswers(): void {
+  fakePairingApi(pushRoutes());
+}
+
 /**
- * Renders the first launch on `platform` (a desktop in a tab by default), and gives the end callback. The babyphone
- * answers `routes` (one that knows its key and registers the phone 7 by default): the notifications step preloads the key.
+ * Renders the first launch on `platform` (a desktop in a tab by default) on a device that is `paired` or not, and gives
+ * the end callback and the pairing. The babyphone answers `routes`.
  */
 function renderFlow(
   platform: Platform = DESKTOP,
-  options: FakePushOptions = {},
-  routes: Parameters<typeof useFakeApi>[0] = pushRoutes(),
+  options: FakePushOptions & { paired?: boolean } = {},
+  routes: Parameters<typeof fakePairingApi>[0] = pushRoutes(),
 ) {
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- test helper, not a hook
-  useFakeApi(routes);
+  fakePairingApi({ ...PAIRING_ROUTES, ...routes });
   const push = makeFakePush(options);
+  const store = new PairingStore(localStorage);
+  if (options.paired !== false) {
+    store.markPaired();
+  } else {
+    store.markUnpaired();
+  }
   const onDone = vi.fn();
-  render(
+  const view = render(
     <QueryClientProvider client={push.queryClient}>
-      <WelcomeFlow onDone={onDone} platform={platform} env={push.env} />
+      <WelcomeFlow onDone={onDone} platform={platform} env={push.env} store={store} />
     </QueryClientProvider>,
   );
-  return { ...push, onDone };
+  return { ...push, onDone, store, view };
 }
 
-/** The field of the name of the device. */
-function nameField(): HTMLInputElement {
-  return screen.getByLabelText("Nom de l'appareil");
+/** Joins the nest, the babyphone saying whether this device takes the place of a recipient. */
+async function join(receivesAlerts = false, platform: Platform = IPHONE_INSTALLED) {
+  const flow = renderFlow(
+    platform,
+    { paired: false },
+    {
+      ...pushRoutes(),
+      "POST /api/pairing/join": { status: 201, body: { phone_id: 2, receives_alerts: receivesAlerts } },
+    },
+  );
+  await screen.findByRole("heading", { name: "Rejoindre le nid" });
+  for (const [label, value] of [
+    ["Nom du nid", "Test burrow"],
+    ["Code de sécurité", "code secret"],
+    ["Code d'invitation", "ABC234"],
+    ["Nom de l'appareil", "  Salon  "],
+  ]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Rejoindre" }));
+  await screen.findByRole("heading", { name: "Les notifications" });
+  return flow;
 }
 
 afterEach(() => {
@@ -44,182 +77,164 @@ afterEach(() => {
 });
 
 describe("WelcomeFlow", () => {
-  it("iPhone not installed shows the Safari guide and lets go on", () => {
+  it("iPhone not installed shows the Safari guide and lets go on", async () => {
     // GIVEN an iPhone, in Safari, without installation
-    renderFlow(IPHONE_IN_SAFARI);
+    renderFlow(IPHONE_IN_SAFARI, { paired: false });
 
     // THEN the guide of the installation shows: the share button, then "Sur l'écran d'accueil"
-    expect(screen.getByRole("heading", { name: "Installer Marmotte" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Installer Marmotte" })).toHaveFocus();
     expect(screen.getByText(/bouton Partager/)).toBeInTheDocument();
     expect(screen.getByText(/« Sur l'écran d'accueil »/)).toBeInTheDocument();
     expect(screen.getByText(/Ouvrir comme app web/)).toBeInTheDocument();
     // AND it says that without the installation the notifications will not work
     expect(screen.getByText(/sans installation, les notifications ne marcheront pas/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Installer" })).not.toBeInTheDocument();
+    expect(screen.getByText("Étape 1 sur 3")).toBeInTheDocument();
 
     // WHEN the parent goes on without installing
     fireEvent.click(screen.getByRole("button", { name: "Continuer sans installer" }));
 
-    // THEN the next step is the name
-    expect(screen.getByRole("heading", { name: "Le nom de cet appareil" })).toBeInTheDocument();
+    // THEN the next step is the pairing
+    expect(await screen.findByRole("heading", { name: "Rejoindre le nid" })).toBeInTheDocument();
+    expect(screen.getByText("Étape 2 sur 3")).toBeInTheDocument();
   });
 
-  it("installed skips the install step", () => {
-    // GIVEN an iPhone that runs as an installed app
-    renderFlow(IPHONE_INSTALLED);
+  it("an unpaired installed app starts at the pairing, with no way to finish", async () => {
+    // GIVEN
+    renderFlow(IPHONE_INSTALLED, { paired: false });
 
-    // THEN the flow starts at the name, with one step less
-    expect(screen.getByRole("heading", { name: "Le nom de cet appareil" })).toBeInTheDocument();
+    // THEN
+    await screen.findByRole("heading", { name: "Rejoindre le nid" });
     expect(screen.getByText("Étape 1 sur 2")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Continuer sans installer" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Plus tard" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Terminer" })).not.toBeInTheDocument();
   });
 
-  it("an app that is not installed counts three steps", () => {
-    // GIVEN a desktop browser in a tab
-    renderFlow(DESKTOP);
+  it("goes back to the installation when it must come first", async () => {
+    // GIVEN no nest, on an iPhone in Safari
+    renderFlow(IPHONE_IN_SAFARI, { paired: false }, { "GET /api/pairing": { body: { nest_exists: false } } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuer sans installer" }));
 
-    // THEN the first of three steps shows
-    expect(screen.getByText("Étape 1 sur 3")).toBeInTheDocument();
+    // WHEN
+    fireEvent.click(await screen.findByRole("button", { name: "Revenir à l'installation" }));
+
+    // THEN
+    expect(screen.getByRole("heading", { name: "Installer Marmotte" })).toHaveFocus();
   });
 
-  it("name is prefilled and limited to 40", () => {
-    // GIVEN an Android phone that runs as an installed app
-    renderFlow({ kind: "android", installed: true, iosNotInstalled: false });
-
-    // THEN the name is proposed from the device, and the field takes 40 characters at most
-    expect(nameField()).toHaveValue("Android");
-    expect(nameField()).toHaveAttribute("maxlength", "40");
-
-    // WHEN a longer name is typed (or pasted)
-    fireEvent.change(nameField(), { target: { value: "x".repeat(50) } });
-
-    // THEN only 40 characters are kept
-    expect(nameField()).toHaveValue("x".repeat(40));
-  });
-
-  it("starts at the notifications when the device already has a name, whatever the platform", () => {
-    // GIVEN a parent who confirmed the name before the page reloaded (the device kept it)
-    const push = makeFakePush();
-    setDeviceName(localStorage, "Chambre");
-
-    // WHEN the first launch shows, on an app in a tab then on an installed one
+  it("a paired device resumes at the notifications after a reload", () => {
+    // GIVEN a device paired before, the babyphone not heard yet
+    useFakeAnswers();
+    setPaired(localStorage);
     for (const platform of [DESKTOP, IPHONE_INSTALLED]) {
+      const push = makeFakePush();
+      setPaired(localStorage);
+
+      // WHEN
       const { unmount } = render(
         <QueryClientProvider client={push.queryClient}>
-          <WelcomeFlow onDone={vi.fn()} platform={platform} env={push.env} />
+          <WelcomeFlow onDone={vi.fn()} platform={platform} env={push.env} store={new PairingStore(localStorage)} />
         </QueryClientProvider>,
       );
 
-      // THEN it resumes at the notifications: the name and the installation are not asked again
+      // THEN
       expect(screen.getByRole("heading", { name: "Les notifications" })).toBeInTheDocument();
-      expect(screen.queryByLabelText("Nom de l'appareil")).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Continuer sans installer" })).not.toBeInTheDocument();
-      // AND the last step is the one that counts
       expect(screen.getByText(platform.installed ? "Étape 2 sur 2" : "Étape 3 sur 3")).toBeInTheDocument();
       unmount();
     }
   });
 
-  it("registers a device that already has a name", async () => {
-    // GIVEN a babyphone that records the registration, and a device that kept the name "Chambre"
-    let body: unknown;
-    useFakeApi({
-      ...pushRoutes(),
-      "POST /api/notifications/subscriptions": async (request) => {
-        body = await request.json();
-        return Response.json({ phone_id: 4, receives_alerts: true }, { status: 201 });
-      },
-    });
-    const push = makeFakePush();
-    setDeviceName(localStorage, "Chambre");
-    render(
-      <QueryClientProvider client={push.queryClient}>
-        <WelcomeFlow onDone={vi.fn()} platform={IPHONE_INSTALLED} env={push.env} />
-      </QueryClientProvider>,
-    );
+  it("a removal learnt while on the notifications goes back to the pairing", async () => {
+    // GIVEN the step of the notifications
+    const { store } = renderFlow(IPHONE_INSTALLED);
 
-    // WHEN the parent taps "Activer" on the step where the reload left them
+    // WHEN
+    act(() => store.markUnpaired());
+
+    // THEN
+    expect(await screen.findByRole("heading", { name: "Rejoindre le nid" })).toBeInTheDocument();
+  });
+
+  it("a device removed then paired again is offered « Plus tard », not « Terminer »", async () => {
+    // GIVEN the notifications on, on this step
+    const { store } = renderFlow(IPHONE_INSTALLED);
     fireEvent.click(screen.getByRole("button", { name: "Activer" }));
+    await screen.findByRole("button", { name: "Terminer" });
 
-    // THEN the subscription is registered without the name, which the device keeps for itself
-    expect(await screen.findByRole("button", { name: "Envoyer un test" })).toBeInTheDocument();
-    expect(body).not.toHaveProperty("name");
-    expect(getDeviceName(localStorage)).toBe("Chambre");
+    // WHEN the device is removed (which forgets its subscription), then paired again
+    act(() => {
+      store.markUnpaired();
+      clearSubscribed(localStorage);
+      notifyNotificationsChanged();
+    });
+    act(() => store.markPaired());
+
+    // THEN
+    expect(screen.getByRole("button", { name: "Plus tard" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Terminer" })).not.toBeInTheDocument();
   });
 
-  it("comes back to the notifications after a reload, once the name was confirmed", () => {
-    // GIVEN a parent who confirmed the name on the step of the name
-    useFakeApi(pushRoutes());
-    const push = makeFakePush();
-    const flow = (
-      <QueryClientProvider client={push.queryClient}>
-        <WelcomeFlow onDone={vi.fn()} platform={IPHONE_INSTALLED} env={push.env} />
-      </QueryClientProvider>
-    );
-    const first = render(flow);
-    fireEvent.change(nameField(), { target: { value: "Salon" } });
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+  it("joining pairs the device, keeps its name and goes to the notifications", async () => {
+    // GIVEN, WHEN
+    const { store } = await join();
 
-    // WHEN the page reloads (a notification opened its address): the flow is rendered anew, on the same storage
-    first.unmount();
-    render(flow);
-
-    // THEN the parent is back at the notifications, not at the name
-    expect(screen.getByRole("heading", { name: "Les notifications" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Nom de l'appareil")).not.toBeInTheDocument();
-  });
-
-  it("starts at the first step when the device has no name, or a name that is only spaces", () => {
-    // GIVEN a device that kept nothing, then one whose name is blank
-    const push = makeFakePush();
-    for (const kept of [null, "   "]) {
-      localStorage.clear();
-      if (kept !== null) {
-        setDeviceName(localStorage, kept);
-      }
-
-      // WHEN the first launch shows, installed
-      const { unmount } = render(
-        <QueryClientProvider client={push.queryClient}>
-          <WelcomeFlow onDone={vi.fn()} platform={IPHONE_INSTALLED} env={push.env} />
-        </QueryClientProvider>,
-      );
-
-      // THEN it starts at the name, which is the proposed one
-      expect(screen.getByRole("heading", { name: "Le nom de cet appareil" })).toBeInTheDocument();
-      expect(nameField()).toHaveValue("iPhone");
-      unmount();
-    }
-  });
-
-  it("will not go on with an empty name", () => {
-    // GIVEN the step of the name
-    renderFlow(IPHONE_INSTALLED);
-
-    // WHEN the name is emptied, or only spaces
-    fireEvent.change(nameField(), { target: { value: "   " } });
-
-    // THEN there is nothing to continue with
-    expect(screen.getByRole("button", { name: "Continuer" })).toBeDisabled();
-  });
-
-  it("keeps the name trimmed when it goes on", () => {
-    // GIVEN a name with spaces around it
-    renderFlow(IPHONE_INSTALLED);
-    fireEvent.change(nameField(), { target: { value: "  Salon  " } });
-
-    // WHEN the parent continues
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
-
-    // THEN the device keeps the name without them, and the notifications step shows
+    // THEN
+    expect(store.snapshot()).toBe("paired");
     expect(getDeviceName(localStorage)).toBe("Salon");
-    expect(screen.getByRole("heading", { name: "Les notifications" })).toBeInTheDocument();
+    expect(screen.queryByText(/L'appareil remplacé/)).not.toBeInTheDocument();
+  });
+
+  it("says that the replaced device received the alerts", async () => {
+    // GIVEN, WHEN
+    await join(true);
+
+    // THEN
+    expect(
+      screen.getByText("L'appareil remplacé recevait les alertes. Active les notifications pour les recevoir ici."),
+    ).toBeInTheDocument();
+  });
+
+  it("reminds of the security code after a creation, then goes on", async () => {
+    // GIVEN no nest
+    const { store } = renderFlow(
+      IPHONE_INSTALLED,
+      { paired: false },
+      {
+        ...pushRoutes(),
+        "GET /api/pairing": { body: { nest_exists: false } },
+        "POST /api/pairing/nest": { status: 201, body: { phone_id: 1, receives_alerts: false } },
+      },
+    );
+    await screen.findByRole("heading", { name: "Créer le nid" });
+    for (const [label, value] of [
+      ["Code de l'étiquette", "ABCDEFGHJK"],
+      ["Nom du nid", "Test burrow"],
+      ["Code de sécurité", "code secret"],
+      ["Code de sécurité, encore une fois", "code secret"],
+      ["Ton prénom", "Parent A"],
+    ]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+
+    // WHEN
+    fireEvent.click(screen.getByRole("button", { name: "Créer" }));
+
+    // THEN the device is paired, and the reminder shows before the notifications
+    expect(await screen.findByRole("heading", { name: "Note le code de sécurité" })).toHaveFocus();
+    expect(store.snapshot()).toBe("paired");
+    expect(screen.getByText(/deuxième appareil/)).toBeInTheDocument();
+    expect(screen.queryByText("code secret")).not.toBeInTheDocument();
+
+    // WHEN
+    fireEvent.click(screen.getByRole("button", { name: "J'ai noté le code" }));
+
+    // THEN
+    expect(screen.getByRole("heading", { name: "Les notifications" })).toHaveFocus();
   });
 
   it("later finishes without subscribing", () => {
     // GIVEN the step of the notifications
     const { onDone, notification, subscribe } = renderFlow(IPHONE_INSTALLED);
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
 
     // WHEN the parent says "Plus tard"
     fireEvent.click(screen.getByRole("button", { name: "Plus tard" }));
@@ -235,7 +250,6 @@ describe("WelcomeFlow", () => {
   it("the notifications step says what they are for, and what to do against Do Not Disturb", () => {
     // GIVEN the step of the notifications
     renderFlow(IPHONE_INSTALLED);
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
 
     // THEN it says what they are for, and gives the advice for « Ne pas déranger » and « Concentration »
     expect(screen.getByText(/pleurs/)).toBeInTheDocument();
@@ -246,8 +260,8 @@ describe("WelcomeFlow", () => {
     expect(screen.queryByRole("button", { name: "Envoyer un test" })).not.toBeInTheDocument();
   });
 
-  it("keeps the name that was chosen, enables the notifications, then finishes", async () => {
-    // GIVEN a babyphone that records the registration, and an installed phone
+  it("enables the notifications, then finishes", async () => {
+    // GIVEN a babyphone that records the registration, and a paired phone
     let body: unknown;
     const { onDone, notification } = renderFlow(
       IPHONE_INSTALLED,
@@ -260,8 +274,6 @@ describe("WelcomeFlow", () => {
         },
       },
     );
-    fireEvent.change(nameField(), { target: { value: "Salon" } });
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
 
     // WHEN the parent taps "Activer"
     fireEvent.click(screen.getByRole("button", { name: "Activer" }));
@@ -271,7 +283,6 @@ describe("WelcomeFlow", () => {
     // AND once the babyphone answered, the notifications are on: the test can be sent, and the flow can end
     expect(await screen.findByRole("button", { name: "Envoyer un test" })).toBeInTheDocument();
     expect(body).not.toHaveProperty("name");
-    expect(getDeviceName(localStorage)).toBe("Salon");
     expect(isSubscribed(localStorage)).toBe(true);
     expect(screen.queryByRole("button", { name: "Plus tard" })).not.toBeInTheDocument();
 
@@ -286,7 +297,6 @@ describe("WelcomeFlow", () => {
   it("a refused permission does not block the end", async () => {
     // GIVEN a parent who refuses the notifications
     const { onDone } = renderFlow(IPHONE_INSTALLED, { answer: "denied" });
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
     fireEvent.click(screen.getByRole("button", { name: "Activer" }));
 
     // WHEN the explanation shows, and the parent goes on
@@ -300,9 +310,9 @@ describe("WelcomeFlow", () => {
   it("preloads the key of the babyphone when the notifications step shows, not before", async () => {
     // GIVEN a babyphone that counts how many times its key is asked for
     let keys = 0;
-    renderFlow(
+    const { store } = renderFlow(
       IPHONE_INSTALLED,
-      {},
+      { paired: false },
       {
         ...pushRoutes(),
         "GET /api/notifications/vapid-key": () => {
@@ -312,14 +322,14 @@ describe("WelcomeFlow", () => {
       },
     );
 
-    // WHEN a moment goes by on the step of the name
-    await act(async () => {});
+    // WHEN a moment goes by on the step of the pairing
+    await screen.findByRole("heading", { name: "Rejoindre le nid" });
 
     // THEN nothing was asked for
     expect(keys).toBe(0);
 
     // WHEN the notifications step shows
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    act(() => store.markPaired());
 
     // THEN the key is asked for, once, before any tap
     await waitFor(() => expect(keys).toBe(1));
@@ -332,7 +342,6 @@ describe("WelcomeFlow", () => {
       {},
       { ...pushRoutes(), "POST /api/notifications/subscriptions": { status: 503, body: { detail: "No.", code: "x" } } },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
 
     // WHEN the parent taps "Activer"
     fireEvent.click(screen.getByRole("button", { name: "Activer" }));
@@ -347,17 +356,18 @@ describe("WelcomeFlow", () => {
 
   it("goes on without a storage", () => {
     // GIVEN a browser that refuses the storage
-    useFakeApi(pushRoutes());
+    useFakeAnswers();
     const push = makeFakePush();
+    const store = new PairingStore(null);
+    store.markPaired();
     const onDone = vi.fn();
     render(
       <QueryClientProvider client={push.queryClient}>
-        <WelcomeFlow onDone={onDone} platform={IPHONE_INSTALLED} env={{ ...push.env, storage: null }} />
+        <WelcomeFlow onDone={onDone} platform={IPHONE_INSTALLED} env={{ ...push.env, storage: null }} store={store} />
       </QueryClientProvider>,
     );
 
-    // WHEN the parent goes through the flow
-    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    // WHEN
     fireEvent.click(screen.getByRole("button", { name: "Plus tard" }));
 
     // THEN it ends, and nothing was kept
@@ -377,7 +387,7 @@ describe("WelcomeFlow", () => {
         userChoice: Promise.resolve({ outcome: "accepted", platform: "web" }),
       }),
     );
-    renderFlow(DESKTOP);
+    renderFlow(DESKTOP, { paired: false });
 
     // THEN "Installer" is there, next to "Continuer sans installer"
     expect(screen.getByRole("button", { name: "Continuer sans installer" })).toBeInTheDocument();
@@ -385,8 +395,8 @@ describe("WelcomeFlow", () => {
     // WHEN the parent taps it
     fireEvent.click(screen.getByRole("button", { name: "Installer" }));
 
-    // THEN the browser asked, and the flow goes on to the name
+    // THEN the browser asked, and the flow goes on to the pairing
     expect(prompt).toHaveBeenCalledTimes(1);
-    expect(await screen.findByRole("heading", { name: "Le nom de cet appareil" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Rejoindre le nid" })).toBeInTheDocument();
   });
 });

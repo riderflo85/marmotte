@@ -1,19 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 
-import {
-  cleanDeviceName,
-  getDeviceName,
-  limitDeviceName,
-  MAX_DEVICE_NAME_LENGTH,
-  setDeviceName,
-  setWelcomeDone,
-} from "../device/identity.ts";
+import { setWelcomeDone } from "../device/identity.ts";
 import { promptInstall } from "../device/install.ts";
-import { notificationsEnabled, type PushEnv } from "../device/notifications.ts";
-import { defaultDeviceName, detectCurrentPlatform, type Platform } from "../device/platform.ts";
+import type { PushEnv } from "../device/notifications.ts";
+import { detectCurrentPlatform, type Platform } from "../device/platform.ts";
 import { firstWelcomeStep, welcomeSteps } from "../device/welcomeSteps.ts";
+import { pairing } from "../services.ts";
+import type { PairingStore } from "../state/pairing.ts";
 import { NotificationsPanel } from "./NotificationsPanel.tsx";
+import { PairingStep } from "./pairing/PairingStep.tsx";
+import { StepTitle } from "./StepTitle.tsx";
 import { useCanPromptInstall } from "./useCanPromptInstall.ts";
+import { useNotificationsEnabled } from "./useDeviceNotifications.ts";
 import { usePushEnv } from "./usePushEnv.ts";
 import styles from "./WelcomeFlow.module.css";
 
@@ -76,50 +74,35 @@ type WelcomeFlowProps = {
   platform?: Platform;
   /** What the first launch uses of the browser (the real one by default). A test gives its own. */
   env?: PushEnv;
+  /** The pairing of this device (the one of the app by default). A test gives its own. */
+  store?: PairingStore;
 };
 
 /**
  * The first launch of the app on a device, in three steps (the first is skipped when the app is installed):
  * 1. the installation;
- * 2. the name of the device, proposed from its kind;
+ * 2. the pairing of the device, with its name: there is no way past it;
  * 3. the notifications, with "Plus tard" for those who do not want them now.
  *
- * The name goes to the device storage as soon as it is chosen; the end of the flow remembers that the first launch is
- * over, then tells `onDone`. A page that reloads before the end (on iOS, touching a notification opens the address of
- * the app itself) resumes where the parent was: a device that kept a name starts at the notifications.
+ * The end of the flow remembers that the first launch is over, then tells `onDone`. A page that reloads before the end
+ * (on iOS, touching a notification opens the address of the app itself) resumes where the parent was: a paired device
+ * is at the notifications.
  */
-export function WelcomeFlow({ onDone, platform, env }: WelcomeFlowProps) {
+export function WelcomeFlow({ onDone, platform, env, store = pairing }: WelcomeFlowProps) {
   const pushEnv = usePushEnv(env);
   const [device] = useState<Platform>(() => platform ?? detectCurrentPlatform());
-  // The name that the device kept: the parent confirmed it (the name step is the only one that stores it) before a reload.
-  const [storedName] = useState<string | null>(() => {
-    const stored = pushEnv.storage === null ? null : getDeviceName(pushEnv.storage);
-    return stored === null || cleanDeviceName(stored) === "" ? null : cleanDeviceName(stored);
-  });
-  const [steps] = useState(() => welcomeSteps(device.installed));
-  const [index, setIndex] = useState(() =>
-    steps.indexOf(firstWelcomeStep({ installed: device.installed, nameStored: storedName !== null })),
-  );
-  const [name, setName] = useState<string>(() => storedName ?? defaultDeviceName(device.kind));
-  const [enabled, setEnabled] = useState<boolean>(() => notificationsEnabled(pushEnv));
-  const step = steps[index];
-
-  // After a step, the focus goes to the title of the next one: the button that was pressed is gone.
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    titleRef.current?.focus();
-  }, [index]);
-
-  const next = (): void => setIndex((current) => Math.min(current + 1, steps.length - 1));
-  const cleanName = cleanDeviceName(name);
-
-  const confirmName = (): void => {
-    if (pushEnv.storage !== null) {
-      setDeviceName(pushEnv.storage, cleanName);
-    }
-    setName(cleanName);
-    next();
-  };
+  // https://react.dev/reference/react/useSyncExternalStore
+  const subscribe = useCallback((listener: () => void) => store.subscribe(listener), [store]);
+  const status = useSyncExternalStore(subscribe, () => store.snapshot());
+  const [pastInstall, setPastInstall] = useState(device.installed);
+  /** The nest was just created: the security code is to be noted before going on. */
+  const [reminder, setReminder] = useState(false);
+  const [replacedRecipient, setReplacedRecipient] = useState(false);
+  const enabled = useNotificationsEnabled(pushEnv);
+  // Until the babyphone answered, a device paired before counts as paired: a reload must not ask it again.
+  const paired = status === "paired" || (status === "unknown" && store.wasPaired());
+  const step = reminder ? "pairing" : firstWelcomeStep({ installed: pastInstall, paired });
+  const steps = welcomeSteps(device.installed);
 
   const finish = (): void => {
     if (pushEnv.storage !== null) {
@@ -131,38 +114,41 @@ export function WelcomeFlow({ onDone, platform, env }: WelcomeFlowProps) {
   return (
     <div className={styles.flow}>
       <h1>Bienvenue</h1>
-      <p className={styles.progress}>{`Étape ${index + 1} sur ${steps.length}`}</p>
+      <p className={styles.progress}>{`Étape ${steps.indexOf(step) + 1} sur ${steps.length}`}</p>
 
       {step === "install" && (
         <section>
-          <h2 ref={titleRef} tabIndex={-1}>
-            Installer Marmotte
-          </h2>
-          <InstallStep platform={device} onNext={next} />
+          <StepTitle>Installer Marmotte</StepTitle>
+          <InstallStep platform={device} onNext={() => setPastInstall(true)} />
         </section>
       )}
 
-      {step === "name" && (
+      {step === "pairing" && !reminder && (
         <section>
-          <h2 ref={titleRef} tabIndex={-1}>
-            Le nom de cet appareil
-          </h2>
-          <p>Il s'affichera dans la liste des appareils du babyphone.</p>
-          <label className={styles.field}>
-            <span>Nom de l'appareil</span>
-            {/* A name is limited (`MAX_DEVICE_NAME_LENGTH`): `maxLength` limits what is typed, `limitDeviceName` what is pasted. */}
-            {/* https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/maxlength */}
-            <input
-              type="text"
-              value={name}
-              maxLength={MAX_DEVICE_NAME_LENGTH}
-              autoComplete="off"
-              onChange={(event) => setName(limitDeviceName(event.target.value))}
-            />
-          </label>
+          <PairingStep
+            platform={device}
+            storage={pushEnv.storage}
+            onInstall={() => setPastInstall(false)}
+            onPaired={(entered, created) => {
+              setReminder(created);
+              setReplacedRecipient(entered?.receives_alerts ?? false);
+              store.markPaired();
+            }}
+          />
+        </section>
+      )}
+
+      {reminder && (
+        <section>
+          <StepTitle>Note le code de sécurité</StepTitle>
+          <p>L'app ne le montrera plus. Il sera demandé à chaque nouvel appareil.</p>
+          <p>
+            Ajoute aussi un deuxième appareil à ton nom : si tu perds celui-ci, tu gardes la main sur le nid depuis
+            l'autre.
+          </p>
           <div className={styles.actions}>
-            <button type="button" className={styles.primary} disabled={cleanName === ""} onClick={confirmName}>
-              Continuer
+            <button type="button" className={styles.primary} onClick={() => setReminder(false)}>
+              J'ai noté le code
             </button>
           </div>
         </section>
@@ -170,14 +156,17 @@ export function WelcomeFlow({ onDone, platform, env }: WelcomeFlowProps) {
 
       {step === "notifications" && (
         <section>
-          <h2 ref={titleRef} tabIndex={-1}>
-            Les notifications
-          </h2>
+          <StepTitle>Les notifications</StepTitle>
+          {replacedRecipient && (
+            <p className={styles.warning}>
+              L'appareil remplacé recevait les alertes. Active les notifications pour les recevoir ici.
+            </p>
+          )}
           <p>
             Quand le babyphone entend des pleurs, il envoie une notification aux appareils qui reçoivent les alertes :
             c'est elle qui te prévient quand l'app est fermée.
           </p>
-          <NotificationsPanel platform={device} env={pushEnv} onEnabled={() => setEnabled(true)} />
+          <NotificationsPanel platform={device} env={pushEnv} />
           <p className={styles.advice}>
             Si ton téléphone est en « Ne pas déranger » ou dans un mode « Concentration », autorise Marmotte à t'envoyer
             des notifications dans ces modes : sans cela, une alerte pourrait arriver sans bruit.

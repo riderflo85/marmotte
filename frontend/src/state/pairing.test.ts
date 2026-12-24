@@ -3,7 +3,9 @@ import type { RouterHistory } from "@tanstack/react-router";
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { onNotPaired } from "../api/client.ts";
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { getState } from "../api/generated";
 import { AlarmController } from "../connection/alarm.ts";
 import { startConnectionMonitor } from "../connection/monitor.ts";
 import { isSubscribed, setSubscribed, setWelcomeDone } from "../device/identity.ts";
@@ -82,6 +84,33 @@ describe("PairingStore", () => {
 });
 
 const REFUSED = { status: 401, body: { detail: "x", code: "not_paired" } };
+
+describe("a refusal that comes late", () => {
+  it("of a request sent before the pairing does not unpair the device", async () => {
+    // GIVEN a request sent while the device was not paired yet, still without its answer
+    let answer: (response: Response) => void = () => {};
+    useFakeApi({ "GET /api/state": () => new Promise<Response>((resolve) => (answer = resolve)) });
+    const store = new PairingStore(localStorage);
+    store.markUnpaired();
+    onTestFinished(onNotPaired(() => store.markUnpaired()));
+    const early = getState({ throwOnError: true });
+    await vi.waitFor(() => expect(answer).not.toBe(undefined));
+    await new Promise((resolve) => setTimeout(resolve));
+
+    // WHEN the device is paired, then the refusal arrives
+    store.markPaired();
+    answer(Response.json(REFUSED.body, { status: REFUSED.status }));
+    await expect(early).rejects.toMatchObject({ code: "not_paired" });
+
+    // THEN the device stays paired, and a request sent after the pairing still tells a removal
+    expect(store.snapshot()).toBe("paired");
+    const late = getState({ throwOnError: true });
+    await new Promise((resolve) => setTimeout(resolve));
+    answer(Response.json(REFUSED.body, { status: REFUSED.status }));
+    await expect(late).rejects.toMatchObject({ code: "not_paired" });
+    expect(store.snapshot()).toBe("unpaired");
+  });
+});
 
 /** Follows the pairing of the app for the rest of the test, as `main.tsx` does. */
 function follow(queryClient: QueryClient, router: Parameters<typeof followPairing>[0]["router"]): void {

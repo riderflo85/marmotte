@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { onNotPaired } from "../api/client.ts";
+import { forgetEarlierRefusals, onNotPaired } from "../api/client.ts";
 import { clearSubscribed, isPaired, setPaired } from "../device/identity.ts";
 import { notifyNotificationsChanged } from "../device/notificationsChange.ts";
 import type { createAppRouter } from "../router.tsx";
@@ -44,6 +44,9 @@ export class PairingStore {
   /** The babyphone answered this device. */
   markPaired(): void {
     this.#paired = true;
+    if (this.#status !== "paired") {
+      forgetEarlierRefusals();
+    }
     if (this.#storage !== null) {
       setPaired(this.#storage);
     }

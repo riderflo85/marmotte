@@ -9,6 +9,12 @@ export const REQUEST_TIMEOUT_MS = 8_000;
 export const OFFER_TIMEOUT_MS = 25_000;
 
 /**
+ * How long a way into the nest may take: the babyphone tries the codes one at a time, so that a right one may wait behind
+ * others.
+ */
+export const PAIRING_TIMEOUT_MS = 60_000;
+
+/**
  * Whether an error is what the API answers when it refuses (401, 403, 409, 429, 503) or cannot find something (404):
  * `ErrorOut`.
  */
@@ -68,6 +74,23 @@ export function onNotPaired(listener: () => void): () => void {
   return () => {
     notPairedListener = () => {};
   };
+}
+
+/** How many times the device was paired since the app started, and at which count each request was sent. */
+let pairings = 0;
+const sentAt = new WeakMap<Request, number>();
+
+/**
+ * The device has just been paired: a `not_paired` answer to a request sent before says nothing any more, and must not
+ * unpair it again.
+ */
+export function forgetEarlierRefusals(): void {
+  pairings += 1;
+}
+
+function stampInterceptor(request: Request): Request {
+  sentAt.set(request, pairings);
+  return request;
 }
 
 /** The statuses with which nginx answers when the web service does not: 502 (stopped), 504 (too slow). */
@@ -131,14 +154,15 @@ export function fetchWithTimeout(timeoutMs: number, baseFetch: typeof fetch = fe
  * of nginx is HTML), and the body of a refusal into an `ApiRefusal`; any other error (network, timeout, other body)
  * stays as it is.
  */
-function refusalInterceptor(error: unknown, response: Response | undefined): unknown {
+function refusalInterceptor(error: unknown, response: Response | undefined, request?: Request): unknown {
   // `response` is missing when no answer came (network, timeout): that error is not a refusal.
   if (response && GATEWAY_STATUSES.includes(response.status)) {
     return new GatewayError(response.status);
   }
   if (response && isRefusalBody(error)) {
     const refusal = new ApiRefusal(response.status, error.code, error.detail, error.retry_after_s, error.phone_name);
-    if (isNotPaired(refusal)) {
+    const stale = request !== undefined && (sentAt.get(request) ?? pairings) !== pairings;
+    if (isNotPaired(refusal) && !stale) {
       notPairedListener();
     }
     return refusal;
@@ -154,6 +178,9 @@ function refusalInterceptor(error: unknown, response: Response | undefined): unk
  */
 export function configureApiClient(apiClient: Client = client): void {
   apiClient.setConfig({ baseUrl: "", fetch: fetchWithTimeout(REQUEST_TIMEOUT_MS) });
+  if (!apiClient.interceptors.request.exists(stampInterceptor)) {
+    apiClient.interceptors.request.use(stampInterceptor);
+  }
   if (!apiClient.interceptors.error.exists(refusalInterceptor)) {
     apiClient.interceptors.error.use(refusalInterceptor);
   }

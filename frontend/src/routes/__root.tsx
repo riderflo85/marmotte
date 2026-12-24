@@ -18,7 +18,8 @@ import { UNPAIRED_PATH, WELCOME_PATH } from "../state/opening.ts";
 // https://tanstack.com/router/latest/docs/framework/react/guide/not-found-errors
 // https://tanstack.com/router/latest/docs/framework/react/api/router/errorComponentComponent
 export const Route = createRootRouteWithContext<RouterContext>()({
-  // The guard of the pairing, run at each navigation and when the pairing changes (`followPairing`): a removed device has
+  // The guard of the pairing, run at each navigation, at a removal, and at a change of the pairing while on the screen of
+  // the removal (`followPairing`): a removed device has
   // the screen of its removal and the first launch, nothing else (Back would show a babyphone that does not answer), and
   // a device paired again leaves the screen of the removal. While nothing is known, nothing is redirected or delayed.
   // https://tanstack.com/router/latest/docs/framework/react/api/router/RouteOptionsType#beforeload-method
