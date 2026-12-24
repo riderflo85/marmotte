@@ -19,6 +19,18 @@ KEPT_FOR_EVER_S = 100.0
 """Added to the clock to date the state of the loop in the future: whatever the speed of the test, it looks recent."""
 
 
+def _recipient(phone: Phone, receives_alerts: bool, subscription_valid: bool) -> dict[str, object]:
+    phone.refresh_from_db()
+    return {
+        "id": phone.pk,
+        "name": phone.name,
+        "person_id": phone.person_id,
+        "last_seen_at": phone.last_seen_at.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "receives_alerts": receives_alerts,
+        "subscription_valid": subscription_valid,
+    }
+
+
 @pytest.fixture
 def runtime() -> WebRuntime:
     """The runtime of the web service for the test: the boot ``b``, ``UPTIME_S`` seconds after the switch on."""
@@ -48,8 +60,8 @@ class TestStateView:
             "network": {"status": "ok"},
             "certificate": {"expires_in_days": None, "renewal_late": False},
             "recipients": [
-                {"id": admin_phone.pk, "name": "Admin phone", "receives_alerts": False, "subscription_valid": False},
-                {"id": phone.pk, "name": "iPhone", "receives_alerts": True, "subscription_valid": True},
+                _recipient(admin_phone, False, False),
+                _recipient(phone, True, True),
             ],
             "sieste_blocked_by": [],
             "silent_blocked_by": [],

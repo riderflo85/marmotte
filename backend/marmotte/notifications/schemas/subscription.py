@@ -10,10 +10,8 @@ class SubscriptionKeysIn(Schema):
 
 
 class SubscriptionIn(Schema):
-    """What ``PushSubscription.toJSON()`` gives in the browser, plus the name of the phone."""
+    """What ``PushSubscription.toJSON()`` gives in the browser."""
 
-    name: str = Field(min_length=1, max_length=40)
-    """Short name of the phone shown to the parents."""
     endpoint: str = Field(max_length=2048)
     """Address of the push service for this phone."""
     keys: SubscriptionKeysIn

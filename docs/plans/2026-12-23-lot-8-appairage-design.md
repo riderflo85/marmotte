@@ -199,7 +199,7 @@ L'appairage prend place entre l'installation et les notifications : installation
 Un appareil naît donc à l'appairage, et non plus à son abonnement :
 
 - `POST /api/notifications/subscriptions` rattache l'abonnement à l'appareil qui appelle, et ne crée plus de `Phone` ;
-- une adresse d'abonnement déjà connue passe à l'appareil qui appelle (voir « Remplacer un appareil ») ;
+- une adresse d'abonnement déjà connue passe à l'appareil qui appelle (voir « Remplacer un appareil »), et **les alertes suivent le navigateur** : si l'appareil qui la détenait était destinataire, celui qui appelle le devient ;
 - un appareil est créé avec `receives_alerts` à **faux**, mis à vrai à son **premier** abonnement. Sinon, un PC sans notifications compterait comme destinataire, et on pourrait couper le dernier vrai.
 
 ## La limite des essais
@@ -259,7 +259,7 @@ Limite connue : le dernier recours de la détection garde une copie des abonneme
 - Un retrait demande une confirmation, avec le champ du code de sécurité quand il est exigé. Un retrait impossible est grisé, avec sa raison.
 - Chacun renomme ses propres appareils (`PATCH /api/phones/{id}`, champ `name`) ; le nom ne passe plus par l'abonnement.
 - Dans les réglages, le super admin change le nom du nid et le code de sécurité. **L'ancien code est demandé**, pour qu'un téléphone déverrouillé ne suffise pas. Un code oublié ne se retrouve pas : il faut le bouton.
-- « Je prends les alertes » agit sur l'appareil qui appelle (`POST /api/phones/take-alerts`).
+- « Je prends les alertes » agit sur l'appareil qui appelle (`POST /api/phones/take-alerts`). En service, un appareil sans notifications ne peut pas prendre les alertes à ceux qui les reçoivent (`last_recipient`) : plus personne ne serait prévenu.
 
 ## Le bouton de réinitialisation
 

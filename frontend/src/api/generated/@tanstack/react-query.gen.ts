@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { getPairing, getPreferences, getState, getVapidKey, health, listPhones, type Options, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postInvitation, postJoin, postMicTest, postNest, postOffer, postRecover, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
-import type { GetPairingData, GetPairingResponse, GetPreferencesData, GetPreferencesResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostInvitationData, PostInvitationError, PostInvitationResponse, PostJoinData, PostJoinError, PostJoinResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostNestData, PostNestError, PostNestResponse, PostOfferData, PostOfferError, PostOfferResponse, PostRecoverData, PostRecoverError, PostRecoverResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
+import { getNest, getPairing, getPreferences, getState, getVapidKey, health, listPhones, type Options, patchNest, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postInvitation, postJoin, postMicTest, postNest, postOffer, postRecover, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
+import type { GetNestData, GetNestError, GetNestResponse, GetPairingData, GetPairingResponse, GetPreferencesData, GetPreferencesResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchNestData, PatchNestError, PatchNestResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostInvitationData, PostInvitationError, PostInvitationResponse, PostJoinData, PostJoinError, PostJoinResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostNestData, PostNestError, PostNestResponse, PostOfferData, PostOfferError, PostOfferResponse, PostRecoverData, PostRecoverError, PostRecoverResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
 
 /**
  * Post Accept Camera Failure
@@ -193,6 +193,48 @@ export const postSilentMutation = (options?: Partial<Options<PostSilentData>>): 
     return mutationOptions;
 };
 
+export const getNestQueryKey = (options?: Options<GetNestData>) => createQueryKey('getNest', options);
+
+/**
+ * Get Nest
+ *
+ * Give the nest, its people, and who the calling device is.
+ */
+export const getNestOptions = (options?: Options<GetNestData>) => queryOptions<GetNestResponse, GetNestError, GetNestResponse, ReturnType<typeof getNestQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getNest({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getNestQueryKey(options)
+});
+
+/**
+ * Patch Nest
+ *
+ * Rename the nest or change its security code, for the super admin only (403, ``admin_only``).
+ *
+ * A new code needs the current one: a wrong one is refused (409, ``wrong_security_code``), and after too many the
+ * device waits (429).
+ */
+export const patchNestMutation = (options?: Partial<Options<PatchNestData>>): UseMutationOptions<PatchNestResponse, PatchNestError, Options<PatchNestData>> => {
+    const mutationOptions: UseMutationOptions<PatchNestResponse, PatchNestError, Options<PatchNestData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await patchNest({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 /**
  * Post Invitation
  *
@@ -215,10 +257,10 @@ export const postInvitationMutation = (options?: Partial<Options<PostInvitationD
 /**
  * Register Subscription
  *
- * Register the push subscription of a phone (201), or refresh the one it already has (200).
+ * Register the push subscription of the calling device (201), or refresh the one it already has (200).
  *
- * The endpoint must be the address of a known push service, the keys must be usable to encrypt a message, and the name
- * must not be blank (422 otherwise); the answer never repeats the endpoint, since it identifies the phone.
+ * The endpoint must be the address of a known push service and the keys must be usable to encrypt a message (422
+ * otherwise); the answer never repeats the endpoint, since it identifies the device.
  */
 export const registerSubscriptionMutation = (options?: Partial<Options<RegisterSubscriptionData>>): UseMutationOptions<RegisterSubscriptionResponse, DefaultError, Options<RegisterSubscriptionData>> => {
     const mutationOptions: UseMutationOptions<RegisterSubscriptionResponse, DefaultError, Options<RegisterSubscriptionData>> = {
@@ -373,16 +415,16 @@ export const listPhonesOptions = (options?: Options<ListPhonesData>) => queryOpt
 });
 
 /**
- * Patch Phone
+ * Take Phone Alerts
  *
- * Turn the alerts of a phone on or off; no change if it is already so (200).
+ * Make the calling device the only recipient of the alerts (« Je prends les alertes »), and give all the phones.
  *
- * Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``).
+ * Refused in service (409, ``last_recipient``) to a device without subscription while others have one.
  */
-export const patchPhoneMutation = (options?: Partial<Options<PatchPhoneData>>): UseMutationOptions<PatchPhoneResponse, PatchPhoneError, Options<PatchPhoneData>> => {
-    const mutationOptions: UseMutationOptions<PatchPhoneResponse, PatchPhoneError, Options<PatchPhoneData>> = {
+export const takePhoneAlertsMutation = (options?: Partial<Options<TakePhoneAlertsData>>): UseMutationOptions<TakePhoneAlertsResponse, TakePhoneAlertsError, Options<TakePhoneAlertsData>> => {
+    const mutationOptions: UseMutationOptions<TakePhoneAlertsResponse, TakePhoneAlertsError, Options<TakePhoneAlertsData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await patchPhone({
+            const { data } = await takePhoneAlerts({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -394,14 +436,17 @@ export const patchPhoneMutation = (options?: Partial<Options<PatchPhoneData>>): 
 };
 
 /**
- * Take Phone Alerts
+ * Patch Phone
  *
- * Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.
+ * Rename a device or turn its alerts on or off; what is absent or already so is left alone (200).
+ *
+ * Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``), and renaming
+ * the device of another person too (403, ``admin_only``).
  */
-export const takePhoneAlertsMutation = (options?: Partial<Options<TakePhoneAlertsData>>): UseMutationOptions<TakePhoneAlertsResponse, TakePhoneAlertsError, Options<TakePhoneAlertsData>> => {
-    const mutationOptions: UseMutationOptions<TakePhoneAlertsResponse, TakePhoneAlertsError, Options<TakePhoneAlertsData>> = {
+export const patchPhoneMutation = (options?: Partial<Options<PatchPhoneData>>): UseMutationOptions<PatchPhoneResponse, PatchPhoneError, Options<PatchPhoneData>> => {
+    const mutationOptions: UseMutationOptions<PatchPhoneResponse, PatchPhoneError, Options<PatchPhoneData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await takePhoneAlerts({
+            const { data } = await patchPhone({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
+import type { GetNestData, GetNestErrors, GetNestResponses, GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchNestData, PatchNestErrors, PatchNestResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -144,6 +144,43 @@ export const postSilent = <ThrowOnError extends boolean = false>(options?: Optio
 });
 
 /**
+ * Get Nest
+ *
+ * Give the nest, its people, and who the calling device is.
+ */
+export const getNest = <ThrowOnError extends boolean = false>(options?: Options<GetNestData, ThrowOnError>): RequestResult<GetNestResponses, GetNestErrors, ThrowOnError> => (options?.client ?? client).get<GetNestResponses, GetNestErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/nest',
+    ...options
+});
+
+/**
+ * Patch Nest
+ *
+ * Rename the nest or change its security code, for the super admin only (403, ``admin_only``).
+ *
+ * A new code needs the current one: a wrong one is refused (409, ``wrong_security_code``), and after too many the
+ * device waits (429).
+ */
+export const patchNest = <ThrowOnError extends boolean = false>(options: Options<PatchNestData, ThrowOnError>): RequestResult<PatchNestResponses, PatchNestErrors, ThrowOnError> => (options.client ?? client).patch<PatchNestResponses, PatchNestErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/nest',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Post Invitation
  *
  * Invite a new device; the previous invitation of the calling device is cancelled.
@@ -165,10 +202,10 @@ export const postInvitation = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Register Subscription
  *
- * Register the push subscription of a phone (201), or refresh the one it already has (200).
+ * Register the push subscription of the calling device (201), or refresh the one it already has (200).
  *
- * The endpoint must be the address of a known push service, the keys must be usable to encrypt a message, and the name
- * must not be blank (422 otherwise); the answer never repeats the endpoint, since it identifies the phone.
+ * The endpoint must be the address of a known push service and the keys must be usable to encrypt a message (422
+ * otherwise); the answer never repeats the endpoint, since it identifies the device.
  */
 export const registerSubscription = <ThrowOnError extends boolean = false>(options: Options<RegisterSubscriptionData, ThrowOnError>): RequestResult<RegisterSubscriptionResponses, unknown, ThrowOnError> => (options.client ?? client).post<RegisterSubscriptionResponses, unknown, ThrowOnError>({
     security: [{
@@ -281,11 +318,29 @@ export const listPhones = <ThrowOnError extends boolean = false>(options?: Optio
 });
 
 /**
+ * Take Phone Alerts
+ *
+ * Make the calling device the only recipient of the alerts (« Je prends les alertes »), and give all the phones.
+ *
+ * Refused in service (409, ``last_recipient``) to a device without subscription while others have one.
+ */
+export const takePhoneAlerts = <ThrowOnError extends boolean = false>(options?: Options<TakePhoneAlertsData, ThrowOnError>): RequestResult<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError> => (options?.client ?? client).post<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/phones/take-alerts',
+    ...options
+});
+
+/**
  * Patch Phone
  *
- * Turn the alerts of a phone on or off; no change if it is already so (200).
+ * Rename a device or turn its alerts on or off; what is absent or already so is left alone (200).
  *
- * Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``).
+ * Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``), and renaming
+ * the device of another person too (403, ``admin_only``).
  */
 export const patchPhone = <ThrowOnError extends boolean = false>(options: Options<PatchPhoneData, ThrowOnError>): RequestResult<PatchPhoneResponses, PatchPhoneErrors, ThrowOnError> => (options.client ?? client).patch<PatchPhoneResponses, PatchPhoneErrors, ThrowOnError>({
     security: [{
@@ -299,21 +354,6 @@ export const patchPhone = <ThrowOnError extends boolean = false>(options: Option
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * Take Phone Alerts
- *
- * Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.
- */
-export const takePhoneAlerts = <ThrowOnError extends boolean = false>(options: Options<TakePhoneAlertsData, ThrowOnError>): RequestResult<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError> => (options.client ?? client).post<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'marmotte-device',
-            type: 'apiKey'
-        }],
-    url: '/api/phones/{phone_id}/take-alerts',
-    ...options
 });
 
 /**

@@ -410,6 +410,88 @@
         "title": "Mode",
         "type": "string"
       },
+      "NestOut": {
+        "properties": {
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "integer"
+          },
+          "phone_id": {
+            "title": "Phone Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "people",
+          "phone_id",
+          "person_id",
+          "is_admin"
+        ],
+        "title": "NestOut",
+        "type": "object"
+      },
+      "NestPatchIn": {
+        "properties": {
+          "current_security_code": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Security Code"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "security_code": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Code"
+          }
+        },
+        "title": "NestPatchIn",
+        "type": "object"
+      },
       "NetworkOut": {
         "properties": {
           "status": {
@@ -453,15 +535,47 @@
         "title": "PairingOut",
         "type": "object"
       },
+      "PersonOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "is_admin"
+        ],
+        "title": "PersonOut",
+        "type": "object"
+      },
       "PhoneOut": {
         "properties": {
           "id": {
             "title": "Id",
             "type": "integer"
           },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "integer"
           },
           "receives_alerts": {
             "title": "Receives Alerts",
@@ -475,6 +589,8 @@
         "required": [
           "id",
           "name",
+          "person_id",
+          "last_seen_at",
           "receives_alerts",
           "subscription_valid"
         ],
@@ -483,14 +599,32 @@
       },
       "PhonePatchIn": {
         "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "receives_alerts": {
-            "title": "Receives Alerts",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receives Alerts"
           }
         },
-        "required": [
-          "receives_alerts"
-        ],
         "title": "PhonePatchIn",
         "type": "object"
       },
@@ -796,7 +930,7 @@
         "type": "object"
       },
       "SubscriptionIn": {
-        "description": "What ``PushSubscription.toJSON()`` gives in the browser, plus the name of the phone.",
+        "description": "What ``PushSubscription.toJSON()`` gives in the browser.",
         "properties": {
           "endpoint": {
             "maxLength": 2048,
@@ -805,16 +939,9 @@
           },
           "keys": {
             "$ref": "#/components/schemas/SubscriptionKeysIn"
-          },
-          "name": {
-            "maxLength": 40,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
           }
         },
         "required": [
-          "name",
           "endpoint",
           "keys"
         ],
@@ -1188,6 +1315,120 @@
         ]
       }
     },
+    "/api/nest": {
+      "get": {
+        "description": "Give the nest, its people, and who the calling device is.",
+        "operationId": "get_nest",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Get Nest",
+        "tags": [
+          "nest"
+        ]
+      },
+      "patch": {
+        "description": "Rename the nest or change its security code, for the super admin only (403, ``admin_only``).\n\nA new code needs the current one: a wrong one is refused (409, ``wrong_security_code``), and after too many the\ndevice waits (429).",
+        "operationId": "patch_nest",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestPatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Patch Nest",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
     "/api/nest/invitations": {
       "post": {
         "description": "Invite a new device; the previous invitation of the calling device is cancelled.",
@@ -1258,7 +1499,7 @@
     },
     "/api/notifications/subscriptions": {
       "post": {
-        "description": "Register the push subscription of a phone (201), or refresh the one it already has (200).\n\nThe endpoint must be the address of a known push service, the keys must be usable to encrypt a message, and the name\nmust not be blank (422 otherwise); the answer never repeats the endpoint, since it identifies the phone.",
+        "description": "Register the push subscription of the calling device (201), or refresh the one it already has (200).\n\nThe endpoint must be the address of a known push service and the keys must be usable to encrypt a message (422\notherwise); the answer never repeats the endpoint, since it identifies the device.",
         "operationId": "register_subscription",
         "parameters": [],
         "requestBody": {
@@ -1574,9 +1815,61 @@
         ]
       }
     },
+    "/api/phones/take-alerts": {
+      "post": {
+        "description": "Make the calling device the only recipient of the alerts (« Je prends les alertes »), and give all the phones.\n\nRefused in service (409, ``last_recipient``) to a device without subscription while others have one.",
+        "operationId": "take_phone_alerts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PhoneOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Take Phone Alerts",
+        "tags": [
+          "phones"
+        ]
+      }
+    },
     "/api/phones/{phone_id}": {
       "patch": {
-        "description": "Turn the alerts of a phone on or off; no change if it is already so (200).\n\nMuting the last recipient while the babyphone is in service is refused (409, ``last_recipient``).",
+        "description": "Rename a device or turn its alerts on or off; what is absent or already so is left alone (200).\n\nMuting the last recipient while the babyphone is in service is refused (409, ``last_recipient``), and renaming\nthe device of another person too (403, ``admin_only``).",
         "operationId": "patch_phone",
         "parameters": [
           {
@@ -1610,6 +1903,26 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1637,58 +1950,6 @@
           }
         ],
         "summary": "Patch Phone",
-        "tags": [
-          "phones"
-        ]
-      }
-    },
-    "/api/phones/{phone_id}/take-alerts": {
-      "post": {
-        "description": "Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.",
-        "operationId": "take_phone_alerts",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "phone_id",
-            "required": true,
-            "schema": {
-              "title": "Phone Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PhoneOut"
-                  },
-                  "title": "Response",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Not Found"
-          }
-        },
-        "security": [
-          {
-            "DeviceKeyAuth": []
-          }
-        ],
-        "summary": "Take Phone Alerts",
         "tags": [
           "phones"
         ]

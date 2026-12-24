@@ -19,6 +19,7 @@ from marmotte.common.enums import RefusalCode
 from marmotte.nest.models import Invitation
 from marmotte.nest.models import Nest
 from marmotte.nest.models import Person
+from marmotte.nest.utils.auth import read_again
 from marmotte.nest.utils.auth import require_admin
 from marmotte.nest.utils.codes import INVITATION_CODE_LENGTH
 from marmotte.nest.utils.codes import hash_token
@@ -79,10 +80,7 @@ def create_invitation(
     now = now or timezone.now()
     code = make_code(INVITATION_CODE_LENGTH)
     with transaction.atomic():
-        # Read again: it may have been removed since it was authenticated.
-        current = Phone.objects.select_related("person").filter(pk=inviter.pk).first()
-        if current is None:
-            raise ActionRefused(RefusalCode.NOT_PAIRED, "This device is not paired.")
+        current = read_again(inviter)
         person = None if person_id is None else Person.objects.get(pk=person_id)
         replaced = None if replaces_id is None else Phone.objects.select_related("person").get(pk=replaces_id)
         # Only the super admin adds or replaces a device of their own: a member could pass for them.

@@ -27,17 +27,18 @@ attempts were made. Each alert that comes here is logged as CRITICAL: it reports
 monitoring of lot 10 has to raise.
 
 Its limits. The recipients are those of the last copy, up to a minute old: a phone added or removed in the last minute
-is not taken into account. A 410 (dead subscription) is not recorded, since the database is unusable; the next send
-through the queue meets that subscription again once the database is back. Nothing is kept after a restart:
-``QueueSink.close`` waits for the sends still to retry, within its own timeout (the fallback thread keeps retrying
-meanwhile), but what is still unsent after that, or when the process is killed, is lost. The retries share the
-fallback thread with ``fallback_step``: with followed alerts and a lock held for ever, each turn that has a delivery to
-claim or to expire waits the 5 s busy timeout of SQLite for its write, so the due retries are checked about every 5.5 s
-(5 s of wait, 0.5 s of pause) instead of every 0.5 s. An input-output stall (a card that hangs instead of failing)
-blocks the writer thread inside ``enqueue`` before the last resort even runs: the one failure this module cannot cover.
-There is no deduplication to do: no row was written and no other sender knows the alert, so it cannot be sent twice
-(the ``Topic`` of the message is the identifier of the alert, as in the queue, so a phone that got two copies would
-show only one).
+is not taken into account, except that a phone whose address changed is followed: when a message is not taken, its
+subscription is read again (a card that refuses writes can still be read). A 410 (dead subscription) is not recorded,
+since the database is unusable; the next send through the queue meets that subscription again once the database is
+back. Nothing is kept after a restart: ``QueueSink.close`` waits for the sends still to retry, within its own timeout
+(the fallback thread keeps retrying meanwhile), but what is still unsent after that, or when the process is killed, is
+lost. The retries share the fallback thread with ``fallback_step``: with followed alerts and a lock held for ever, each
+turn that has a delivery to claim or to expire waits the 5 s busy timeout of SQLite for its write, so the due retries
+are checked about every 5.5 s (5 s of wait, 0.5 s of pause) instead of every 0.5 s. An input-output stall (a card that
+hangs instead of failing) blocks the writer thread inside ``enqueue`` before the last resort even runs: the one failure
+this module cannot cover. There is no deduplication to do: no row was written and no other sender knows the alert, so
+it cannot be sent twice (the ``Topic`` of the message is the identifier of the alert, as in the queue, so a phone that
+got two copies would show only one).
 
 Threads. ``send`` runs in the writer thread, ``refresh_if_due`` and ``step`` in the fallback thread. One lock protects
 the copy and the list of sends still to make; it is never held during a network call. ``step`` is for one thread.
@@ -59,6 +60,7 @@ from django.utils import timezone
 
 from marmotte.common.enums import NotificationKind
 from marmotte.detection.types import AlertEvent
+from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.utils.payload import build_message
 from marmotte.notifications.utils.processing import MIN_ATTEMPTS_BEFORE_EXPIRY
 from marmotte.notifications.utils.processing import Clock
@@ -67,6 +69,7 @@ from marmotte.notifications.utils.push import PushMessage
 from marmotte.notifications.utils.push import PushSender
 from marmotte.notifications.utils.push import PushTarget
 from marmotte.notifications.utils.push import SendOutcome
+from marmotte.notifications.utils.push import SendResult
 from marmotte.notifications.utils.push import send_or_retry
 from marmotte.notifications.utils.queue import recipients
 from marmotte.notifications.utils.queue import valid_subscriptions
@@ -99,6 +102,8 @@ class _Unsent:
     """Identifier of the alert: what ``pending_alerts`` reports."""
     description: str
     """How the log names this send: ``alert=<hex> kind=… phone=<pk> urgency=… ttl=…``, never an endpoint."""
+    phone_id: int
+    """Phone it is for, to find the address it has now when the one of the copy refuses the message."""
     target: PushTarget
     """Where the message goes."""
     message: PushMessage
@@ -208,6 +213,7 @@ class LastResort:
                 event.id,
                 f"alert={event.id.hex} kind={kind} phone={recipient.phone_id} urgency={content.urgency} "
                 f"ttl={content.ttl_s}",
+                recipient.phone_id,
                 recipient.target,
                 message,
                 give_up_at,
@@ -215,7 +221,7 @@ class LastResort:
             for recipient in snapshot
         ]
         # The lock is not held here: a send waits for the network for 8 s at most, and ``step`` must not wait for it.
-        retry = [item for item in unsent if self._attempt(item)]
+        retry = self._attempt_all(unsent)
         if retry:
             with self._lock:
                 self._unsent.extend(retry)
@@ -243,13 +249,22 @@ class LastResort:
             logger.warning(
                 "Last resort gave up, the TTL of the alert is over: %s attempts=%d", unsent.description, unsent.attempts
             )
-        over = [unsent for unsent in due if not self._attempt(unsent)]
+        retry = self._attempt_all(due)
+        over = [unsent for unsent in due if unsent not in retry]
         if over:
             with self._lock:
                 self._unsent = [unsent for unsent in self._unsent if unsent not in over]
 
-    def _attempt(self, unsent: _Unsent) -> bool:
-        """Send once; return whether it must be tried again, its next time then being set."""
+    def _attempt_all(self, items: list[_Unsent]) -> list[_Unsent]:
+        """Send each once, then settle each result; return those to try again.
+
+        Every send comes first: settling reads the database, which on a failing card may take long.
+        """
+        results = [(unsent, self._send_once(unsent)) for unsent in items]
+        return [unsent for unsent, result in results if self._must_retry(unsent, result)]
+
+    def _send_once(self, unsent: _Unsent) -> SendResult:
+        """Send once and log the attempt."""
         result = send_or_retry(self._sender, unsent.target, unsent.message, logger, unsent.description)
         unsent.attempts += 1
         logger.info(
@@ -260,6 +275,28 @@ class LastResort:
             result.outcome,
             unsent.attempts,
         )
+        return result
+
+    def _newer_target(self, unsent: _Unsent) -> PushTarget | None:
+        """Return the subscription the phone has now, if its address is not the one just tried; reading still works."""
+        try:
+            subscription = PushSubscription.objects.filter(phone_id=unsent.phone_id, invalid_at__isnull=True).first()
+            if subscription is None or subscription.endpoint == unsent.target.endpoint:
+                return None
+            return PushTarget.of(subscription)
+        except Exception as error:
+            # Whatever it is, the other sends and the retries go on. The type only: a message could hold an address.
+            logger.warning("Last resort: address not read (%s): %s", type(error).__name__, unsent.description)
+            return None
+
+    def _must_retry(self, unsent: _Unsent, result: SendResult) -> bool:
+        """Return whether ``unsent`` must be tried again, its next time then being set."""
+        if result.outcome != SendOutcome.SENT and (target := self._newer_target(unsent)) is not None:
+            # The phone subscribed again since the copy: the refusal is about its former address.
+            unsent.target = target
+            unsent.next_at = self._monotonic()
+            logger.warning("Last resort: address changed, tried again with the new one: %s", unsent.description)
+            return True
         match result.outcome:
             case SendOutcome.SENT:
                 return False

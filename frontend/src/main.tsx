@@ -6,10 +6,8 @@ import { createRoot } from "react-dom/client";
 import { configureApiClient } from "./api/client.ts";
 import { startConnectionMonitor } from "./connection/monitor.ts";
 import { installAudioUnlock } from "./connection/webAudioAlarm.ts";
-import { getDeviceName } from "./device/identity.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { resendSubscription } from "./device/notifications.ts";
-import { defaultDeviceName, detectCurrentPlatform } from "./device/platform.ts";
 import { deviceStorage } from "./device/storage.ts";
 import { appUpdate, registerAppServiceWorker } from "./pwa/update.ts";
 import { createAppRouter } from "./router.tsx";
@@ -60,9 +58,7 @@ const opening = new OpeningController({
   appUpdate,
   // The opening does not read what the resend came to: nothing is shown to the parent at the opening.
   resend: async () => {
-    await resendSubscription(
-      (storage === null ? null : getDeviceName(storage)) ?? defaultDeviceName(detectCurrentPlatform().kind),
-    );
+    await resendSubscription();
   },
   storage,
 });

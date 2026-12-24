@@ -177,7 +177,7 @@ export function WelcomeFlow({ onDone, platform, env }: WelcomeFlowProps) {
             Quand le babyphone entend des pleurs, il envoie une notification aux appareils qui reçoivent les alertes :
             c'est elle qui te prévient quand l'app est fermée.
           </p>
-          <NotificationsPanel name={cleanName} platform={device} env={pushEnv} onEnabled={() => setEnabled(true)} />
+          <NotificationsPanel platform={device} env={pushEnv} onEnabled={() => setEnabled(true)} />
           <p className={styles.advice}>
             Si ton téléphone est en « Ne pas déranger » ou dans un mode « Concentration », autorise Marmotte à t'envoyer
             des notifications dans ces modes : sans cela, une alerte pourrait arriver sans bruit.

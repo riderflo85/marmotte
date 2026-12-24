@@ -314,6 +314,50 @@ export const Mode = {
 export type Mode = typeof Mode[keyof typeof Mode];
 
 /**
+ * NestOut
+ */
+export type NestOut = {
+    /**
+     * Is Admin
+     */
+    is_admin: boolean;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * People
+     */
+    people: Array<PersonOut>;
+    /**
+     * Person Id
+     */
+    person_id: number;
+    /**
+     * Phone Id
+     */
+    phone_id: number;
+};
+
+/**
+ * NestPatchIn
+ */
+export type NestPatchIn = {
+    /**
+     * Current Security Code
+     */
+    current_security_code?: string | null;
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Security Code
+     */
+    security_code?: string | null;
+};
+
+/**
  * NetworkOut
  */
 export type NetworkOut = {
@@ -345,6 +389,24 @@ export type PairingOut = {
 };
 
 /**
+ * PersonOut
+ */
+export type PersonOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Is Admin
+     */
+    is_admin: boolean;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * PhoneOut
  */
 export type PhoneOut = {
@@ -353,9 +415,17 @@ export type PhoneOut = {
      */
     id: number;
     /**
+     * Last Seen At
+     */
+    last_seen_at: string;
+    /**
      * Name
      */
     name: string;
+    /**
+     * Person Id
+     */
+    person_id: number;
     /**
      * Receives Alerts
      */
@@ -371,9 +441,13 @@ export type PhoneOut = {
  */
 export type PhonePatchIn = {
     /**
+     * Name
+     */
+    name?: string | null;
+    /**
      * Receives Alerts
      */
-    receives_alerts: boolean;
+    receives_alerts?: boolean | null;
 };
 
 /**
@@ -573,7 +647,7 @@ export type StateOut = {
 /**
  * SubscriptionIn
  *
- * What ``PushSubscription.toJSON()`` gives in the browser, plus the name of the phone.
+ * What ``PushSubscription.toJSON()`` gives in the browser.
  */
 export type SubscriptionIn = {
     /**
@@ -581,10 +655,6 @@ export type SubscriptionIn = {
      */
     endpoint: string;
     keys: SubscriptionKeysIn;
-    /**
-     * Name
-     */
-    name: string;
 };
 
 /**
@@ -809,6 +879,68 @@ export type PostSilentResponses = {
 
 export type PostSilentResponse = PostSilentResponses[keyof PostSilentResponses];
 
+export type GetNestData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/nest';
+};
+
+export type GetNestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+};
+
+export type GetNestError = GetNestErrors[keyof GetNestErrors];
+
+export type GetNestResponses = {
+    /**
+     * OK
+     */
+    200: NestOut;
+};
+
+export type GetNestResponse = GetNestResponses[keyof GetNestResponses];
+
+export type PatchNestData = {
+    body: NestPatchIn;
+    path?: never;
+    query?: never;
+    url: '/api/nest';
+};
+
+export type PatchNestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Forbidden
+     */
+    403: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorOut;
+};
+
+export type PatchNestError = PatchNestErrors[keyof PatchNestErrors];
+
+export type PatchNestResponses = {
+    /**
+     * OK
+     */
+    200: NestOut;
+};
+
+export type PatchNestResponse = PatchNestResponses[keyof PatchNestResponses];
+
 export type PostInvitationData = {
     body: InvitationIn;
     path?: never;
@@ -1015,6 +1147,37 @@ export type ListPhonesResponses = {
 
 export type ListPhonesResponse = ListPhonesResponses[keyof ListPhonesResponses];
 
+export type TakePhoneAlertsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/phones/take-alerts';
+};
+
+export type TakePhoneAlertsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+};
+
+export type TakePhoneAlertsError = TakePhoneAlertsErrors[keyof TakePhoneAlertsErrors];
+
+export type TakePhoneAlertsResponses = {
+    /**
+     * Response
+     *
+     * OK
+     */
+    200: Array<PhoneOut>;
+};
+
+export type TakePhoneAlertsResponse = TakePhoneAlertsResponses[keyof TakePhoneAlertsResponses];
+
 export type PatchPhoneData = {
     body: PhonePatchIn;
     path: {
@@ -1028,6 +1191,14 @@ export type PatchPhoneData = {
 };
 
 export type PatchPhoneErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Forbidden
+     */
+    403: ErrorOut;
     /**
      * Not Found
      */
@@ -1048,38 +1219,6 @@ export type PatchPhoneResponses = {
 };
 
 export type PatchPhoneResponse = PatchPhoneResponses[keyof PatchPhoneResponses];
-
-export type TakePhoneAlertsData = {
-    body?: never;
-    path: {
-        /**
-         * Phone Id
-         */
-        phone_id: number;
-    };
-    query?: never;
-    url: '/api/phones/{phone_id}/take-alerts';
-};
-
-export type TakePhoneAlertsErrors = {
-    /**
-     * Not Found
-     */
-    404: ErrorOut;
-};
-
-export type TakePhoneAlertsError = TakePhoneAlertsErrors[keyof TakePhoneAlertsErrors];
-
-export type TakePhoneAlertsResponses = {
-    /**
-     * Response
-     *
-     * OK
-     */
-    200: Array<PhoneOut>;
-};
-
-export type TakePhoneAlertsResponse = TakePhoneAlertsResponses[keyof TakePhoneAlertsResponses];
 
 export type GetPreferencesData = {
     body?: never;

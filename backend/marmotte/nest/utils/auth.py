@@ -59,6 +59,17 @@ def calling_phone(request: HttpRequest) -> Phone:
     return request.auth  # pyright: ignore[reportAttributeAccessIssue]
 
 
+def read_again(phone: Phone) -> Phone:
+    """Return ``phone`` as the database has it, or refuse (``not_paired``) if it was removed since it was authenticated.
+
+    Call it inside the transaction that writes.
+    """
+    current = Phone.objects.select_related("person").filter(pk=phone.pk).first()
+    if current is None:
+        raise ActionRefused(RefusalCode.NOT_PAIRED, "This device is not paired.")
+    return current
+
+
 def require_admin(phone: Phone) -> None:
     """Refuse (``admin_only``) a device that is not one of the super admin."""
     if phone.person is None or not phone.person.is_admin:

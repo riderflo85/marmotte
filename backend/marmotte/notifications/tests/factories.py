@@ -25,11 +25,15 @@ def make_phone(
 ) -> Phone:
     """Write a phone and a valid push subscription for it.
 
-    Without ``endpoint``, the subscription gets a new Apple push address, ``https://web.push.apple.com/<n>``. ``key``
-    is the device key, of which only the hash is written.
+    Without ``person``, the phone gets a new one of its own: an active device always has one. Without ``endpoint``,
+    the subscription gets a new Apple push address, ``https://web.push.apple.com/<n>``. ``key`` is the device key, of
+    which only the hash is written.
     """
     phone = Phone.objects.create(
-        name=name, receives_alerts=receives_alerts, person=person, key_hash=None if key is None else hash_token(key)
+        name=name,
+        receives_alerts=receives_alerts,
+        person=person or make_person("Parent B"),
+        key_hash=None if key is None else hash_token(key),
     )
     if endpoint is None:
         endpoint = f"https://web.push.apple.com/{next(_ENDPOINT_NUMBERS)}"

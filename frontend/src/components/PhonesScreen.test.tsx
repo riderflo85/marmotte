@@ -224,7 +224,7 @@ describe("PhonesScreen", () => {
     const sent: Sent[] = [];
     const state = makeState({ recipients: [SALON, CHAMBRE] });
     const { queryClient } = await renderPhones(state, {
-      "POST /api/phones/2/take-alerts": recording(sent, "POST /api/phones/2/take-alerts", () =>
+      "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () =>
         Response.json([{ ...SALON, receives_alerts: false }, CHAMBRE]),
       ),
     });
@@ -234,8 +234,8 @@ describe("PhonesScreen", () => {
     expect(take).toBeEnabled();
     await press(take);
 
-    // THEN the babyphone is asked with the identifier of this device
-    await waitFor(() => expect(sent).toEqual([{ key: "POST /api/phones/2/take-alerts", body: undefined }]));
+    // THEN the babyphone is asked, with no identifier: it knows which device calls
+    await waitFor(() => expect(sent).toEqual([{ key: "POST /api/phones/take-alerts", body: undefined }]));
     // AND the cache of the state is left to the stream
     expect(queryClient.getQueryData(getStateQueryKey())).toBe(state);
   });
@@ -244,7 +244,7 @@ describe("PhonesScreen", () => {
     // GIVEN a device that never registered at the babyphone: it has no identifier
     const sent: Sent[] = [];
     await renderPhones(makeState({ recipients: [SALON] }), {
-      "POST /api/phones/1/take-alerts": recording(sent, "POST /api/phones/1/take-alerts", () => Response.json([])),
+      "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () => Response.json([])),
     });
 
     // THEN the button is greyed, and the reason is read with it
@@ -266,7 +266,7 @@ describe("PhonesScreen", () => {
     setPhoneId(localStorage, 9);
     const sent: Sent[] = [];
     await renderPhones(makeState({ recipients: [SALON] }), {
-      "POST /api/phones/9/take-alerts": recording(sent, "POST /api/phones/9/take-alerts", () => Response.json([])),
+      "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () => Response.json([])),
     });
 
     // THEN the button is greyed, and the reason is read with it, with the way to the settings
@@ -293,7 +293,7 @@ describe("PhonesScreen", () => {
     await renderPhones(
       makeState({ recipients: [SALON, makePhone({ id: 2, name: "Chambre", subscription_valid: false })] }),
       {
-        "POST /api/phones/2/take-alerts": recording(sent, "POST /api/phones/2/take-alerts", () => Response.json([])),
+        "POST /api/phones/take-alerts": recording(sent, "POST /api/phones/take-alerts", () => Response.json([])),
       },
     );
 
@@ -486,17 +486,17 @@ describe("PhonesScreen", () => {
   });
 
   it("a refusal of taking the alerts shows its text", async () => {
-    // GIVEN this device is in the list, but the babyphone no longer has it when the request comes
+    // GIVEN this device is in the list, but the babyphone refuses when the request comes: it lost its notifications
     setPhoneId(localStorage, 1);
     await renderPhones(makeState({ recipients: [SALON] }), {
-      "POST /api/phones/1/take-alerts": { status: 404, body: { detail: "Not found.", code: "not_found" } },
+      "POST /api/phones/take-alerts": { status: 409, body: { detail: "Refused.", code: "last_recipient" } },
     });
 
     // WHEN the parent takes the alerts
     await press(screen.getByRole("button", { name: "Je prends les alertes" }));
 
-    // THEN the screen says that the list may have changed
-    expect(await screen.findByRole("alert")).toHaveTextContent("Introuvable : la liste a peut-être changé.");
+    // THEN the screen says why
+    expect(await screen.findByRole("alert")).toHaveTextContent("C'est le dernier appareil qui reçoit les alertes");
   });
 
   it("a new action starts clean: the failure of the previous one is gone", async () => {
@@ -504,7 +504,7 @@ describe("PhonesScreen", () => {
     setPhoneId(localStorage, 1);
     await renderPhones(makeState({ recipients: [SALON, CHAMBRE] }), {
       "PATCH /api/phones/2": LAST_RECIPIENT_REFUSAL,
-      "POST /api/phones/1/take-alerts": { body: [] },
+      "POST /api/phones/take-alerts": { body: [] },
     });
     await press(switchOf("Chambre"));
     expect(await screen.findByRole("alert")).toBeInTheDocument();

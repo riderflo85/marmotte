@@ -179,10 +179,11 @@ export function PhonesScreen() {
     takeReason = TAKE_REASON_INVALID;
   }
   const takeAlerts = (): void => {
-    if (phoneId !== null && takeReason === null) {
+    if (takeReason === null) {
       toggle.reset();
       enableAll.reset();
-      take.mutate({ path: { phone_id: phoneId } });
+      // The babyphone knows which device asks: no identifier to give.
+      take.mutate({});
     }
   };
 

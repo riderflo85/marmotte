@@ -37,6 +37,7 @@ from marmotte.notifications.utils.push import PushTarget
 from marmotte.notifications.utils.push import SendOutcome
 from marmotte.notifications.utils.push import SendResult
 from marmotte.notifications.utils.queue import enqueue
+from marmotte.phones.models import Phone
 
 START = datetime(2026, 11, 27, 14, 32, tzinfo=UTC)
 """When each test begins, on its fake clock."""
@@ -763,6 +764,82 @@ class TestSendClaimed:
         assert "claimant=service" in line
         assert "duration_ms=" in line
         assert IPHONE_ENDPOINT not in caplog.text
+
+
+@pytest.mark.django_db
+class TestAddressChangedDuringSend:
+    """The browser subscribes again while a message is on its way to its old address."""
+
+    NEW_ENDPOINT = "https://web.push.apple.com/new"
+
+    @pytest.mark.parametrize("code", [410, 404, 403, 400, 500])
+    def test_a_refusal_of_the_old_address_leaves_the_delivery_due_for_the_new_one(self, code: int) -> None:
+        """Neither the subscription nor the delivery is given up: it is tried again at once."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        make_phone("Pixel")
+        alert = enqueue(NotificationKind.CRY, START, now=START)
+        delivery = Delivery.objects.get(notification=alert, subscription__phone__name="iPhone")
+        claim_due(Claimant.SERVICE, START)
+
+        def subscribes_again(_target: PushTarget) -> None:
+            PushSubscription.objects.filter(pk=delivery.subscription_id).update(endpoint=self.NEW_ENDPOINT)
+
+        # WHEN
+        send_claimed(
+            delivery.pk, _HookedSender(subscribes_again, status_result(code)), Claimant.SERVICE, _clock([START])
+        )
+        # THEN
+        delivery.refresh_from_db()
+        assert (delivery.status, delivery.next_attempt_at, delivery.claimed_by) == (DeliveryStatus.PENDING, START, "")
+        assert delivery.attempts == 1
+        assert PushSubscription.objects.get(pk=delivery.subscription_id).is_valid
+        assert not Notification.objects.filter(kind=NotificationKind.SUBSCRIPTION_INVALID).exists()
+
+    @pytest.mark.parametrize("changed", [True, False])
+    def test_says_never_sent_again_only_when_it_is_so(self, caplog: pytest.LogCaptureFixture, changed: bool) -> None:
+        """A refusal of the old address is a warning: the delivery is tried again."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        alert = enqueue(NotificationKind.CRY, START, now=START)
+        delivery = Delivery.objects.get(notification=alert)
+        claim_due(Claimant.SERVICE, START)
+
+        def maybe_subscribes_again(_target: PushTarget) -> None:
+            if changed:
+                PushSubscription.objects.update(endpoint=self.NEW_ENDPOINT)
+
+        sender = _HookedSender(maybe_subscribes_again, status_result(400))
+        # WHEN
+        with caplog.at_level(logging.INFO, logger=PROCESSING_LOGGER):
+            send_claimed(delivery.pk, sender, Claimant.SERVICE, _clock([START]))
+        # THEN
+        levels = {record.levelno for record in caplog.records if record.levelno >= logging.WARNING}
+        assert levels == {logging.WARNING if changed else logging.ERROR}
+        assert ("never sent again" in caplog.text) is not changed
+        assert ("address changed" in caplog.text) is changed
+        assert "web.push.apple.com" not in caplog.text
+
+    def test_a_delivery_moved_to_another_row_of_the_same_address_invalidates_that_row(self) -> None:
+        """The dead address now belongs to another row: that one is invalidated."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        heir = make_phone("Laptop")
+        alert = enqueue(NotificationKind.CRY, START, now=START, to=[Phone.objects.get(name="iPhone")])
+        delivery = Delivery.objects.get(notification=alert)
+        claim_due(Claimant.SERVICE, START)
+
+        def moves(_target: PushTarget) -> None:
+            PushSubscription.objects.filter(pk=delivery.subscription_id).update(endpoint=self.NEW_ENDPOINT)
+            PushSubscription.objects.filter(phone=heir).update(endpoint=IPHONE_ENDPOINT)
+            Delivery.objects.filter(pk=delivery.pk).update(subscription=PushSubscription.objects.get(phone=heir))
+
+        # WHEN
+        send_claimed(delivery.pk, _HookedSender(moves, status_result(410)), Claimant.SERVICE, _clock([START]))
+        # THEN
+        delivery.refresh_from_db()
+        assert delivery.status == DeliveryStatus.GONE
+        assert not PushSubscription.objects.get(phone=heir).is_valid
 
 
 @pytest.mark.django_db

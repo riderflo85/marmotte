@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useId, useState } from "react";
 
 import { failureText } from "../api/failureText.ts";
-import { type PreferencesPatchIn, Sensitivity } from "../api/generated";
+import { patchPhone, type PreferencesPatchIn, Sensitivity } from "../api/generated";
 import {
   getPreferencesOptions,
   getPreferencesQueryKey,
@@ -16,7 +16,7 @@ import {
   setDeviceName,
 } from "../device/identity.ts";
 import { promptInstall } from "../device/install.ts";
-import { type PushEnv, type ResendOutcome, resendSubscription } from "../device/notifications.ts";
+import type { PushEnv } from "../device/notifications.ts";
 import { defaultDeviceName, detectCurrentPlatform, type Platform } from "../device/platform.ts";
 import { useBabyphoneState } from "../state/hooks.ts";
 import {
@@ -30,7 +30,7 @@ import { NotificationsPanel } from "./NotificationsPanel.tsx";
 import styles from "./SettingsScreen.module.css";
 import { Switch } from "./Switch.tsx";
 import { useCanPromptInstall } from "./useCanPromptInstall.ts";
-import { useNotificationsEnabled } from "./useDeviceNotifications.ts";
+import { useDevicePhoneId } from "./useDeviceNotifications.ts";
 import { usePushEnv } from "./usePushEnv.ts";
 
 /** What the parent reads when a setting could not be saved, for a reason the app has no text for (provisional texts: lot 12). */
@@ -283,55 +283,53 @@ function BabyphoneSettings() {
 }
 
 type DeviceNameSettingProps = {
-  /** What the notifications use of the browser: the storage that keeps the name, and the subscription to send again. */
+  /** What the notifications use of the browser: the storage that keeps the name and the identifier of the device. */
   env: PushEnv;
   /** The name of this device now. */
   savedName: string;
-  /** The name was kept: the screen uses it from now on (the notifications are switched on under it). */
+  /** The name was kept: the screen uses it from now on. */
   onSaved: (name: string) => void;
 };
 
-/**
- * What the parent reads once the name is saved, by what became of the subscription sent again: the babyphone has the new
- * name, or only this device has it (the notifications are off, or the babyphone did not answer: it gets the name when
- * the app opens again).
- */
-const NAME_SAVED_TEXT: Record<ResendOutcome, string> = {
-  sent: "Nom enregistré.",
-  skipped: "Nom enregistré sur cet appareil.",
-  failed: "Nom enregistré sur cet appareil ; le babyphone le recevra à la prochaine ouverture.",
-};
+/** What the parent reads once the name is saved: the babyphone has it too, or only this device does. */
+const NAME_SENT_TEXT = "Nom enregistré.";
+const NAME_KEPT_TEXT = "Nom enregistré sur cet appareil.";
+
+/** What the parent reads when the babyphone did not take the new name, for a reason the app has no text for. */
+const RENAME_FAILURE_TEXT = "Le nom n'a pas pu être changé. Réessaie.";
 
 /**
- * The name of this device, as the parents see it in the list of the phones. Saving keeps it on the device and sends the
- * subscription again with the new name (`resendSubscription`, silent), so that the babyphone updates the name it has;
- * what the screen says depends on what came of it (`NAME_SAVED_TEXT`). Where the notifications are not on, nothing is
- * sent, and the field says that the babyphone gets the name when they are switched on.
+ * The name of this device, as the parents see it in the list of the phones. Saving sends it to the babyphone
+ * (`PATCH /api/phones/{id}`) and keeps it on the device; a refusal keeps neither, so that the parent can try again.
+ * While the babyphone does not know this device yet, the name is only kept here, and the field says so.
  */
 function DeviceNameSetting({ env, savedName, onSaved }: DeviceNameSettingProps) {
   const fieldId = useId();
   const hintId = useId();
   const [draft, setDraft] = useState(savedName);
-  const enabled = useNotificationsEnabled(env);
+  const phoneId = useDevicePhoneId(env.storage);
   const cleanName = cleanDeviceName(draft);
 
-  // The save is a mutation: its state tells that it is going on, and that it is done.
+  // The save is a mutation: its state tells that it is going on, and that it is done. Its value says whether the
+  // babyphone has the name.
   // https://tanstack.com/query/latest/docs/framework/react/reference/useMutation
   const rename = useMutation({
-    mutationFn: async (name: string): Promise<ResendOutcome> => {
+    mutationFn: async (name: string): Promise<boolean> => {
+      if (phoneId !== null) {
+        await patchPhone({ path: { phone_id: phoneId }, body: { name }, throwOnError: true });
+      }
       if (env.storage !== null) {
         setDeviceName(env.storage, name);
       }
-      return resendSubscription(name, env);
+      return phoneId !== null;
     },
-    onSuccess: (_result, name) => {
+    onSuccess: (_sent, name) => {
       setDraft(name);
       onSaved(name);
     },
   });
 
-  // The notifications are off, or the save found them off (the permission was withdrawn since): the babyphone has no name.
-  const showHint = !enabled || rename.data === "skipped";
+  const showHint = phoneId === null;
 
   return (
     <div className={styles.setting}>
@@ -362,11 +360,15 @@ function DeviceNameSetting({ env, savedName, onSaved }: DeviceNameSettingProps) 
       </div>
       {showHint && (
         <p id={hintId} className={styles.hint}>
-          Les notifications ne sont pas activées : le nom est gardé sur cet appareil et sera envoyé au babyphone quand
-          elles le seront.
+          Le babyphone ne connaît pas encore cet appareil : le nom est seulement gardé ici.
         </p>
       )}
-      {rename.isSuccess && <p role="status">{NAME_SAVED_TEXT[rename.data]}</p>}
+      {rename.isSuccess && <p role="status">{rename.data ? NAME_SENT_TEXT : NAME_KEPT_TEXT}</p>}
+      {rename.isError && (
+        <p role="alert" className={styles.error}>
+          {failureText(rename.error, RENAME_FAILURE_TEXT)}
+        </p>
+      )}
     </div>
   );
 }
@@ -423,7 +425,7 @@ export function SettingsScreen({ platform, env }: SettingsScreenProps) {
         {canInstall && <InstallOffer />}
         <div className={styles.setting}>
           <h3>Notifications</h3>
-          <NotificationsPanel name={name} platform={device} env={pushEnv} />
+          <NotificationsPanel platform={device} env={pushEnv} />
         </div>
       </Section>
       <Section title="Version">

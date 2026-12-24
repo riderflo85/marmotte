@@ -1,21 +1,72 @@
-import pytest
-from django.test import Client
+from typing import Any
 
+import pytest
+from django.db import transaction
+from django.http import HttpRequest
+from django.test import Client
+from django.utils import timezone
+
+from marmotte.base.utils.errors import ActionRefused
 from marmotte.common.enums import NotificationKind
+from marmotte.common.enums import RefusalCode
 from marmotte.common.enums import Service
 from marmotte.modes.models import ModeState
+from marmotte.nest.utils.auth import calling_phone
+from marmotte.nest.utils.revoke import revoke_phone
 from marmotte.notifications.models import Notification
 from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.phones.models import Phone
+from marmotte.phones.utils.edit import edit_phone
+from marmotte.phones.views import phone as phone_view
 
 UNKNOWN_ID = 9999
 """Identifier of a phone that does not exist."""
 
 
+def _out(phone: Phone, receives_alerts: bool, subscription_valid: bool = True) -> dict[str, object]:
+    """What the API gives of ``phone``."""
+    phone.refresh_from_db()
+    return {
+        "id": phone.pk,
+        "name": phone.name,
+        "person_id": phone.person_id,
+        "last_seen_at": phone.last_seen_at.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "receives_alerts": receives_alerts,
+        "subscription_valid": subscription_valid,
+    }
+
+
 def _calling(admin_phone: Phone) -> dict[str, object]:
     """What the API gives of the device that calls, which is always in the list."""
-    return {"id": admin_phone.pk, "name": "Admin phone", "receives_alerts": False, "subscription_valid": False}
+    return _out(admin_phone, False, False)
+
+
+def _patch(client: Client, phone_id: int, body: dict[str, object]) -> Any:  # noqa: ANN401
+    return client.patch(f"/api/phones/{phone_id}", body, content_type="application/json")
+
+
+def _remove_after_authentication(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the calling device leave between its authentication and what the view does with it."""
+
+    def removed(request: HttpRequest) -> Phone:
+        phone = calling_phone(request)
+        with transaction.atomic():
+            revoke_phone(Phone.objects.get(pk=phone.pk), timezone.now(), notify=None)
+        return phone
+
+    monkeypatch.setattr(phone_view, "calling_phone", removed)
+
+
+def _subscribe_caller(admin_phone: Phone, receives_alerts: bool = False) -> None:
+    Phone.objects.filter(pk=admin_phone.pk).update(receives_alerts=receives_alerts)
+    PushSubscription.objects.create(phone=admin_phone, endpoint="https://web.push.apple.com/admin")
+
+
+def _in_service() -> None:
+    state = ModeState.load()
+    state.service = Service.SIESTE.value
+    state.save()
 
 
 @pytest.mark.django_db
@@ -27,17 +78,17 @@ class TestPhoneViews:
         muted = make_phone("Pixel", receives_alerts=False)
         invalid = make_phone("iPad")
         PushSubscription.objects.filter(phone=invalid).update(invalid_at="2026-11-30T14:32:00Z", invalid_reason="410")
-        no_subscription = Phone.objects.create(name="Old phone", receives_alerts=True)
+        no_subscription = Phone.objects.create(name="Old phone", receives_alerts=True, person=admin_phone.person)
         # WHEN
         response = phone_client.get("/api/phones")
         # THEN
         assert response.status_code == 200
         assert response.json() == [
             _calling(admin_phone),
-            {"id": recipient.pk, "name": "iPhone", "receives_alerts": True, "subscription_valid": True},
-            {"id": muted.pk, "name": "Pixel", "receives_alerts": False, "subscription_valid": True},
-            {"id": invalid.pk, "name": "iPad", "receives_alerts": True, "subscription_valid": False},
-            {"id": no_subscription.pk, "name": "Old phone", "receives_alerts": True, "subscription_valid": False},
+            _out(recipient, True),
+            _out(muted, False),
+            _out(invalid, True, False),
+            _out(no_subscription, True, False),
         ]
 
     def test_list_without_phone(self, phone_client: Client, admin_phone: Phone) -> None:
@@ -59,12 +110,7 @@ class TestPhoneViews:
         )
         # THEN
         assert response.status_code == 200
-        assert response.json() == {
-            "id": phone.pk,
-            "name": "iPhone",
-            "receives_alerts": False,
-            "subscription_valid": True,
-        }
+        assert response.json() == _out(phone, False)
         assert Notification.objects.filter(kind=NotificationKind.RECIPIENT_REMOVED).count() == 1
 
     def test_patch_returns_409_with_code(self, phone_client: Client) -> None:
@@ -97,43 +143,143 @@ class TestPhoneViews:
         assert response.status_code == 404
         assert response.json()["code"] == "not_found"
 
-    @pytest.mark.parametrize("body", [{}, {"receives_alerts": None}, {"receives_alerts": "maybe"}])
-    def test_patch_rejects_a_missing_or_invalid_value(self, phone_client: Client, body: dict[str, object]) -> None:
-        """PATCH needs a boolean ``receives_alerts`` (422), and changes nothing."""
+    @pytest.mark.parametrize("body", [{}, {"receives_alerts": None}, {"name": None}])
+    def test_patch_without_a_value_changes_nothing(self, phone_client: Client, body: dict[str, object]) -> None:
+        """An absent or null field is left as it is."""
         # GIVEN
         phone = make_phone("iPhone")
         # WHEN
-        response = phone_client.patch(f"/api/phones/{phone.pk}", body, content_type="application/json")
+        response = _patch(phone_client, phone.pk, body)
+        # THEN
+        assert response.status_code == 200
+        assert response.json() == _out(phone, True)
+        assert phone.name == "iPhone"
+        assert Notification.objects.count() == 0
+
+    @pytest.mark.parametrize(
+        "body", [{"receives_alerts": "maybe"}, {"name": "  "}, {"name": "x" * 41}, {"name": "Tab\nlet"}]
+    )
+    def test_patch_rejects_an_invalid_value(self, phone_client: Client, body: dict[str, object]) -> None:
+        """A value that cannot be is refused (422), and changes nothing."""
+        # GIVEN
+        phone = make_phone("iPhone")
+        # WHEN
+        response = _patch(phone_client, phone.pk, body)
         # THEN
         assert response.status_code == 422
         phone.refresh_from_db()
-        assert phone.receives_alerts is True
+        assert (phone.name, phone.receives_alerts) == ("iPhone", True)
+
+    def test_patch_renames_a_device_of_the_same_person(self, phone_client: Client, admin_phone: Phone) -> None:
+        """A person renames any of their devices."""
+        # GIVEN
+        phone = make_phone("iPhone", person=admin_phone.person)
+        # WHEN
+        own = _patch(phone_client, admin_phone.pk, {"name": " Laptop "})
+        other = _patch(phone_client, phone.pk, {"name": "Tablet"})
+        # THEN
+        assert (own.status_code, other.status_code) == (200, 200)
+        assert (own.json()["name"], other.json()["name"]) == ("Laptop", "Tablet")
+
+    def test_patch_refuses_to_rename_the_device_of_another_person(self, phone_client: Client) -> None:
+        """Even the super admin does not rename it (403), and the rest of the request is not applied."""
+        # GIVEN
+        phone = make_phone("iPhone")
+        # WHEN
+        response = _patch(phone_client, phone.pk, {"name": "Tablet", "receives_alerts": False})
+        # THEN
+        assert (response.status_code, response.json()["code"]) == (403, "admin_only")
+        phone.refresh_from_db()
+        assert (phone.name, phone.receives_alerts) == ("iPhone", True)
+
+    def test_patch_is_all_or_nothing(self, phone_client: Client, admin_phone: Phone) -> None:
+        """A refused alert change does not rename either."""
+        # GIVEN
+        phone = make_phone("iPhone", person=admin_phone.person)
+        _in_service()
+        # WHEN
+        response = _patch(phone_client, phone.pk, {"name": "Tablet", "receives_alerts": False})
+        # THEN
+        assert response.status_code == 409
+        phone.refresh_from_db()
+        assert phone.name == "iPhone"
+
+    def test_a_device_without_subscription_is_not_a_recipient_left(
+        self, phone_client: Client, admin_phone: Phone
+    ) -> None:
+        """Muting the last subscribed device in service is refused, whatever a device without subscription says."""
+        # GIVEN
+        Phone.objects.filter(pk=admin_phone.pk).update(receives_alerts=True)
+        phone = make_phone("iPhone")
+        _in_service()
+        # WHEN
+        response = _patch(phone_client, phone.pk, {"receives_alerts": False})
+        silent = _patch(phone_client, admin_phone.pk, {"receives_alerts": False})
+        # THEN
+        assert (response.status_code, response.json()["code"]) == (409, "last_recipient")
+        # The device without subscription receives nothing: muting it takes nothing away.
+        assert silent.status_code == 200
 
     def test_take_alerts(self, phone_client: Client, admin_phone: Phone) -> None:
-        """POST take-alerts makes this phone the only recipient and gives every phone as it is now."""
+        """POST take-alerts makes the calling device the only recipient and gives every device as it is now."""
         # GIVEN
-        phone = make_phone("iPhone", receives_alerts=False)
+        _subscribe_caller(admin_phone)
         other = make_phone("Pixel")
         # WHEN
-        response = phone_client.post(f"/api/phones/{phone.pk}/take-alerts")
+        response = phone_client.post("/api/phones/take-alerts")
         # THEN
         assert response.status_code == 200
-        assert response.json() == [
-            _calling(admin_phone),
-            {"id": phone.pk, "name": "iPhone", "receives_alerts": True, "subscription_valid": True},
-            {"id": other.pk, "name": "Pixel", "receives_alerts": False, "subscription_valid": True},
-        ]
+        assert response.json() == [_out(admin_phone, True), _out(other, False)]
         assert Notification.objects.filter(kind=NotificationKind.RECIPIENT_ADDED).count() == 1
         assert Notification.objects.filter(kind=NotificationKind.RECIPIENT_REMOVED).count() == 1
 
-    def test_take_alerts_unknown_phone_is_404(self, phone_client: Client) -> None:
-        """POST take-alerts on a phone that does not exist answers 404 and mutes nobody."""
+    def test_take_alerts_without_subscription_mutes_nobody_in_service(self, phone_client: Client) -> None:
+        """A device that cannot be alerted does not take the alerts from those that can, in service."""
         # GIVEN
         other = make_phone("Pixel")
+        _in_service()
         # WHEN
-        response = phone_client.post(f"/api/phones/{UNKNOWN_ID}/take-alerts")
+        response = phone_client.post("/api/phones/take-alerts")
         # THEN
-        assert response.status_code == 404
-        assert response.json()["code"] == "not_found"
+        assert (response.status_code, response.json()["code"]) == (409, "last_recipient")
         other.refresh_from_db()
         assert other.receives_alerts is True
+        assert Notification.objects.count() == 0
+
+    def test_the_old_take_alerts_route_is_gone(self, phone_client: Client) -> None:
+        """No device takes the alerts for another one."""
+        # GIVEN
+        phone = make_phone("iPhone", receives_alerts=False)
+        # WHEN
+        response = phone_client.post(f"/api/phones/{phone.pk}/take-alerts")
+        # THEN
+        assert response.status_code == 404
+
+    def test_a_caller_removed_meanwhile_edits_nothing(self, admin_phone: Phone) -> None:
+        """Removed between its authentication and the write."""
+        # GIVEN
+        phone = make_phone("iPhone")
+        with transaction.atomic():
+            revoke_phone(Phone.objects.get(pk=admin_phone.pk), timezone.now(), notify=None)
+        # WHEN / THEN
+        with pytest.raises(ActionRefused) as refusal:
+            edit_phone(admin_phone, phone.pk, name=None, receives_alerts=False)
+        assert refusal.value.code == RefusalCode.NOT_PAIRED
+
+    @pytest.mark.parametrize("method", ["patch", "take-alerts"])
+    def test_a_device_removed_after_its_authentication_is_401(
+        self, phone_client: Client, monkeypatch: pytest.MonkeyPatch, method: str
+    ) -> None:
+        """Both writes answer as they would have at the authentication, and change nothing."""
+        # GIVEN
+        phone = make_phone("iPhone")
+        _remove_after_authentication(monkeypatch)
+        # WHEN
+        if method == "patch":
+            response = _patch(phone_client, phone.pk, {"receives_alerts": False})
+        else:
+            response = phone_client.post("/api/phones/take-alerts")
+        # THEN
+        assert (response.status_code, response.json()["code"]) == (401, "not_paired")
+        phone.refresh_from_db()
+        assert phone.receives_alerts is True

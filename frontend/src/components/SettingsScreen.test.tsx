@@ -17,7 +17,7 @@ import type { Platform } from "../device/platform.ts";
 import { type FakeRoute, useFakeApi } from "../test/fakeApi.ts";
 import { fakeSubscription, makeFakePush, type FakePushOptions, pushRoutes } from "../test/fakePush.ts";
 import { renderAppWithState } from "../test/renderAppWithState.tsx";
-import { makePreferences, makeState } from "../test/stateFixture.ts";
+import { makePhone, makePreferences, makeState } from "../test/stateFixture.ts";
 import { NotificationsReminder } from "./NotificationsReminder.tsx";
 import { SettingsScreen } from "./SettingsScreen.tsx";
 
@@ -374,15 +374,14 @@ describe("SettingsScreen, this device", () => {
     expect(screen.getByLabelText("Nom de l'appareil")).toHaveValue("PC");
   });
 
-  it("renaming resends the subscription", async () => {
-    // GIVEN a device whose notifications are on, and a babyphone that records the registrations
-    const registrations: unknown[] = [];
-    const push = enabledDevice();
-    await renderWithPush(push, {
+  it("renaming sends the name to the babyphone", async () => {
+    // GIVEN a device that the babyphone knows as 7, and a babyphone that records the changes
+    const changes: unknown[] = [];
+    await renderWithPush(enabledDevice(), {
       routes: {
-        "POST /api/notifications/subscriptions": async (request) => {
-          registrations.push(await request.json());
-          return Response.json({ phone_id: 7, receives_alerts: true }, { status: 201 });
+        "PATCH /api/phones/7": async (request) => {
+          changes.push(await request.json());
+          return Response.json(makePhone({ id: 7, name: "Chambre" }));
         },
       },
     });
@@ -391,81 +390,52 @@ describe("SettingsScreen, this device", () => {
     type(screen.getByLabelText("Nom de l'appareil"), "  Chambre ");
     await press(screen.getByRole("button", { name: "Enregistrer le nom" }));
 
-    // THEN the device keeps the name, trimmed
-    expect(getDeviceName(localStorage)).toBe("Chambre");
-    // AND the babyphone is sent the subscription again with the new name
-    await waitFor(() => expect(registrations).toHaveLength(1));
-    expect(registrations).toEqual([
-      {
-        name: "Chambre",
-        endpoint: "https://push.example/abc",
-        keys: { p256dh: "P256DH-KEY", auth: "AUTH-KEY" },
-      },
-    ]);
-    // AND the screen says it is done, and the button is greyed (nothing left to save)
+    // THEN the screen says it is done, and the button is greyed (nothing left to save)
     expect(await screen.findByText("Nom enregistré.")).toBeInTheDocument();
+    expect(changes).toEqual([{ name: "Chambre" }]);
+    expect(getDeviceName(localStorage)).toBe("Chambre");
     expect(screen.getByLabelText("Nom de l'appareil")).toHaveValue("Chambre");
     expect(screen.getByRole("button", { name: "Enregistrer le nom" })).toBeDisabled();
   });
 
-  it("renaming without notifications only changes the name of the device", async () => {
-    // GIVEN a device whose notifications are off, and a babyphone that would record any registration it got
-    const registrations: unknown[] = [];
-    const push = makeFakePush();
-    await renderWithPush(push, {
-      routes: {
-        "POST /api/notifications/subscriptions": async (request) => {
-          registrations.push(await request.json());
-          return Response.json({ phone_id: 7, receives_alerts: true }, { status: 201 });
-        },
-      },
-    });
+  it("renaming a device that the babyphone does not know only keeps the name here", async () => {
+    // GIVEN a device without identifier (no route for a change: a request would fail the test)
+    await renderWithPush(makeFakePush());
     // AND the screen tells what a name is worth for now
-    expect(screen.getByText(/le nom est gardé sur cet appareil/i)).toBeInTheDocument();
+    expect(screen.getByText(/le nom est seulement gardé ici/)).toBeInTheDocument();
 
     // WHEN the parent gives the device another name
     type(screen.getByLabelText("Nom de l'appareil"), "Chambre");
     await press(screen.getByRole("button", { name: "Enregistrer le nom" }));
 
-    // THEN the device keeps the name, and nothing is sent to the babyphone
-    expect(getDeviceName(localStorage)).toBe("Chambre");
-    expect(registrations).toEqual([]);
-    // AND the screen does not say that the babyphone has it: only this device does, and the hint tells why
+    // THEN the device keeps the name, and the screen does not say that the babyphone has it
     expect(await screen.findByText("Nom enregistré sur cet appareil.")).toBeInTheDocument();
+    expect(getDeviceName(localStorage)).toBe("Chambre");
     expect(screen.queryByText("Nom enregistré.")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Nom de l'appareil")).toHaveAccessibleDescription(
-      /le nom est gardé sur cet appareil et sera envoyé au babyphone/,
-    );
   });
 
-  it.each<[string, FakeRoute]>([
-    ["does not answer", () => Promise.reject(new TypeError("Failed to fetch"))],
-    ["fails", { status: 500, body: { detail: "Server error." } }],
-  ])("renaming when the babyphone %s keeps the name here and says when the babyphone gets it", async (_how, route) => {
-    // GIVEN a device whose notifications are on, and a babyphone that cannot register the subscription
-    const push = enabledDevice();
-    await renderWithPush(push, { routes: { "POST /api/notifications/subscriptions": route } });
+  it.each<[string, FakeRoute, RegExp]>([
+    ["does not answer", () => Promise.reject(new TypeError("Failed to fetch")), /ne répond pas/],
+    ["fails", { status: 500, body: { detail: "Server error." } }, /Le nom n'a pas pu être changé/],
+  ])("renaming when the babyphone %s says so and lets the parent try again", async (_how, route, text) => {
+    // GIVEN a device that the babyphone knows, and a babyphone that cannot rename it
+    await renderWithPush(enabledDevice(), { routes: { "PATCH /api/phones/7": route } });
 
     // WHEN the parent gives the device another name
     type(screen.getByLabelText("Nom de l'appareil"), "Chambre");
     await press(screen.getByRole("button", { name: "Enregistrer le nom" }));
 
-    // THEN the screen says that only this device has the name for now, and that the babyphone gets it at the next opening
-    expect(
-      await screen.findByText("Nom enregistré sur cet appareil ; le babyphone le recevra à la prochaine ouverture."),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Nom enregistré.")).not.toBeInTheDocument();
-    // AND the device did keep it (the opening sends it again), and nothing is left to save
-    expect(getDeviceName(localStorage)).toBe("Chambre");
-    expect(screen.getByLabelText("Nom de l'appareil")).toHaveValue("Chambre");
-    expect(screen.getByRole("button", { name: "Enregistrer le nom" })).toBeDisabled();
-    // AND the hint of the notifications that are off is not said: they are on
-    expect(screen.queryByText(/le nom est gardé sur cet appareil et sera envoyé/)).not.toBeInTheDocument();
+    // THEN the screen says why, nothing is kept, and the name can be saved again
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(getDeviceName(localStorage)).toBeNull();
+    expect(screen.getByRole("button", { name: "Enregistrer le nom" })).toBeEnabled();
   });
 
   it("typing again clears what was said of the last save", async () => {
     // GIVEN a name that was just saved
-    await renderWithPush(enabledDevice());
+    await renderWithPush(enabledDevice(), {
+      routes: { "PATCH /api/phones/7": { body: makePhone({ id: 7, name: "Chambre" }) } },
+    });
     const field = screen.getByLabelText("Nom de l'appareil");
     type(field, "Chambre");
     await press(screen.getByRole("button", { name: "Enregistrer le nom" }));
@@ -478,12 +448,12 @@ describe("SettingsScreen, this device", () => {
     expect(screen.queryByText("Nom enregistré.")).not.toBeInTheDocument();
   });
 
-  it("the hint on the name goes away once the notifications are on", async () => {
-    // GIVEN a device whose notifications are on
+  it("a device that the babyphone knows has no hint under its name", async () => {
+    // GIVEN a device that has an identifier at the babyphone
     await renderWithPush(enabledDevice());
 
-    // THEN there is no hint about notifications under the name
-    expect(screen.queryByText(/le nom est gardé sur cet appareil/i)).not.toBeInTheDocument();
+    // THEN there is no hint under the name
+    expect(screen.queryByText(/le nom est seulement gardé ici/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -534,28 +504,6 @@ describe("SettingsScreen, this device", () => {
     // THEN the panel of the notifications says so, with the test
     expect(screen.getByText("Les notifications sont activées sur cet appareil.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Envoyer un test" })).toBeInTheDocument();
-  });
-
-  it("the notifications are switched on under the name of the device", async () => {
-    // GIVEN a device with the name Salon, and a babyphone that records the registrations
-    const registrations: unknown[] = [];
-    const push = makeFakePush();
-    setDeviceName(localStorage, "Salon");
-    await renderWithPush(push, {
-      routes: {
-        "POST /api/notifications/subscriptions": async (request) => {
-          registrations.push(await request.json());
-          return Response.json({ phone_id: 7, receives_alerts: true }, { status: 201 });
-        },
-      },
-    });
-
-    // WHEN the parent switches the notifications on
-    await press(screen.getByRole("button", { name: "Activer" }));
-
-    // THEN the babyphone knows the device as Salon
-    await waitFor(() => expect(registrations).toHaveLength(1));
-    expect(registrations[0]).toMatchObject({ name: "Salon" });
   });
 
   it("switching the notifications on removes the reminder at once", async () => {

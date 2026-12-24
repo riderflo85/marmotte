@@ -21,6 +21,8 @@ class Phone(models.Model):
         related_name="phones",
         help_text="Whose device it is; empty once that person has left the nest.",
     )
+    # Set by Django for the ForeignKey; declared here for pyright (django-stubs needs a mypy plugin for it).
+    person_id: int | None
     receives_alerts = models.BooleanField(
         default=False,
         help_text="Whether the phone is a recipient of the alerts, and of the information messages that follow them.",

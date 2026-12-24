@@ -53,8 +53,9 @@ def _migrate(env: dict[str, str]) -> None:
 def _pair_a_device(env: dict[str, str]) -> None:
     """Write a device with the key ``DEVICE_KEY`` in the database of ``env``: the event stream requires one."""
     code = (
-        "from marmotte.nest.utils.codes import hash_token; from marmotte.phones.models import Phone; "
-        f"Phone.objects.create(name='iPhone', key_hash=hash_token('{DEVICE_KEY}'))"
+        "from marmotte.nest.models import Person; from marmotte.nest.utils.codes import hash_token; "
+        "from marmotte.phones.models import Phone; person = Person.objects.create(name='Parent A'); "
+        f"Phone.objects.create(name='iPhone', person=person, key_hash=hash_token('{DEVICE_KEY}'))"
     )
     shell = [sys.executable, "-m", "django", "shell", "--verbosity=0", "-c", code]
     subprocess.run(shell, env=env, capture_output=True, check=True, timeout=120)

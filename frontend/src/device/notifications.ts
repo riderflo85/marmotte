@@ -249,14 +249,13 @@ async function readPublicKey(env: PushEnv, preferCached: boolean): Promise<strin
  * Never throws: what nobody planned for is logged for the developer and counts as a browser that cannot.
  */
 async function subscribeAndRegister(
-  name: string,
   env: PushEnv,
   serviceWorker: ServiceWorkerLike,
   preferCachedKey: boolean,
 ): Promise<EnableResult> {
   let result: EnableResult;
   try {
-    result = await subscribeAndRegisterSteps(name, env, serviceWorker, preferCachedKey);
+    result = await subscribeAndRegisterSteps(env, serviceWorker, preferCachedKey);
   } catch (error) {
     console.warn("The notifications of this device could not be set up.", error);
     return UNSUPPORTED;
@@ -271,7 +270,6 @@ async function subscribeAndRegister(
 
 /** The steps of `subscribeAndRegister`: each failure that is expected gives its `reason`, the others are thrown. */
 async function subscribeAndRegisterSteps(
-  name: string,
   env: PushEnv,
   serviceWorker: ServiceWorkerLike,
   preferCachedKey: boolean,
@@ -306,7 +304,7 @@ async function subscribeAndRegisterSteps(
   // Not `throwOnError`: the status of the answer is needed (a 422 is the browser's fault, the rest is the babyphone's).
   // A call that fails gives `error`, and `response` only when the babyphone answered.
   const { data, error, response } = await registerSubscription({
-    body: { name, endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } },
+    body: { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } },
   });
   if (error !== undefined) {
     return failureOfRequest(error, response?.status);
@@ -322,7 +320,7 @@ async function subscribeAndRegisterSteps(
 }
 
 /**
- * Switches the notifications on for this device, with the name `name`: asks the parent, subscribes the browser with the
+ * Switches the notifications on for this device: asks the parent, subscribes the browser with the
  * key of the babyphone, registers the subscription there, and keeps the identifier it gives.
  *
  * Call it from the tap of the parent and do not `await` anything before: the permission is asked on the very first
@@ -334,7 +332,7 @@ async function subscribeAndRegisterSteps(
  * https://developer.mozilla.org/en-US/docs/Web/API/Notification/requestPermission_static
  * https://developer.mozilla.org/en-US/docs/Web/API/User_activation
  */
-export async function enableNotifications(name: string, env: PushEnv = defaultPushEnv()): Promise<EnableResult> {
+export async function enableNotifications(env: PushEnv = defaultPushEnv()): Promise<EnableResult> {
   const { notification, serviceWorker } = env;
   if (notification === undefined || !env.hasPushManager || serviceWorker === undefined) {
     return UNSUPPORTED;
@@ -350,12 +348,12 @@ export async function enableNotifications(name: string, env: PushEnv = defaultPu
   }
   // In the tap: the key preloaded by the screen is used if it is there, so that no request lies between the permission
   // and `subscribe()`.
-  return subscribeAndRegister(name, env, serviceWorker, true);
+  return subscribeAndRegister(env, serviceWorker, true);
 }
 
 /**
  * What `resendSubscription` came to:
- * - `sent`: the babyphone has the current subscription, with the name;
+ * - `sent`: the babyphone has the current subscription;
  * - `skipped`: nothing was sent, because the notifications are not on (the permission is not granted, or the browser has
  *   no Web Push);
  * - `failed`: it tried and could not (the babyphone did not answer or refused, the browser could not subscribe).
@@ -365,19 +363,17 @@ export type ResendOutcome = "sent" | "skipped" | "failed";
 /**
  * Sends the subscription of this device to the babyphone again, silently: at each opening of the app, because a push
  * service may end a subscription without telling (Apple does not always say), and the babyphone must have the current
- * one; and when the parent renames the device, so that the babyphone updates the name it has. Only when the parent
- * already allowed the notifications: it never asks, never shows anything, never throws, and says what happened
- * (`ResendOutcome`) for the caller that wants to tell the parent. The identifier the babyphone answers replaces the one
- * of the device.
+ * one. Only when the parent already allowed the notifications: it never asks, never shows anything, never throws, and
+ * says what happened (`ResendOutcome`). The identifier the babyphone answers replaces the one of the device.
  *
  * The current subscription goes, or a new one if the browser lost its own (or made it with another key).
  */
-export async function resendSubscription(name: string, env: PushEnv = defaultPushEnv()): Promise<ResendOutcome> {
+export async function resendSubscription(env: PushEnv = defaultPushEnv()): Promise<ResendOutcome> {
   const { notification, serviceWorker } = env;
   if (notification?.permission !== "granted" || !env.hasPushManager || serviceWorker === undefined) {
     return "skipped";
   }
   // Nobody is tapping: the key is asked for again, the babyphone may have changed it since it was preloaded.
-  const result = await subscribeAndRegister(name, env, serviceWorker, false);
+  const result = await subscribeAndRegister(env, serviceWorker, false);
   return result.ok ? "sent" : "failed";
 }

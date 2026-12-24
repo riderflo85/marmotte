@@ -84,7 +84,7 @@ describe("NotificationsReminder", () => {
 
     // WHEN the notifications get switched on (by the panel of the settings, for instance)
     await act(async () => {
-      expect(await enableNotifications("Salon", env)).toEqual({ ok: true, phoneId: 7 });
+      expect(await enableNotifications(env)).toEqual({ ok: true, phoneId: 7 });
     });
 
     // THEN the reminder is gone

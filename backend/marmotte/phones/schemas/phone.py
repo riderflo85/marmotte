@@ -1,16 +1,22 @@
 from collections.abc import Sequence
+from datetime import datetime
 
 from ninja import Schema
 
+from marmotte.nest.schemas.pairing import Name
 from marmotte.notifications.utils.queue import valid_subscriptions
 from marmotte.phones.models import Phone
 
 
 class PhoneOut(Schema):
     id: int
-    """Identifier of the phone, the one given when it subscribed."""
+    """Identifier of the device."""
     name: str
     """Short name shown to the parents."""
+    person_id: int
+    """Person of the nest whose device it is."""
+    last_seen_at: datetime
+    """Last time the app was opened on the device, within an hour."""
     receives_alerts: bool
     """Whether the phone is a recipient of the alerts and of the information messages."""
     subscription_valid: bool
@@ -18,8 +24,10 @@ class PhoneOut(Schema):
 
 
 class PhonePatchIn(Schema):
-    receives_alerts: bool
-    """Turn the alerts of the phone on (``true``) or off (``false``)."""
+    receives_alerts: bool | None = None
+    """Turn the alerts of the phone on (``true``) or off (``false``); unchanged when absent."""
+    name: Name | None = None
+    """New name, for a device of the person of the calling one; unchanged when absent."""
 
 
 def phones_out(phones: Sequence[Phone]) -> list[PhoneOut]:
@@ -29,6 +37,9 @@ def phones_out(phones: Sequence[Phone]) -> list[PhoneOut]:
         PhoneOut(
             id=phone.pk,
             name=phone.name,
+            # An active device always has a person; ``PhoneOut`` refuses ``None``.
+            person_id=phone.person_id,  # pyright: ignore[reportArgumentType]
+            last_seen_at=phone.last_seen_at,
             receives_alerts=phone.receives_alerts,
             subscription_valid=phone.pk in valid_ids,
         )

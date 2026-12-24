@@ -120,7 +120,7 @@ describe("WelcomeFlow", () => {
     }
   });
 
-  it("registers the device under the name it already has", async () => {
+  it("registers a device that already has a name", async () => {
     // GIVEN a babyphone that records the registration, and a device that kept the name "Chambre"
     let body: unknown;
     useFakeApi({
@@ -141,9 +141,10 @@ describe("WelcomeFlow", () => {
     // WHEN the parent taps "Activer" on the step where the reload left them
     fireEvent.click(screen.getByRole("button", { name: "Activer" }));
 
-    // THEN the babyphone gets the name that was kept
+    // THEN the subscription is registered without the name, which the device keeps for itself
     expect(await screen.findByRole("button", { name: "Envoyer un test" })).toBeInTheDocument();
-    expect(body).toMatchObject({ name: "Chambre" });
+    expect(body).not.toHaveProperty("name");
+    expect(getDeviceName(localStorage)).toBe("Chambre");
   });
 
   it("comes back to the notifications after a reload, once the name was confirmed", () => {
@@ -245,7 +246,7 @@ describe("WelcomeFlow", () => {
     expect(screen.queryByRole("button", { name: "Envoyer un test" })).not.toBeInTheDocument();
   });
 
-  it("enables the notifications with the name that was chosen, then finishes", async () => {
+  it("keeps the name that was chosen, enables the notifications, then finishes", async () => {
     // GIVEN a babyphone that records the registration, and an installed phone
     let body: unknown;
     const { onDone, notification } = renderFlow(
@@ -269,7 +270,8 @@ describe("WelcomeFlow", () => {
     expect(notification.requestPermission).toHaveBeenCalledTimes(1);
     // AND once the babyphone answered, the notifications are on: the test can be sent, and the flow can end
     expect(await screen.findByRole("button", { name: "Envoyer un test" })).toBeInTheDocument();
-    expect(body).toMatchObject({ name: "Salon" });
+    expect(body).not.toHaveProperty("name");
+    expect(getDeviceName(localStorage)).toBe("Salon");
     expect(getPhoneId(localStorage)).toBe(4);
     expect(screen.queryByRole("button", { name: "Plus tard" })).not.toBeInTheDocument();
 

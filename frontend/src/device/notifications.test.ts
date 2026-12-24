@@ -117,7 +117,7 @@ describe("notificationsEnabled", () => {
 });
 
 describe("enableNotifications", () => {
-  it("enables: asks, subscribes with the key, sends name, endpoint and keys, stores the phone id", async () => {
+  it("enables: asks, subscribes with the key, sends endpoint and keys, stores the phone id", async () => {
     // GIVEN a browser that can subscribe and a babyphone that registers it as the phone 7
     const requests: Request[] = [];
     useFakeApi({
@@ -127,15 +127,14 @@ describe("enableNotifications", () => {
     const { env, notification, subscribe } = makeFakePush();
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN the parent was asked, the browser subscribed with the key of the babyphone (as bytes)
     expect(notification.requestPermission).toHaveBeenCalledTimes(1);
     expect(subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: VAPID_KEY_BYTES });
-    // AND the babyphone received the name, the endpoint and the keys exactly as the browser gave them
+    // AND the babyphone received the endpoint and the keys exactly as the browser gave them
     expect(requests).toHaveLength(1);
     expect(await requests[0].json()).toEqual({
-      name: "Salon",
       endpoint: "https://push.example/abc",
       keys: { p256dh: "P256DH-KEY", auth: "AUTH-KEY" },
     });
@@ -150,7 +149,7 @@ describe("enableNotifications", () => {
     const { env, notification } = makeFakePush();
 
     // WHEN the notifications are enabled, from the tap (nothing is awaited by the caller)
-    const enabling = enableNotifications("Salon", env);
+    const enabling = enableNotifications(env);
 
     // THEN the permission was already asked when the call returned: iOS only accepts it inside the gesture
     expect(notification.requestPermission).toHaveBeenCalledTimes(1);
@@ -165,7 +164,7 @@ describe("enableNotifications", () => {
     const { env, subscribe } = makeFakePush({ answer: "denied" });
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN it is a refusal of the permission: nothing was subscribed, sent or kept
     expect(result).toEqual({ ok: false, reason: "denied" });
@@ -180,7 +179,7 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN nothing is subscribed, and the result is `denied`
-    expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "denied" });
+    expect(await enableNotifications(env)).toEqual({ ok: false, reason: "denied" });
   });
 
   it.each([
@@ -195,7 +194,7 @@ describe("enableNotifications", () => {
     const { env } = makeFakePush();
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN the babyphone refused this browser, and the device keeps no id
     expect(result).toEqual({ ok: false, reason: "refused-by-babyphone" });
@@ -214,7 +213,7 @@ describe("enableNotifications", () => {
     const { env } = makeFakePush();
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN the result says the babyphone failed (to try again), not that the browser is refused
     expect(result).toEqual({ ok: false, reason: "babyphone-error" });
@@ -231,7 +230,7 @@ describe("enableNotifications", () => {
     const { env, subscribe } = makeFakePush();
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN nothing was subscribed, and the result says the babyphone failed
     expect(result).toEqual({ ok: false, reason: "babyphone-error" });
@@ -245,7 +244,7 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN no id was given: the babyphone did not register the device
-    expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "babyphone-error" });
+    expect(await enableNotifications(env)).toEqual({ ok: false, reason: "babyphone-error" });
   });
 
   it("an unreachable babyphone", async () => {
@@ -260,7 +259,7 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN the result says the babyphone did not answer
-    expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "unreachable" });
+    expect(await enableNotifications(env)).toEqual({ ok: false, reason: "unreachable" });
     expect(getPhoneId(localStorage)).toBeNull();
   });
 
@@ -274,7 +273,7 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN the result says the babyphone did not answer (not that it failed to register the device)
-    expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "unreachable" });
+    expect(await enableNotifications(env)).toEqual({ ok: false, reason: "unreachable" });
     expect(getPhoneId(localStorage)).toBeNull();
   });
 
@@ -289,7 +288,7 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN nothing was subscribed: no key, no subscription
-    expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "unreachable" });
+    expect(await enableNotifications(env)).toEqual({ ok: false, reason: "unreachable" });
     expect(subscribe).not.toHaveBeenCalled();
   });
 
@@ -302,7 +301,7 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN nothing was sent, and the result says the browser cannot
-    expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "unsupported" });
+    expect(await enableNotifications(env)).toEqual({ ok: false, reason: "unsupported" });
     expect(getPhoneId(localStorage)).toBeNull();
   });
 
@@ -313,7 +312,7 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN it is a denied permission
-    expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "denied" });
+    expect(await enableNotifications(env)).toEqual({ ok: false, reason: "denied" });
   });
 
   it("a browser without Web Push is unsupported, and nobody is asked", async () => {
@@ -323,7 +322,7 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN the result is `unsupported`
-    expect(await enableNotifications("Salon", env)).toEqual({ ok: false, reason: "unsupported" });
+    expect(await enableNotifications(env)).toEqual({ ok: false, reason: "unsupported" });
   });
 
   it("a service worker that never comes ready is unsupported after the timeout", async () => {
@@ -333,7 +332,7 @@ describe("enableNotifications", () => {
     const { env, notification, subscribe } = makeFakePush({ workerReady: false });
 
     // WHEN the notifications are enabled, and the delay of a request goes by
-    const result = enableNotifications("Salon", env);
+    const result = enableNotifications(env);
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
     // THEN it still waits, one millisecond before the end
     let settled = false;
@@ -359,7 +358,7 @@ describe("enableNotifications", () => {
     queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity } });
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN it worked, and no timer of the wait for the worker is pending
     expect(result.ok).toBe(true);
@@ -373,7 +372,7 @@ describe("enableNotifications", () => {
     const { env, subscribe } = makeFakePush({ existing });
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN that subscription is the one sent, and no new one was made
     expect(result).toEqual({ ok: true, phoneId: 9 });
@@ -388,7 +387,7 @@ describe("enableNotifications", () => {
     const { env, subscribe } = makeFakePush({ existing });
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN the old subscription went first, then a new one was made with the key of the babyphone
     expect(existing.unsubscribe).toHaveBeenCalledTimes(1);
@@ -403,7 +402,7 @@ describe("enableNotifications", () => {
     const { env, subscribe } = makeFakePush({ existing });
 
     // WHEN the notifications are enabled
-    await enableNotifications("Salon", env);
+    await enableNotifications(env);
 
     // THEN it is kept
     expect(existing.unsubscribe).not.toHaveBeenCalled();
@@ -419,7 +418,7 @@ describe("enableNotifications", () => {
 
     // WHEN the notifications are enabled
     // THEN the result is `unsupported`, and the problem is logged for the developer
-    await expect(enableNotifications("Salon", broken)).resolves.toEqual({ ok: false, reason: "unsupported" });
+    await expect(enableNotifications(broken)).resolves.toEqual({ ok: false, reason: "unsupported" });
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -429,7 +428,7 @@ describe("enableNotifications", () => {
     const { env } = makeFakePush();
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", { ...env, storage: null });
+    const result = await enableNotifications({ ...env, storage: null });
 
     // THEN it works, but the device keeps no id
     expect(result).toEqual({ ok: true, phoneId: 5 });
@@ -475,7 +474,7 @@ describe("the key of the babyphone, preloaded before the tap", () => {
     log.length = 0;
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN the key was not asked for again: permission, then subscribe, and only then the registration
     expect(result.ok).toBe(true);
@@ -487,7 +486,7 @@ describe("the key of the babyphone, preloaded before the tap", () => {
     const { env, log } = loggingPush();
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN the key was asked for after the permission, as a fallback
     expect(result.ok).toBe(true);
@@ -500,7 +499,7 @@ describe("the key of the babyphone, preloaded before the tap", () => {
     const preload = preloadKey(env);
 
     // WHEN the notifications are enabled at once
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
     await preload;
 
     // THEN the key was asked for once, and the subscription used it
@@ -514,7 +513,7 @@ describe("the key of the babyphone, preloaded before the tap", () => {
 
     // WHEN the key is preloaded, then the notifications are enabled
     await preloadKey(env);
-    await enableNotifications("Salon", env);
+    await enableNotifications(env);
 
     // THEN the subscription was made with the key of the babyphone
     expect(subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: VAPID_KEY_BYTES });
@@ -541,7 +540,7 @@ describe("the key of the babyphone, preloaded before the tap", () => {
 
     // THEN the tap is not lost: it asks for the key itself, and works
     answer = true;
-    expect((await enableNotifications("Salon", env)).ok).toBe(true);
+    expect((await enableNotifications(env)).ok).toBe(true);
     expect(log).toEqual(["request: key", "request: key"]);
   });
 
@@ -558,7 +557,7 @@ describe("the key of the babyphone, preloaded before the tap", () => {
     queryClient.setDefaultOptions({ queries: { retry: 1, retryDelay: 0 } });
 
     // WHEN the notifications are enabled
-    const result = await enableNotifications("Salon", env);
+    const result = await enableNotifications(env);
 
     // THEN the parent is told at once: the key was asked for once
     expect(result).toEqual({ ok: false, reason: "unreachable" });
@@ -572,7 +571,7 @@ describe("the key of the babyphone, preloaded before the tap", () => {
     log.length = 0;
 
     // WHEN the subscription is sent again
-    await resendSubscription("Salon", env);
+    await resendSubscription(env);
 
     // THEN the key was asked for again, since the babyphone may have changed it
     expect(log).toEqual(["request: key", "subscribe", "request: registration"]);
@@ -592,14 +591,13 @@ describe("resendSubscription", () => {
     setPhoneId(localStorage, 7);
 
     // WHEN the subscription is sent again
-    const outcome = await resendSubscription("Salon", env);
+    const outcome = await resendSubscription(env);
 
     // THEN it says that the babyphone has it
     expect(outcome).toBe("sent");
-    // AND the current subscription went to the babyphone, with the name
+    // AND the current subscription went to the babyphone
     expect(requests).toHaveLength(1);
     expect(await requests[0].json()).toEqual({
-      name: "Salon",
       endpoint: "https://push.example/current",
       keys: { p256dh: "P256DH-KEY", auth: "AUTH-KEY" },
     });
@@ -621,7 +619,7 @@ describe("resendSubscription", () => {
 
     // WHEN the subscription is sent again
     // THEN it says that the babyphone has it
-    expect(await resendSubscription("Salon", env)).toBe("sent");
+    expect(await resendSubscription(env)).toBe("sent");
 
     // AND a new one was made with the key of the babyphone, and sent
     expect(subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: VAPID_KEY_BYTES });
@@ -635,7 +633,7 @@ describe("resendSubscription", () => {
     const { env, notification, getSubscription, subscribe } = makeFakePush({ permission });
 
     // WHEN the subscription is sent again
-    const outcome = await resendSubscription("Salon", env);
+    const outcome = await resendSubscription(env);
 
     // THEN it says that it was skipped, and nothing happened: nobody was asked, nothing was subscribed or sent
     expect(outcome).toBe("skipped");
@@ -651,7 +649,7 @@ describe("resendSubscription", () => {
 
     // WHEN the subscription is sent again
     // THEN nothing is thrown, nothing is sent, and it says that it was skipped
-    await expect(resendSubscription("Salon", env)).resolves.toBe("skipped");
+    await expect(resendSubscription(env)).resolves.toBe("skipped");
   });
 
   it("resend says nothing when the babyphone cannot be reached, and keeps the old id", async () => {
@@ -667,7 +665,7 @@ describe("resendSubscription", () => {
 
     // WHEN the subscription is sent again
     // THEN nothing is thrown, it says that it failed, and nothing is logged as a problem of the app
-    await expect(resendSubscription("Salon", env)).resolves.toBe("failed");
+    await expect(resendSubscription(env)).resolves.toBe("failed");
     expect(getPhoneId(localStorage)).toBe(7);
     expect(warn).not.toHaveBeenCalled();
   });
@@ -685,7 +683,7 @@ describe("resendSubscription", () => {
 
     // WHEN the subscription is sent again
     // THEN nothing is thrown, it says that it failed, and the device keeps its id
-    await expect(resendSubscription("Salon", env)).resolves.toBe("failed");
+    await expect(resendSubscription(env)).resolves.toBe("failed");
     expect(getPhoneId(localStorage)).toBe(7);
   });
 
@@ -696,7 +694,7 @@ describe("resendSubscription", () => {
 
     // WHEN the subscription is sent again
     // THEN it says that it failed
-    await expect(resendSubscription("Salon", env)).resolves.toBe("failed");
+    await expect(resendSubscription(env)).resolves.toBe("failed");
   });
 
   it("resend never throws, whatever goes wrong inside the browser", async () => {
@@ -708,7 +706,7 @@ describe("resendSubscription", () => {
 
     // WHEN the subscription is sent again
     // THEN nothing is thrown, it says that it failed (the problem is logged for the developer, never shown)
-    await expect(resendSubscription("Salon", broken)).resolves.toBe("failed");
+    await expect(resendSubscription(broken)).resolves.toBe("failed");
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -719,7 +717,7 @@ describe("resendSubscription", () => {
     const { env } = makeFakePush({ permission: "granted", workerReady: false });
 
     // WHEN the subscription is sent again, and the delay of a request goes by
-    const done = resendSubscription("Salon", env);
+    const done = resendSubscription(env);
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
 
     // THEN it ended, and says that it failed
@@ -736,7 +734,7 @@ describe("telling the screens that the notifications changed", () => {
     const stop = subscribeToNotificationsChange(listener);
 
     // WHEN the notifications are enabled
-    await enableNotifications("Salon", env);
+    await enableNotifications(env);
     stop();
 
     // THEN the screen was told, after the id was kept
@@ -753,8 +751,8 @@ describe("telling the screens that the notifications changed", () => {
     });
 
     // WHEN the subscription is sent again, and the notifications are enabled
-    const resent = await resendSubscription("Salon", env);
-    const enabled = await enableNotifications("Salon", makeFakePush({ answer: "granted" }).env);
+    const resent = await resendSubscription(env);
+    const enabled = await enableNotifications(makeFakePush({ answer: "granted" }).env);
     stop();
 
     // THEN both went through, whatever the screen did
@@ -772,7 +770,7 @@ describe("telling the screens that the notifications changed", () => {
     const stop = subscribeToNotificationsChange(listener);
 
     // WHEN the notifications are enabled
-    await enableNotifications("Salon", env);
+    await enableNotifications(env);
     stop();
 
     // THEN the screen was not told
@@ -790,7 +788,7 @@ describe("telling the screens that the notifications changed", () => {
     const stop = subscribeToNotificationsChange(listener);
 
     // WHEN the notifications are enabled
-    await enableNotifications("Salon", env);
+    await enableNotifications(env);
     stop();
 
     // THEN the screen was not told: the device has no id
@@ -805,7 +803,7 @@ describe("telling the screens that the notifications changed", () => {
     const stop = subscribeToNotificationsChange(listener);
 
     // WHEN the subscription is sent again
-    await resendSubscription("Salon", env);
+    await resendSubscription(env);
     stop();
 
     // THEN the screens that read the id were told
