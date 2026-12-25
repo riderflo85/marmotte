@@ -1,8 +1,8 @@
 # Fonction : l'appairage et la sécurité
 
-Dernière vérification : 2026-12-24 · b5a7d2c
+Dernière vérification : 2026-12-25 · df52d1d
 
-> **État** : écrit d'après le code de la branche `feat/10-pairing` (lot 8, pas encore fusionnée). Les routes publiques, les refus, la limite des essais et le bouton simulé ont été essayés sur un PC, avec une base neuve. **Rien n'est encore essayé sur le Pi ni sur un iPhone** : voir `docs/runbooks/tester-l-appairage.md`.
+> **État** : écrit d'après le code de la branche `feat/10-pairing` (lot 8, pas encore fusionnée). Les routes publiques, les refus, la limite des essais et le bouton simulé ont été essayés sur un PC, avec une base neuve ; le 2026-12-25, l'auteur a essayé l'appairage sur le Pi et un iPhone. Résultats et points non prouvés : `docs/plans/resultats-tests-prealables.md`, section « Lot 8 » ; procédure : `docs/runbooks/tester-l-appairage.md`.
 
 ## Résumé
 
@@ -187,7 +187,7 @@ Refus d'un retrait, dans cet ordre : **dernier appareil du super admin** (`last_
 
 1. Dans une transaction : ce qui attendait pour lui est abandonné, `revoked_at` est daté, l'empreinte de la clé effacée, `receives_alerts` mis à faux, les invitations annulées, et la dernière notification « Cet appareil a été retiré du nid » mise en file.
 2. Son **flux d'état** se ferme à son tour suivant.
-3. **go2rtc est relancé seulement si cet appareil a pu ouvrir un live** depuis la dernière relance (après un redémarrage du web, il ne le sait plus et relance). Le live des autres est coupé, puis revient seul (36 à 51 s mesurés au lot 7 après une relance ; pas remesuré ici). Les alertes ne passent pas par go2rtc. Une relance en échec est retentée. Sur le PC, rien ne relance `just go2rtc`.
+3. **go2rtc est relancé seulement si cet appareil a pu ouvrir un live** depuis la dernière relance (après un redémarrage du web, il ne le sait plus et relance). Le live des autres est coupé, puis revient seul (2 à 3 s à l'essai du 2026-12-25 ; 36 à 51 s mesurés au lot 7 après une relance lors d'un changement d'adresse). Les alertes ne passent pas par go2rtc. Une relance en échec est retentée. Sur le PC, rien ne relance `just go2rtc`.
 4. La purge supprime la ligne plus tard.
 
 ### « Cet appareil n'est plus appairé » (F-47)
@@ -287,7 +287,7 @@ Quand un nid existe, remplacer la première commande par une entrée sur invitat
 - **`/push-test/`** : sur iPhone, c'est une app à part, jamais appairée : elle n'y marche plus, « Envoyer un test » de l'app la remplace. Sur PC, un appareil n'a qu'un abonnement : celui de la page remplace celui de l'app, que l'app rétablit à sa prochaine ouverture.
 - **Dernier recours de la détection** : sa copie des abonnements a une minute au plus. Une alerte peut encore partir vers un appareil retiré pendant ce temps, seulement si la base est en panne.
 - **Ce qui attend pour un appareil remplacé ou effacé** part quand même (jusqu'à 10 minutes pour une alerte).
-- **App appairée de nouveau sans être réinstallée** : le navigateur garde son abonnement, donc « Cet appareil a été retiré du nid » peut s'afficher sur l'appareil qui vient de rejoindre (parti avant que l'app ait renvoyé son abonnement).
+- **App appairée de nouveau sans être réinstallée** : le navigateur garde son abonnement, donc « Cet appareil a été retiré du nid » s'affiche en général sur l'appareil qui vient de rejoindre ou de revenir (parti avant que l'app ait renvoyé son abonnement).
 - **Remplacer le seul destinataire pendant une Sieste** ne laisse personne alerté tant que le nouveau n'a pas activé ses notifications.
 - **Si la réponse d'un essai se perd** (délai), un appareil « fantôme » peut rester dans la liste : le retirer.
 - **Limites mineures** : « Parent B (1) » déjà pris donne « Parent B (1) (1) » ; un double espace ou un caractère invisible fait un autre nom ; une personne ne se renomme pas, et le super admin ne se transmet pas.

@@ -1,12 +1,12 @@
 # Procédure : mettre en place et essayer l'appairage sur le Pi
 
-Dernière vérification : 2026-12-24 · b5a7d2c
+Dernière vérification : 2026-12-25 · df52d1d
 
 ## Résumé
 
 Cette procédure câble le bouton de réinitialisation, met à jour le Pi de dev avec le lot 8 (`docs/features/appairage.md`), crée le code de l'étiquette, puis déroule le livrable : refus sans clé, création du nid, limite des essais, retrait pendant le live, bouton, retour du super admin, durée de l'appairage.
 
-**Rien de cette procédure n'a encore été rejoué sur le Pi.** Les refus (401, 403, 429), la création, l'entrée sur invitation, `create_label_code` et le bouton simulé ont été essayés sur un PC avec une base neuve. La sortie réelle de `pinctrl get 27` du Pi **n'a pas encore été vue** : à noter à l'étape 2.
+**Rejouée sur le Pi par l'auteur le 2026-12-25**, étapes 1 à 11. Restent à faire : à l'étape 7, l'entrée d'un appareil à une autre adresse pendant l'attente ; à l'étape 11, un nouvel essai du son avec un mode Concentration ; à l'étape 12, le résultat (essai commencé le 2026-12-25). Détail : `docs/plans/resultats-tests-prealables.md`, section « Lot 8 ».
 
 > **Attention : la mise à jour efface les appareils enregistrés.** La migration supprime les téléphones et les abonnements d'avant le lot 8, et met fin à toute Sieste ou Surveillance. Chaque appareil est à appairer de nouveau. Ne pas la lancer pendant que quelqu'un compte sur les alertes.
 
@@ -69,6 +69,12 @@ flowchart TD
 
    Attendu : `hi` relâché, `lo` appuyé (Ctrl+C pour arrêter). Cet essai n'efface rien, et le réglage disparaît au redémarrage.
 
+   Sortie réelle du Pi, bouton relâché (2026-12-25) ; la ligne « appuyé » n'a pas été notée :
+
+   ```text
+   27: ip    pu | hi // GPIO27 = input
+   ```
+
    | Ce qui s'affiche | Cause probable |
    |---|---|
    | toujours `lo` | deux pattes de la même paire : prendre la diagonale |
@@ -124,9 +130,9 @@ flowchart TD
 
 10. **Retour du super admin.** Sur l'iPhone, « Appairer cet appareil », recréer le nid (code de l'étiquette, nouveau code de sécurité), « Activer » ; réinviter le second appareil et y activer les notifications (**2 sur 6**). Puis supprimer et réinstaller l'app sur l'iPhone ; sur « Rejoindre le nid », « Je suis le super admin et je n'ai plus d'appareil » : code de l'étiquette et code de sécurité. Attendu : le nid est intact, l'ancien iPhone a disparu de la liste (il était le seul du super admin), le second appareil reçoit « Le super admin a appairé un nouvel appareil ». L'ancien iPhone est prévenu aussi (« Cet appareil a été retiré du nid » et le message du retour) : ces messages partent vers son ancien abonnement. Comme l'app a été supprimée, il ne s'affiche pas forcément ; noter ce qui arrive. Réactiver les notifications sur l'iPhone. Toujours **2 sur 6**.
 
-    Pour voir ce message, remplacer un appareil qui marche : sur l'iPhone, « Ajouter un appareil », la personne du second appareil, « Il remplace… », puis rejoindre avec le troisième accès. Attendu : le second, remplacé, reçoit « Cet appareil a été retiré du nid » (et pas « Nouvel appareil dans le nid ») et affiche « Cet appareil n'est plus appairé ».
+    Pour voir le message de retrait, remplacer un appareil qui marche : sur l'iPhone, « Ajouter un appareil », la personne du second appareil, « Il remplace… », puis rejoindre avec le troisième accès. Attendu : le second, remplacé, reçoit « Cet appareil a été retiré du nid » (et pas « Nouvel appareil dans le nid ») et affiche « Cet appareil n'est plus appairé ».
 
-11. **L'alarme avec la fenêtre d'invitation ouverte.** Une Sieste lancée, ouvrir « Ajouter un appareil » sur l'iPhone, puis arrêter le web (Ctrl+C) et garder l'app à l'écran. Attendu : au bout de 2 minutes, la fenêtre se ferme, l'alarme sonne et « Arrêter l'alarme » l'arrête. Relancer le web.
+11. **L'alarme avec la fenêtre d'invitation ouverte.** Sur l'iPhone, **désactiver tout mode Concentration**. Une Sieste lancée, ouvrir « Ajouter un appareil » sur l'iPhone, puis arrêter le web (Ctrl+C) et garder l'app à l'écran. Attendu : au bout de 2 minutes, la fenêtre se ferme, l'alarme sonne et « Arrêter l'alarme » l'arrête. Relancer le web. Résultat connu (2026-12-25) : iPhone sur silence sans Concentration, l'alarme est entendue ; avec un mode Concentration, elle ne l'a pas été (un seul essai, à confirmer). Puis refaire avec un mode Concentration activé, et noter si l'alarme s'entend.
 
 12. **Durée de l'appairage.** Fermer l'app de l'iPhone, éteindre le téléphone, rouvrir le lendemain, puis après plus de 7 jours. Attendu : toujours appairé. Noter la date de départ ; ce point se note dans les résultats sans retenir la fusion.
 
