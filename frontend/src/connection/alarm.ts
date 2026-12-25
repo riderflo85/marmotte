@@ -41,7 +41,8 @@ export type AlarmSnapshot = {
  *
  * It rings when the babyphone, reached since the app opened and in service (not in maintenance) at its last message,
  * has said nothing for `DURABLE_CUT_MS` counted from the later of its last message and the last return of the app to
- * the front, while the app is visible. The cause does not matter: a device that lost its network rings too.
+ * the front, while the app is visible. The cause does not matter: a device that lost its network rings too. A clock set
+ * back does not delay it: the start of the silence moves with the clock.
  *
  * `stop` silences it until the babyphone speaks again (its last message changes), then it is armed again.
  *
@@ -59,6 +60,12 @@ export class AlarmController {
   #silenced = false;
   /** The last message of the babyphone seen by the last `update`: `stop` silences until it changes. */
   #lastContactAt: number | null = null;
+  /** The last return to the front seen by the last `update`. */
+  #visibleSince: number | null = null;
+  /** The start of the silence, never in the future: it moves with a clock that is set back. */
+  #silentFrom = 0;
+  /** The instant of the last `update`, to see that the clock was set back. */
+  #updatedAt = 0;
   #silencedAtContact: number | null = null;
   #snapshot: AlarmSnapshot;
 
@@ -71,12 +78,23 @@ export class AlarmController {
 
   /** Looks at what the monitor sees now, and starts or stops the player if the alarm begins or ends. */
   update(input: AlarmInput): void {
+    const now = this.#now();
+    if (input.lastContactAt !== this.#lastContactAt || input.visibleSince !== this.#visibleSince) {
+      // The later of the two: a page that comes back after hours does not ring for the hours it was hidden. One of them
+      // may date from before the clock was set back, and be in the future.
+      this.#silentFrom = Math.min(now, Math.max(input.lastContactAt ?? 0, input.visibleSince));
+    } else if (now < this.#updatedAt) {
+      // The clock was set back: the silence that was already counted still counts.
+      this.#silentFrom -= this.#updatedAt - now;
+    }
+    this.#updatedAt = now;
+    this.#visibleSince = input.visibleSince;
     this.#lastContactAt = input.lastContactAt;
     if (this.#silenced && input.lastContactAt !== this.#silencedAtContact) {
       // The babyphone spoke again: the alarm is armed again.
       this.#silenced = false;
     }
-    this.#due = this.#isDue(input);
+    this.#due = this.#isDue(input, now);
     this.#apply();
   }
 
@@ -103,7 +121,7 @@ export class AlarmController {
     };
   }
 
-  #isDue(input: AlarmInput): boolean {
+  #isDue(input: AlarmInput, now: number): boolean {
     if (
       !input.visible ||
       !input.reachedSinceOpening ||
@@ -113,9 +131,7 @@ export class AlarmController {
     ) {
       return false;
     }
-    // The later of the two: a page that comes back after hours does not ring for the hours it was hidden.
-    const silentFrom = Math.max(input.lastContactAt, input.visibleSince);
-    return this.#now() - silentFrom >= DURABLE_CUT_MS;
+    return now - this.#silentFrom >= DURABLE_CUT_MS;
   }
 
   /** Brings the player and the snapshot in line with `#due` and `#silenced`. */
