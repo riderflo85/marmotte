@@ -42,11 +42,23 @@ class TestRecipients:
         """A phone that has no subscription is not a recipient."""
         # GIVEN
         recipient = make_phone("iPhone")
-        Phone.objects.create(name="Pixel")
+        Phone.objects.create(name="Pixel", receives_alerts=True)
         # WHEN
         result = recipients()
         # THEN
         assert result == [recipient]
+
+
+@pytest.mark.django_db
+class TestEnqueueDays:
+    def test_the_number_of_days_is_written_in_the_text(self) -> None:
+        """``days`` reaches the text of the notification."""
+        # GIVEN
+        phone = make_phone("iPhone")
+        # WHEN
+        notification = enqueue(NotificationKind.DEVICE_ABSENT, timezone.now(), to=[phone], phone_name="iPad", days=9)
+        # THEN
+        assert "depuis 9 jours" in notification.body
 
 
 @pytest.mark.django_db

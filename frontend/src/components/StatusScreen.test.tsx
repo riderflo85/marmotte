@@ -205,8 +205,8 @@ describe("StatusScreen", () => {
     await renderAppWithState(state);
 
     // THEN the big alert says so, with a link to the phones
-    expect(await screen.findByText("Aucun téléphone ne recevra les alertes")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Voir les téléphones" })).toHaveAttribute("href", "/phones");
+    expect(await screen.findByText("Aucun appareil ne recevra les alertes")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Voir les appareils" })).toHaveAttribute("href", "/phones");
   });
 
   it("a valid recipient shows no big alert", async () => {
@@ -215,7 +215,7 @@ describe("StatusScreen", () => {
 
     // THEN there is no alert
     expect(await screen.findByRole("heading", { level: 2, name: "Mise en place" })).toBeInTheDocument();
-    expect(screen.queryByText("Aucun téléphone ne recevra les alertes")).not.toBeInTheDocument();
+    expect(screen.queryByText("Aucun appareil ne recevra les alertes")).not.toBeInTheDocument();
   });
 
   it("a late renewal of the certificate shows an alert, which goes away with the next state", async () => {

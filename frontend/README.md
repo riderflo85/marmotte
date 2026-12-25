@@ -101,7 +101,7 @@ frontend/
     state/              flux d'état SSE, règles de l'ouverture, « en service », décomptes
     live/               session du live (WebRTC), image figée, son, zoom
     connection/         diagnostic des coupures, alarme, écran gardé allumé
-    device/             identité de l'appareil, installation, notifications
+    device/             identité de l'appareil, installation, notifications, partage
     pwa/                mise à jour du service worker, lecture d'un push
     components/         les écrans et leurs pièces
     routes/             une route par fichier ; routeTree.gen.ts est généré
@@ -111,6 +111,8 @@ frontend/
   vite.config.ts        réglages de Vite, de TanStack Router, du PWA et de Vitest
   eslint.config.js, .prettierrc, tsconfig*.json
 ```
+
+L'app ne s'utilise qu'appairée : sur le PC, créer d'abord le code de l'étiquette (`backend/README.md`, « Appairage »). Fonctionnement : `docs/features/appairage.md`.
 
 La logique délicate (flux, live, diagnostic, alarme, appareil, service worker) est dans des modules sans React, avec leurs dépendances injectées, et testée avec une horloge simulée : React se contente d'afficher.
 

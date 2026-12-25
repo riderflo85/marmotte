@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { StateOut } from "../api/generated";
-import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { getNestQueryKey, getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
 
 /**
  * How long the stream may stay without a message before the babyphone counts as silent: it sends one at least every
@@ -102,6 +102,11 @@ export type StateStreamDeps = {
   createEventSource?: (url: string) => EventSourceLike;
   /** The clock of the phone in ms (`Date.now` by default). */
   now?: () => number;
+  /**
+   * Reads `GET /api/state` before a source closed for good is replaced: `EventSource` does not tell the status, and a
+   * device that was removed must not connect again (the read hears the `not_paired` and the stream is stopped).
+   */
+  checkPairing?: () => Promise<void>;
 };
 
 /** Reads a message as a state: `null` if it is not a JSON object. */
@@ -126,7 +131,7 @@ function parseState(data: unknown): StateOut | null {
  * `EventSource` of a connection that died without closing (the babyphone unplugged) never notices, so the stream closes
  * its source and opens a new one, and does so again every `SSE_SILENCE_MS` until a message arrives. A source that the
  * browser closed for good (nginx answers 502 while the web service is stopped) is replaced after `CLOSED_RETRY_MS`,
- * without touching the status: the silence is still counted from the last message.
+ * without touching the status: the silence is still counted from the last message. `checkPairing` is asked first.
  *
  * Its `snapshot` and `subscribe` fit `useSyncExternalStore` (`useStreamSnapshot`).
  */
@@ -134,6 +139,9 @@ export class StateStream {
   readonly #queryClient: QueryClient;
   readonly #createEventSource: (url: string) => EventSourceLike;
   readonly #now: () => number;
+  readonly #checkPairing: () => Promise<void>;
+  /** Whether `#checkPairing` is under way: one at a time. */
+  #checking = false;
   readonly #listeners = new Set<() => void>();
   /** The source that is open, or `null` when the stream is stopped. */
   #source: EventSourceLike | null = null;
@@ -153,6 +161,7 @@ export class StateStream {
     // https://developer.mozilla.org/en-US/docs/Web/API/EventSource/EventSource
     this.#createEventSource = deps.createEventSource ?? ((url) => new EventSource(url));
     this.#now = deps.now ?? (() => Date.now());
+    this.#checkPairing = deps.checkPairing ?? (() => Promise.resolve());
   }
 
   /** Opens the stream and starts to watch the silence. Nothing happens if it is already started. */
@@ -236,7 +245,14 @@ export class StateStream {
     // The state goes into the cache with the time it arrived: `dataUpdatedAt` (`receivedAt`) is what the countdowns
     // start from.
     // https://tanstack.com/query/latest/docs/reference/QueryClient#setquerydata
+    const before = this.#queryClient.getQueryData<StateOut>(getStateQueryKey());
     this.#queryClient.setQueryData(getStateQueryKey(), state, { updatedAt: now });
+    // The nest says which device this is and who is who: it is read again when a device joins or leaves.
+    const devices = (of: StateOut): string => String(of.recipients?.map((phone) => phone.id));
+    if (before !== undefined && devices(before) !== devices(state)) {
+      // https://tanstack.com/query/latest/docs/framework/react/guides/query-invalidation
+      void this.#queryClient.invalidateQueries({ queryKey: getNestQueryKey() });
+    }
     this.#silenceFrom = now;
     this.#setSnapshot({ status: "live", lastMessageAt: now, reachedSinceOpening: true });
   }
@@ -267,7 +283,7 @@ export class StateStream {
       // browser. The new source touches neither the silence clock nor the status: the silence still counts from the
       // last message.
       if (this.#source?.readyState === EVENT_SOURCE_CLOSED && now - this.#openedAt >= CLOSED_RETRY_MS) {
-        this.#open();
+        void this.#replaceClosed(this.#source);
       }
       return;
     }
@@ -275,6 +291,23 @@ export class StateStream {
     this.#closeSource();
     this.#open();
     this.#setSnapshot({ ...this.#snapshot, status: "silent" });
+  }
+
+  /** Replaces a source closed for good, unless the pairing read stopped the stream or another one took its place. */
+  async #replaceClosed(closed: EventSourceLike): Promise<void> {
+    if (this.#checking) {
+      return;
+    }
+    this.#checking = true;
+    try {
+      await this.#checkPairing();
+    } catch {
+      // No answer, or a refusal that is not a removal: the new source will tell.
+    }
+    this.#checking = false;
+    if (this.#source === closed) {
+      this.#open();
+    }
   }
 
   #setSnapshot(next: StreamSnapshot): void {

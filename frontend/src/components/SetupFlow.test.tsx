@@ -406,7 +406,7 @@ describe("SetupFlow", () => {
       expect(launch).toBeDisabled();
       expect(launch).toHaveAccessibleDescription(/Aucun appareil ne reçoit les alertes/);
       expect(section.getByText(/Aucun appareil ne reçoit les alertes/)).toBeInTheDocument();
-      expect(section.getByRole("link", { name: "Choisir les téléphones" })).toHaveAttribute("href", "/phones");
+      expect(section.getByRole("link", { name: "Choisir les appareils" })).toHaveAttribute("href", "/phones");
     }
     expect(screen.queryByText(/Le micro ne marche pas/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Refaire le test du micro" })).not.toBeInTheDocument();
@@ -427,7 +427,7 @@ describe("SetupFlow", () => {
       const section = within(screen.getByRole("group", { name: group }));
       expect(section.getByRole("button", { name: button })).toBeDisabled();
       expect(section.getByText(/Aucun appareil ne peut recevoir les alertes/)).toBeInTheDocument();
-      expect(section.getByRole("link", { name: "Voir les téléphones" })).toHaveAttribute("href", "/phones");
+      expect(section.getByRole("link", { name: "Voir les appareils" })).toHaveAttribute("href", "/phones");
     }
   });
 

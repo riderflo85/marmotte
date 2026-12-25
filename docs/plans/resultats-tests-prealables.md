@@ -19,6 +19,8 @@ La règle d'arrêt n'a jamais été déclenchée.
 
 *Ajouté le 2026-12-22 (lot 7)* : le livrable « nom et HTTPS » est réussi sur le Pi. Deux défauts hors lot restent ouverts : la caméra se fige quand le Pi émet en Wi-Fi 2,4 GHz (entrée 39 du backlog) et l'alerte de pleur part environ 20 s après le début du pleur au vrai micro (entrée 40). Détail : section « Lot 7 : nom et HTTPS », « Livrable ».
 
+*Ajouté le 2026-12-25 (lot 8)* : le livrable de l'appairage est réussi sur le Pi, avec deux réserves : la limite des essais n'est pas prouvée depuis une seconde adresse, et l'alarme n'a pas été entendue avec un mode Concentration (un seul essai). La durée de l'appairage reste à observer. Détail : section « Lot 8 : appairage et sécurité (essais sur le Pi) ».
+
 ## Tâche 1 : achats
 
 - **Micro** : 3 INMP441, broches à souder.
@@ -186,7 +188,7 @@ Mis à jour dans `docs/technique/choix-techniques-et-architecture.md` : § 5, 7.
 | Détection avec un vrai bébé, dont un pleur mêlé à une musique ou une berceuse (section « Essai du micro avec des pleurs ») | Par l'auteur, en conditions réelles |
 | Live sur un Android (Chrome) ; niveau du son du live face au lot 0 (section « Lot 5 : live ») | Au lot 6, avec l'app. *Amendé le 2026-12-08 (conception du lot 6)* : l'essai sur un vrai Android passe au dernier lot, avec l'essai final (recette, lot 13), faute d'Android sous la main ; Chrome sur le PC tient lieu du chemin de Google. Le niveau du son se mesure à la livraison du lot 6, avec `volumedetect` (`docs/runbooks/tester-l-app.md`, étape 10) |
 | `rpicam-vid` figé : repart-il seul quand le web remet le préchargement au bout de 30 s ? | Lot 10 (entrée 23 du backlog). *Amendé le 2026-12-21 (lot 7)* : vu sur le partage de connexion, sans spectateur, le web remet le préchargement 36 s après le gel et `rpicam-vid` repart 30 s plus tard ; avec des lives ouverts, la vidéo est restée figée environ 7 min (une observation chaque fois, section « Lot 7 : nom et HTTPS »). À confirmer par un essai voulu |
-| Livrable du lot 6, étapes reportées : iPad Pro (côte à côte, écran allumé, zoom), coupures et alarme (bouton silencieux compris), niveau du son du live, reprise du premier lancement après `789ef63` (section « Lot 6 : app ») | Par l'auteur, avec le runbook `docs/runbooks/tester-l-app.md` (partie B, étapes 2, 5, 7, 9 et 10) |
+| Livrable du lot 6, étapes reportées : iPad Pro (côte à côte, écran allumé, zoom), coupures et alarme (bouton silencieux compris), niveau du son du live, reprise du premier lancement après `789ef63` (section « Lot 6 : app ») | Par l'auteur, avec le runbook `docs/runbooks/tester-l-app.md` (partie B, étapes 2, 5, 7, 9 et 10). *Amendé le 2026-12-25* : bouton silencieux essayé, voir « Lot 8 » |
 | Essais du lot 7 restants : adresse `172.20.10.x` du Pi dans la réponse du relais (déduite à la tâche 11, réponse à relire) ; socket UDP 8555 de go2rtc au démarrage du Pi avec l'unité de la branche ; `hlim` du live d'un invité sur le partage (point 2 bis c) ; heure sur le partage ; installation et notifications d'un nouvel appareil pendant une rafale (section « Lot 7 : nom et HTTPS », « Livrable ») | À la prochaine occasion sur le Pi. *Amendé le 2026-12-22 (lot 7)* : au démarrage, relevé le matin, la réponse de go2rtc portait l'UDP 8555 (un seul démarrage, « Livrable ») ; la tenue du live en TCP sur IPv6 avec une caméra stable et le changement d'adresse réel, live ouvert, sont faits |
 | Caméra figée quand le Pi émet en Wi-Fi 2,4 GHz ; délai de l'alerte de pleur au vrai micro | Entrées 39 et 40 du backlog |
 
@@ -426,12 +428,12 @@ Fait par l'auteur le 12 décembre 2026, d'après la tâche 18 du plan `docs/plan
 | PC (6) | Conforme dans Brave : la notification est affichée par le service worker ; un clic avec l'app ouverte sur Téléphones passe le même onglet sur le live, sans second onglet ; l'app fermée, une fenêtre s'ouvre sur le live |
 | Coupures (7) | Reporté |
 | iPhone en 4G (8) | Conforme : pas d'écran noir, « Le babyphone ne répond pas » à 8 s, pas d'alarme ; une alerte arrive quand même et ouvre le live |
-| Son (9) | Les trois états du bouton et « coupé et gardé » retenu à la réouverture : conformes. La musique d'une autre app continue quand on touche Marmotte. L'alarme avec le bouton silencieux : reportée avec les coupures |
+| Son (9) | Les trois états du bouton et « coupé et gardé » retenu à la réouverture : conformes. La musique d'une autre app continue quand on touche Marmotte. L'alarme avec le bouton silencieux : reportée avec les coupures. *Amendé le 2026-12-25* : essayée, voir « Lot 8 » |
 | Niveau du son du live (10) | Reporté |
 
 - **F-25** : sur l'iPhone, une alerte touchée ouvre le live avec l'image, et le son vient après un toucher. C'est accepté pour la V1.
 - **Les délais d'une notification** sont d'environ 1 s, test comme alerte.
-- **Reste à faire** (étapes reportées) : l'iPad Pro (côte à côte, écran allumé 10 min, zoom), les coupures (Wi-Fi de l'appareil, câble du Pi avec le message en moins de 30 s et l'alarme à 2 min, go2rtc arrêté), l'alarme avec le bouton silencieux de l'iPhone, le niveau du son du live (`volumedetect`), et la reprise du premier lancement après le correctif `789ef63`. Ces essais suivent les étapes 5, 7, 9 et 10 de la partie B du runbook.
+- **Reste à faire** (étapes reportées) : l'iPad Pro (côte à côte, écran allumé 10 min, zoom), les coupures (Wi-Fi de l'appareil, câble du Pi avec le message en moins de 30 s et l'alarme à 2 min, go2rtc arrêté), l'alarme avec le bouton silencieux de l'iPhone, le niveau du son du live (`volumedetect`), et la reprise du premier lancement après le correctif `789ef63`. Ces essais suivent les étapes 5, 7, 9 et 10 de la partie B du runbook. *Amendé le 2026-12-25 (lot 8)* : l'alarme avec le bouton silencieux de l'iPhone est entendue (section « Lot 8 »). Restent à essayer : l'alarme avec le son du live sur « coupé et gardé », et le bandeau « Touche l'écran une fois… » sans toucher préalable.
 
 ## Lot 7 : nom et HTTPS (essais à la main sur le Pi)
 
@@ -580,3 +582,32 @@ Le Pi n'avait **aucun Wi-Fi de la maison** (Ethernet et profil du partage seulem
 
 - **La caméra se fige quand le Pi émet en Wi-Fi 2,4 GHz** (entrée 39 du backlog). Preuves : sur le partage en 2,4 GHz, sans aucun live, l'envoi de 300 Mo du Pi au Mac (environ 26 Mbit/s) a mis la vidéo à 0 en 2 s, figée à chaque reprise tant que l'envoi durait, repartie seule à la fin ; les mêmes 300 Mo en **5 GHz** (24 s, environ 96 Mbit/s) n'ont rien figé ; sur le câble, radio allumée mais déconnectée (recherche de réseaux), la caméra s'est figée en boucle ; radio coupée, stable. Le gel est très probablement dû à l'émission en 2,4 GHz ; le mécanisme n'est pas établi. La radio Wi-Fi du Pi est restée coupée à la fin des essais.
 - **L'alerte de pleur part environ 20 s après le début du pleur** au vrai micro (entrée 40 ; D24 en demande 8) : environ 20 à 30 s pendant une rafale, environ 22 s sur le témoin sans rafale (délais notés par l'auteur). **Biais de la rafale** : lancée depuis le Pi, elle ajoutait le TLS des `curl` à celui de nginx (charge de 12 à 15 sur 4 cœurs, vagues ralenties à 20 ou 30 s) ; la rafale n'est pas la cause du délai. Une première rafale n'avait donné aucune alerte : le micro ne recevait presque rien (−70 à −80 dBFS), et le pleur rejoué sans rafale l'a déclenchée.
+
+## Lot 8 : appairage et sécurité (essais sur le Pi)
+
+Fait par l'auteur le 25 décembre 2026, d'après la tâche 12 du plan `docs/plans/2026-12-23-lot-8-appairage.md` et le runbook `docs/runbooks/tester-l-appairage.md`. Matériel : le Pi 4 de dev, un bouton poussoir à 4 pattes entre les broches 13 et 14 (sans résistance), un iPhone, un second appareil et un PC.
+
+| Point (étape du runbook) | Résultat |
+|---|---|
+| Bouton (1, 2, 4) | Relâché : `27: ip    pu \| hi // GPIO27 = input`, la forme que le code attend. La ligne « appuyé » n'a pas été notée, mais le test matériel passe (`uv run pytest -m hardware marmotte/nest`) et le bouton tenu a effacé le nid |
+| Mise à jour (3) | Base copiée avant ; `just prepare-pi`, redémarrage, `just deploy` : les 5 migrations passent, les appareils enregistrés sont effacés comme annoncé |
+| Refus sans clé (5) | À travers le vrai nginx : 401 `not_paired` sur `/api/state`, `/api/state/events`, `/api/phones`, `/api/nest`, `/api/preferences` et `POST /api/live/offer` ; `/api/health` répond 200 ; `/api/docs` et `/api/openapi.json` répondent 404 |
+| Nid et invitation (6) | Nid créé sur l'iPhone, second appareil entré sur invitation, notification de test reçue par les deux ; le bouton de partage marche très bien |
+| Limite des essais (7) | Après les codes faux, « Trop d'essais. » et l'attente. L'entrée d'un appareil à une autre adresse pendant l'attente n'est pas prouvée (voir plus bas) |
+| Retrait pendant le live (8) | Environ 15 s avant que l'appareil retiré quitte le live et affiche « Cet appareil n'est plus appairé » (délai accepté par l'auteur) ; aucune alarme déclenchée ; live de l'iPhone revenu en 2 à 3 s (go2rtc relancé par systemd en 3 s ; les 36 à 51 s du lot 7 suivaient un changement d'adresse, situation différente). La notification du retrait est partie au troisième essai, 4 s après le retrait (deux échecs réseau, cause non établie ; le Pi était sur un partage de connexion) |
+| Bouton pendant une Sieste (9) | Sieste terminée, nid effacé, appareils prévenus |
+| Retour du super admin et remplacement (10) | Nid intact, ancien iPhone retiré (message envoyé ; affichage non noté), second appareil prévenu. L'appareil remplacé reçoit « Cet appareil a été retiré du nid » et se retrouve dehors. Le service de push a accepté chaque message au premier essai |
+| Alarme, fenêtre d'invitation ouverte (11) | Web arrêté environ 3 min 30 pendant une Sieste : la fenêtre s'est fermée seule, « Arrêter l'alarme » affiché. **Son** : iPhone sur silence avec un mode Concentration, pas entendu (premier essai) ; iPhone sur silence sans Concentration, entendu (second essai) |
+| Durée de l'appairage (12) | Commencé le 25 décembre 2026 ; résultat à noter le lendemain, puis après plus de 7 jours. Ne retient pas la fusion |
+
+**Non prouvé ou non essayé**
+
+- **La limite des essais, côté autres adresses** : aucun appareil à une autre adresse n'a rejoint le nid pendant l'attente (pas de troisième appareil sous la main ; de plus, le PC joignait le Pi en IPv6, où le compteur est commun à tout le `/64`).
+- **Le mode Concentration** est le suspect pour l'alarme non entendue, sans preuve : un seul essai, à refaire.
+- **Non essayés** : Android ; les alertes perdues ou en retard sur d'autres réseaux ; une vraie étiquette ; l'alarme avec le son du live sur « coupé et gardé » ; le bandeau « Touche l'écran une fois… » sans toucher préalable.
+
+**Conséquences**
+
+- Le **bouton silencieux** de l'iPhone ne coupe pas l'alarme : la question laissée ouverte au lot 6 est tranchée.
+- Avec un mode **Concentration**, ne pas compter sur le son de l'alarme tant que l'essai n'est pas refait (`docs/features/app.md`, « Points d'attention »).
+- À refaire : la limite des essais avec un appareil à une autre adresse, et l'alarme avec un mode Concentration.

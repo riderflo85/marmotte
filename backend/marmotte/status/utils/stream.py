@@ -28,6 +28,7 @@ def comparable(state: StateOut) -> dict[str, object]:
 async def state_stream(
     source: Callable[[], Awaitable[StateOut]],
     *,
+    still_paired: Callable[[StateOut], Awaitable[bool]],
     every_s: float = LOOP_EVERY_S,
     keepalive_s: float = KEEPALIVE_S,
     monotonic: Callable[[], float] = time.monotonic,
@@ -35,17 +36,22 @@ async def state_stream(
 ) -> AsyncGenerator[StateOut]:
     """Give the state at once, then each time it changes and at least every ``keepalive_s`` seconds.
 
-    The state is read from ``source`` every ``every_s`` seconds. It never ends by itself: it stops where it waits when
-    the consumer is cancelled (the phone left), and holds nothing that needs cleaning. ``monotonic`` and ``sleep`` are
+    The state is read from ``source`` every ``every_s`` seconds. It ends only when ``still_paired``, asked at each look
+    with the state just read, says no (the device was removed); otherwise it stops where it waits when the consumer is
+    cancelled (the phone left), and holds nothing that needs cleaning. ``monotonic`` and ``sleep`` are
     injected for the tests.
     """
     state = await source()
+    if not await still_paired(state):
+        return
     last_sent = comparable(state)
     last_sent_at_s = monotonic()
     yield state
     while True:
         await sleep(every_s)
         state = await source()
+        if not await still_paired(state):
+            return
         now_s = monotonic()
         current = comparable(state)
         if current != last_sent or now_s - last_sent_at_s >= keepalive_s:

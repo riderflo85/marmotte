@@ -21,7 +21,7 @@ Marmotte est un babyphone vidéo et son, fait maison, pour **surveiller le béb�
 
 **Utilisateurs** : les **deux parents** (D33), chacun avec son téléphone : un iPhone et un Android (D3, D84). Pas d'accès invité.
 
-*Amendé le 2026-12-08 (conception du lot 6, D114)* : l'app s'adapte aussi à une **tablette** (iPad Pro) et à un **PC**, en plus des deux téléphones : l'état et le live s'y tiennent côte à côte et peuvent rester affichés longtemps, écran allumé. Ces appareils s'appairent comme un téléphone (lot 8) ; en attendant, ils s'enregistrent par leurs notifications. Sur tablette ou PC, on peut passer l'activation des notifications et l'activer plus tard (F-07).
+*Amendé le 2026-12-08 (conception du lot 6, D114)* : l'app s'adapte aussi à une **tablette** (iPad Pro) et à un **PC**, en plus des deux téléphones : l'état et le live s'y tiennent côte à côte et peuvent rester affichés longtemps, écran allumé. Ces appareils s'appairent comme un téléphone (lot 8) ; en attendant, ils s'enregistrent par leurs notifications. Sur tablette ou PC, on peut passer l'activation des notifications et l'activer plus tard (F-07). *Amendé le 2026-12-24 (lot 8)* : l'appairage est fait.
 
 | Terme | Sens |
 |---|---|
@@ -63,9 +63,13 @@ L'app s'installe sur l'écran d'accueil depuis le navigateur : **Safari sur iPho
 Dans l'app installée, on saisit le **code d'appairage initial** de l'étiquette. Ce code ne fonctionne **que si aucun téléphone n'est appairé**.
 *Critère* : avec le code, le premier téléphone est appairé ; dès qu'un téléphone est appairé, le code initial est refusé.
 
+*Amendé le 2026-12-24 (lot 8)* : le « téléphone » est un **appareil** (téléphone, tablette ou PC). Le premier crée le **nid** (nom, code de sécurité choisi, prénom) avec le code de l'étiquette, et sa personne devient super admin. Exception : le super admin qui n'a plus d'appareil revient avec ce code **et** le code de sécurité, nid intact. Sur téléphone et tablette, créer ou revenir demande l'app installée. Détail : `docs/features/appairage.md`.
+
 **F-06 Ajout d'un téléphone** (P41)
 Depuis un téléphone appairé, « **Ajouter un téléphone** » affiche un **QR code** (il ouvre l'adresse de l'app sur le nouveau téléphone, pour l'installer) et un **code à 6 caractères, valable 5 minutes, à usage unique**, à saisir **dans l'app installée** du nouveau téléphone. Le premier téléphone est prévenu quand l'appairage réussit.
 *Critère* : le nouveau téléphone est appairé avec le code ; un code expiré ou déjà utilisé est refusé.
+
+*Amendé le 2026-12-24 (lot 8)* : l'écran est « Appareils » et le bouton « Ajouter un appareil ». On rejoint avec le **nom du nid**, le **code de sécurité** et le code d'invitation ; l'appareil est rangé sous une personne (nouvelle ou existante) et peut en remplacer un. **6 appareils au plus.** Un membre invite pour lui-même ou pour d'autres ; seul le super admin invite à son nom. Le lien et le QR code se partagent, jamais le code. Rejoindre marche aussi dans un onglet du navigateur. Sont prévenus : l'appareil qui invite et ceux du super admin ; l'appareil remplacé reçoit seulement « Cet appareil a été retiré du nid ». Au retour du super admin, tous les appareils, le remplacé compris, qui reçoit aussi ce message de retrait.
 
 **F-07 Autorisation des notifications** (§ 6.3 des notes)
 Après l'appairage, l'app explique à quoi servent les notifications puis demande l'autorisation, **à la suite d'un geste du parent** (exigence de l'iPhone). Elle conseille d'ajouter l'app aux exceptions des modes « Ne pas déranger » et « Concentration » du téléphone.
@@ -78,13 +82,19 @@ Depuis n'importe quel téléphone appairé, la liste des téléphones permet d'e
 *Amendé le 2026-11-30 (conception du lot 4, D107)* : le dernier destinataire ne peut pas être retiré tant que le babyphone est **en service** (Sieste, compte à rebours ou Surveillance silencieuse), voir F-32.
 *Critère* : un téléphone retiré n'accède plus à rien et affiche « Ce téléphone n'est plus appairé » (F-47).
 
+*Amendé le 2026-12-24 (lot 8)* : chacun retire ses propres appareils ; retirer celui d'un autre demande le code de sécurité, sauf au super admin. Le dernier appareil du super admin ne se retire pas. Le message est « Cet appareil n'est plus appairé ». En service, c'est le **dernier destinataire joignable** (abonnement valide) qui ne se retire pas : un appareil injoignable ne compte pas et se retire toujours.
+
 **F-09 Réinitialisation** (P43)
 Un **bouton caché** dans le boîtier, maintenu une dizaine de secondes, **efface tous les appairages** et réactive le code initial de l'étiquette.
 *Critère* : après réinitialisation, aucun téléphone n'a accès, et le code initial permet d'appairer un nouveau premier téléphone.
 
+*Amendé le 2026-12-24 (lot 8)* : le bouton (GPIO 27) efface aussi le nid et les personnes, met fin au service en cours en prévenant tout le monde, et garde les réglages et le code de l'étiquette.
+
 **F-10 Protection des codes** (P44)
 Après quelques essais de code erronés, le babyphone impose une attente avant d'accepter de nouveaux essais.
 *Critère* : une série d'essais au hasard est ralentie puis bloquée temporairement.
+
+*Amendé le 2026-12-24 (lot 8)* : 5 erreurs puis 5 minutes d'attente, par adresse (IPv4 ou réseau `/64`) pour l'appairage et par appareil pour le code de sécurité, jamais un compte commun.
 
 ---
 
@@ -221,12 +231,14 @@ Par défaut, la caméra reste **allumée en permanence** (live instantané, cam�
 **F-32 Choix des destinataires** (D34, D35, P26)
 On choisit quels téléphones appairés reçoivent les alertes. En mode Sieste, **au moins un** téléphone doit les recevoir : couper le dernier est impossible (bouton grisé, avec l'explication).
 *Amendé le 2026-11-30 (conception du lot 4, D107)* : au moins un destinataire **tant que le babyphone est en service** (compte à rebours, Sieste ou Surveillance silencieuse), pas seulement en Sieste. À la mise en place, on peut tout couper, mais **lancer un mode sans destinataire est refusé** : l'app demande d'en choisir un.
+*Amendé le 2026-12-24 (lot 8)* : en service, au moins un destinataire **joignable** (abonnement valide). Un destinataire à l'abonnement mort ne compte pas, et se coupe toujours.
 *Critère* : impossible de laisser zéro destinataire quand le babyphone est en service, ou de lancer un mode sans destinataire.
 
 **F-33 « Je prends les alertes »** (D36, P25)
 Un bouton, en un geste, fait de ce téléphone **le seul destinataire**. Un réglage à côté permet « les deux ».
 *Amendé le 2026-12-08 (conception du lot 6, D118)* : le réglage « les deux » devient **« Tous les appareils »**, puisque l'app peut compter des tablettes et des PC : il met à vrai chaque appareil dont l'abonnement est valide, sans nouvelle route (un `PATCH` par appareil). Un appareil sans notifications ne peut pas prendre les alertes : le bouton est grisé et l'app explique pourquoi.
 *Amendé le 2026-12-10 (construction du lot 6)* : « Tous les appareils » dit un échec partiel (« N appareils sur M ont été changés. Les autres n'ont pas pu l'être. »). « Je prends les alertes » est aussi grisé, avec sa raison, quand l'identifiant de l'appareil n'est plus connu du babyphone ou que son propre abonnement est invalide.
+*Amendé le 2026-12-24 (lot 8)* : en service, le babyphone le refuse aussi (`last_recipient`) à un appareil sans abonnement valide tant qu'un destinataire est joignable.
 *Critère* : après le geste, seul ce téléphone reçoit les alertes.
 
 **F-34 Gestion croisée** (P24)
@@ -244,6 +256,8 @@ Elles suivent **les mêmes destinataires** que les alertes.
 **F-37 Abonnement invalide** (P29)
 Si un téléphone ne peut plus recevoir de notifications (app désinstallée, autorisation retirée), le babyphone le détecte, **prévient l'autre téléphone**, et l'app l'affiche. S'il ne reste **aucun destinataire valide**, l'app affiche une **grosse alerte** à l'ouverture.
 *Critère* : autorisation retirée sur un téléphone, l'autre est prévenu au prochain envoi.
+
+*Amendé le 2026-12-24 (lot 8)* : au lancement d'une Sieste, un destinataire resté plus de 7 jours sans ouvrir l'app est aussi signalé, une fois (Apple ne signale pas toujours le retrait).
 
 ---
 
@@ -303,6 +317,8 @@ Une coupure en cours de route n'ouvre pas le réseau de configuration : le babyp
 **F-47 Téléphone désappairé** (P45)
 Si le babyphone ne reconnaît plus le téléphone, l'app affiche « **Ce téléphone n'est plus appairé** » et explique comment refaire l'appairage.
 *Critère* : après un retrait (F-08), l'app affiche ce message.
+
+*Amendé le 2026-12-24 (lot 8)* : le message est « Cet appareil n'est plus appairé ». Aucune alarme de coupure ne sonne alors.
 
 **F-60 Caméra en panne** (D104)
 Si la caméra ne répond pas, au démarrage ou en cours de route, l'app affiche un **avertissement**. La Sieste continue : les alertes ne dépendent pas de la caméra. Un parent peut **accepter la panne** : l'avertissement devient un petit indicateur jusqu'au retour de la caméra. Accepter n'est jamais nécessaire pour lancer ou garder la Sieste (après un redémarrage la nuit, personne ne serait là pour le faire). En caméra à la demande (F-31), une caméra en veille n'est pas une panne.
@@ -417,7 +433,7 @@ Le boîtier et ses câbles sont installés **à plus d'un mètre du lit** (recom
 
 - Une coupure de courant ou de Wi-Fi du babyphone ne se voit **qu'en ouvrant l'app** (F-45).
 - La **livraison des notifications** par Apple et Google n'est **pas garantie** : économie d'énergie, Android en veille profonde, modes Concentration et Ne pas déranger (d'où le conseil de F-07).
-- Sur **iPhone**, le retrait de l'app n'est pas toujours signalé par Apple : l'autre téléphone peut alors ne pas être prévenu (F-37). Le babyphone préviendra quand un téléphone ne s'est pas manifesté depuis longtemps (lot 8).
+- Sur **iPhone**, le retrait de l'app n'est pas toujours signalé par Apple : l'autre téléphone peut alors ne pas être prévenu (F-37). Le babyphone préviendra quand un téléphone ne s'est pas manifesté depuis longtemps (lot 8). *Amendé le 2026-12-24 (lot 8)* : au lancement d'une Sieste, après 7 jours.
 - Le **son du live en arrière-plan**, téléphone verrouillé, n'est pas garanti, surtout sur iPhone : l'usage visé est « je regarde de temps en temps, sinon je reçois une alerte ».
 - L'IA reconnaît **un bébé**, pas **ce bébé-là** : un autre enfant qui pleure fort près du micro peut déclencher une alerte.
 - Si **internet tombe sur le lieu**, le téléphone ne trouve plus le babyphone au bout d'environ une minute, et les alertes ne partent plus.
@@ -461,12 +477,16 @@ Les textes sont définis au moment du développement (D88), lot par lot : ceux d
 | Destinataire réactivé | F-34 | Titre « Alertes activées », texte « Tu reçois les alertes du babyphone » | Normale | Définitif |
 | Panne relancée | F-44 | « Micro relancé après un incident » | Normale | Exemple |
 | Destinataire retiré | F-35 | Titre « Alertes coupées », texte « Tu ne reçois plus les alertes du babyphone » | Normale | Définitif |
-| Abonnement invalide | F-37 | Titre « `<nom du téléphone>` ne reçoit plus les alertes », texte « Ouvre Marmotte sur ce téléphone pour les réactiver » | Normale | Définitif |
+| Abonnement invalide | F-37 | Titre « `<nom du téléphone>` ne reçoit plus les alertes », texte « Ouvre Marmotte sur cet appareil pour activer les notifications » (amendé le 2026-12-24, lot 8) | Normale | Définitif |
 | Test des notifications | Page de test (lot 3) | Titre « Notification de test », texte « Envoyée à 14:32 » | Normale | Définitif |
 | Certificat bientôt expiré | F-44 (D123) | Titre « Certificat bientôt expiré », texte « Laisse le babyphone branché sur un réseau qui a internet » ; au plus une par semaine | Normale | Provisoire (lot 12) |
 | Certificat expiré | F-44 (D123) | Titre « Le certificat du babyphone a expiré », texte « L'app ne peut plus s'y connecter » ; au plus une par semaine | Haute | Provisoire (lot 12) |
 | Nom pas à jour | F-44 (D123) | Titre « Babyphone difficile à joindre », texte « Son adresse a changé et n'a pas pu être mise à jour » ; une par incident, gardée 10 minutes | Haute | Provisoire (lot 12) |
-| Nouveau téléphone | F-06 | « Nouveau téléphone appairé » | Normale | Exemple |
+| Nouvel appareil (amendé le 2026-12-24, lot 8) | F-06 | Titre « Nouvel appareil dans le nid », texte « `<nom>` peut maintenant utiliser le babyphone » | Normale | Provisoire (lot 12) |
+| Retour du super admin (lot 8) | F-05 | Titre « Le super admin a appairé un nouvel appareil », texte « `<nom>` » | Normale | Provisoire (lot 12) |
+| Appareil retiré ou remplacé (lot 8) | F-08 | Titre « Cet appareil a été retiré du nid », texte « Il ne reçoit plus les alertes du babyphone » | Normale | Provisoire (lot 12) |
+| Nid effacé (lot 8) | F-09 | Titre « Le nid a été effacé », texte « Pour utiliser le babyphone, appaire de nouveau cet appareil » | Normale | Provisoire (lot 12) |
+| Appareil silencieux (lot 8) | F-37 | Titre « `<nom>` ne donne plus signe de vie », texte « Marmotte n'y a pas été ouverte depuis N jours. Ouvre-la pour vérifier ses alertes. » | Normale | Provisoire (lot 12) |
 | Maintenance | F-16 | « Mise à jour en cours » | Normale | Exemple |
 | Mise à jour réussie | F-53 | « Mise à jour réussie (version 1.2.0) » | Normale | Exemple |
 | Mise à jour annulée | F-54 | « Mise à jour annulée, retour à la version 1.1.0 » | Normale | Exemple |

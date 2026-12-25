@@ -4,10 +4,17 @@
   gap: var(--space-4);
   max-width: 32rem;
   margin: 0 auto;
+  /* A name typed without spaces breaks rather than leave its card on a narrow phone. */
+  overflow-wrap: anywhere;
 }
 
 .phones h1 {
   margin: 0;
+}
+
+/* It takes the focus after a removal: no ring on a title that is not a control. */
+.phones h1:focus {
+  outline: none;
 }
 
 .unknown,
@@ -25,8 +32,34 @@
   list-style: none;
 }
 
+.people,
+.person {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.person h2 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.seen {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.remind {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--color-warning);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
 /* The list of a babyphone that no longer answers: the last one the app knows, greyed but readable. */
-.list[data-stale="true"] {
+.people[data-stale="true"] {
   opacity: 0.55;
 }
 

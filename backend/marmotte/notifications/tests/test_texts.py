@@ -55,7 +55,7 @@ class TestNotificationContent:
                 "iPhone",
                 NotificationContent(
                     "iPhone ne reçoit plus les alertes",
-                    "Ouvre Marmotte sur ce téléphone pour les réactiver",
+                    "Ouvre Marmotte sur cet appareil pour activer les notifications",
                     "/",
                     Urgency.NORMAL,
                     86400,
@@ -160,6 +160,56 @@ class TestNotificationContent:
         content = notification_content(kind, EVENT_AT)
         # THEN
         assert content == NotificationContent(title, body, "/", urgency, ttl_s)
+
+    @pytest.mark.parametrize(
+        ("kind", "title", "body"),
+        [
+            (
+                NotificationKind.DEVICE_PAIRED,
+                "Nouvel appareil dans le nid",
+                "iPad peut maintenant utiliser le babyphone",
+            ),
+            (NotificationKind.ADMIN_RECOVERED, "Le super admin a appairé un nouvel appareil", "iPad"),
+            (
+                NotificationKind.DEVICE_REMOVED,
+                "Cet appareil a été retiré du nid",
+                "Il ne reçoit plus les alertes du babyphone",
+            ),
+            (
+                NotificationKind.NEST_ERASED,
+                "Le nid a été effacé",
+                "Pour utiliser le babyphone, appaire de nouveau cet appareil",
+            ),
+            (
+                NotificationKind.DEVICE_ABSENT,
+                "iPad ne donne plus signe de vie",
+                "Marmotte n'y a pas été ouverte depuis 8 jours. Ouvre-la pour vérifier ses alertes.",
+            ),
+        ],
+    )
+    def test_lot_8_texts(self, kind: NotificationKind, title: str, body: str) -> None:
+        """The messages about the devices of the nest have their French texts, normal urgency, kept one day."""
+        # GIVEN / WHEN
+        content = notification_content(kind, EVENT_AT, phone_name="iPad", days=8)
+        # THEN
+        assert content == NotificationContent(title, body, "/", Urgency.NORMAL, INFO_TTL_S)
+
+    @pytest.mark.parametrize(
+        ("kind", "phone_name", "days", "missing"),
+        [
+            (NotificationKind.DEVICE_PAIRED, None, None, "phone_name"),
+            (NotificationKind.ADMIN_RECOVERED, None, None, "phone_name"),
+            (NotificationKind.DEVICE_ABSENT, None, 8, "phone_name"),
+            (NotificationKind.DEVICE_ABSENT, "iPad", None, "days"),
+        ],
+    )
+    def test_lot_8_messages_need_their_values(
+        self, kind: NotificationKind, phone_name: str | None, days: int | None, missing: str
+    ) -> None:
+        """A message that names a device or a number of days cannot be written without it."""
+        # WHEN / THEN
+        with pytest.raises(ValueError, match=missing):
+            notification_content(kind, EVENT_AT, phone_name=phone_name, days=days)
 
     def test_test_notification_opens_the_app_home(self) -> None:
         """The test notification opens the home page of the app, where the live is."""

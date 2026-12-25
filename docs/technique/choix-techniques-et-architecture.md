@@ -142,6 +142,8 @@ flowchart LR
 | Alimentation | Secteur 5,1 V / 3 A en USB-C ; **batterie UGREEN PB722** en dépannage | USB-C | Le Pi ne connaît pas le niveau de la batterie (§ 6.9). Module batterie intégré plus tard (D38). |
 | Refroidissement | Boîtier alu à deux ventilateurs, gardé pour l'instant | — | Refroidissement passif à évaluer (D50, P33) : bruit capté par le micro. |
 
+*Amendé le 2026-12-24 (lot 8)* : le bouton est sur **GPIO 27** (broche 13) et la masse (broche 14), sans résistance : tirage interne posé par `gpio=27=ip,pu`, lecture par `pinctrl` (`docs/runbooks/tester-l-appairage.md`).
+
 Les contraintes du boîtier imprimé (aération, fenêtre caméra et LED IR, micro loin du bruit, capteur isolé, passages de câbles, place pour une batterie, pas de vis photo 1/4" et rotule, câbles à plus d'un mètre du lit, forme de marmotte) sont regroupées au § 6.11 des notes. S'y ajoutent : le **trou du bouton de réinitialisation** (P43), le **compartiment du capteur** (P61) et l'**emplacement de l'étiquette** (P47).
 
 ---
@@ -355,6 +357,8 @@ Détail et réglages : `docs/features/notifications.md`.
 
 *Amendé le 2026-12-02 (lot 4 construit)* : tables réelles. `modes.ModeState` est une seule ligne (créée par une migration de données, écrite seulement par le web) : `service` (`none`, `sieste` ou `silent`, gardé après un redémarrage), `boot_id` (démarrage dont le web a fait le démarrage), `countdown_ends_at_s` et `countdown_s` (fin et durée du compte à rebours, en secondes depuis l'allumage), `maintenance`, `mic_test_failed` (dernier test avec un bruit raté), `mic_failure_notified` (« Micro en panne » déjà annoncé pour l'incident en cours), `camera_failure_accepted`. Le mode affiché (démarrage, mise en place, compte à rebours, Sieste, Surveillance, Maintenance) n'est pas stocké : chaque service le calcule avec la même fonction, à partir de cette ligne et de l'horloge du démarrage. `preferences.Preferences` est une seule ligne aussi : `sensitivity` (`medium`), `anti_burst_pause_s` (60, de 30 à 600), `camera_on_demand` (faux), `temperature_offset_c` (0,0, de -5,0 à +5,0), `countdown_s` (30, de 5 à 300). Le niveau du micro et les signes de vie ne sont pas en base : ils passent par un fichier en mémoire vive (`RUN_DIR/detection.json`). Les destinataires restent `phones.Phone.receives_alerts`. Le reste de l'esquisse (appairage, mises à jour) n'est pas encore construit. Détail : `docs/features/modes-et-etat.md`.
 
+*Amendé le 2026-12-24 (lot 8)* : tables de l'appairage : `nest.Nest` (nom, empreinte du code de sécurité), `nest.Person` (nom, super admin), `nest.Invitation` ; `phones.Phone` gagne la personne, l'empreinte de la clé, la dernière activité et la date de retrait. Le code de l'étiquette est un fichier de `DATA_DIR`, les compteurs d'essais sont en mémoire (`docs/features/appairage.md`).
+
 Aucun enregistrement d'image ni de son n'est stocké (D6).
 
 ---
@@ -429,10 +433,17 @@ sequenceDiagram
 
 - **Premier téléphone** : le **code d'appairage initial** de l'étiquette, valable seulement quand aucun téléphone n'est appairé (P40).
 - **Téléphones suivants** : invitation depuis un téléphone appairé (P41, schéma ci-dessus).
-- **Retrait** depuis la liste des téléphones, sur n'importe quel téléphone appairé ; le dernier destinataire des alertes ne peut pas être retiré en Sieste (P42, P26).
+- **Retrait** depuis la liste des téléphones, sur n'importe quel téléphone appairé ; le dernier destinataire des alertes ne peut pas être retiré en Sieste (P42, P26). *Amendé le 2026-12-24 (lot 8)* : « dernier » s'entend des destinataires joignables (abonnement valide), tant que le babyphone est en service.
 - **Bouton de réinitialisation** maintenu une dizaine de secondes : efface tous les appairages et réactive le code initial (P43).
 - **Limites** contre les essais en série sur les codes (P44).
 - Un téléphone qui n'est plus reconnu l'affiche clairement : « Ce téléphone n'est plus appairé » (P45).
+
+*Amendé le 2026-12-24 (lot 8)* : ce que le lot 8 fait de § 12.1 et § 12.2 (détail : `docs/features/appairage.md`).
+
+- L'API est **fermée par défaut** ; une écriture exige en plus `Sec-Fetch-Site: same-origin`. Le cookie est reposé à chaque lecture de l'état. Sur le PC (HTTP), il n'est pas `Secure`.
+- Le premier appareil crée un **nid** avec un code de sécurité ; les suivants rejoignent avec le nom du nid, ce code et l'invitation. L'appairage dans un onglet est permis pour **rejoindre** ; créer et revenir demandent l'app installée sur téléphone et tablette.
+- Un appareil retiré perd l'API et le flux ; son live est coupé par une **relance de go2rtc**, qui ne vérifie rien lui-même.
+- Des **personnes** et un **super admin** portent les droits ; 6 appareils au plus.
 
 ### 12.3 Secrets
 

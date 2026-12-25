@@ -1,6 +1,6 @@
 # Fonction : le nom et le HTTPS (nginx, pare-feu, certificat, nom qui suit le Pi)
 
-Dernière vérification : 2026-12-22 · 5db453e
+Dernière vérification : 2026-12-22 · 5db453e ; parties de l'appairage : 2026-12-24 · b5a7d2c
 
 > **État** : écrit d'après le code de la branche `feat/9-https` (relu, testé en CI). **Les essais à la main de la tâche 1 ont eu lieu sur le Pi le 2026-12-21** : l'API d'Infomaniak, le partage de connexion d'un iPhone avec un Mac invité, la diffusion d'une correction du nom, le live sur la box et sur le partage. Ils se sont faits sur la version 0.1.0 déployée (celle du lot 6), avec un Uvicorn en HTTPS sur le port 8443 et le nom changé à la main par l'API : leurs mesures sont dans `docs/plans/resultats-tests-prealables.md`, section « Lot 7 : nom et HTTPS », et reprises ici.
 >
@@ -95,7 +95,7 @@ Les en-têtes de sécurité (`Content-Security-Policy` sans rien d'extérieur : 
 
 ### Les limites, et pourquoi
 
-Le Pi a une adresse privée et aucun port n'est ouvert sur la box : un robot ou une attaque venus d'internet n'atteignent pas nginx. Restent les appareils du même réseau : un PC infecté chez des amis, un invité curieux, un programme qui balaie le Wi-Fi. **Jusqu'au lot 8, l'API n'a pas d'authentification** : ces limites freinent les abus, elles ne remplacent pas l'appairage.
+Le Pi a une adresse privée et aucun port n'est ouvert sur la box : un robot ou une attaque venus d'internet n'atteignent pas nginx. Restent les appareils du même réseau : un PC infecté chez des amis, un invité curieux, un programme qui balaie le Wi-Fi. Ces limites freinent les abus, elles ne remplacent pas l'appairage. *Amendé le 2026-12-24 (lot 8)* : l'API demande la clé d'appareil (`docs/features/appairage.md`).
 
 | Menace | Mesure | Où |
 |---|---|---|
@@ -112,7 +112,7 @@ Le Pi a une adresse privée et aucun port n'est ouvert sur la box : un robot ou 
 
 Une requête refusée répond **429** avec le corps des refus de l'API (`{"detail": "Too many requests.", "code": "too_many_requests"}`) : l'app affiche « Trop de demandes, réessaie dans quelques secondes ». Un **flux d'état** refusé ne peut pas le dire (le navigateur ne donne à l'app ni le code ni le texte) : elle affiche « Le babyphone ne répond pas ». D'où un plafond de flux que seul un abus peut atteindre.
 
-Pourquoi **par adresse, jamais commun à tous** : un inconnu ne doit pas pouvoir bloquer un parent. Un plafond total (par exemple 6 flux en tout) serait une arme : quelques appareils prendraient toutes les places, aucun parent n'entrerait, et leur app sonnerait après 2 minutes. Le plafond de **6 appareils exactement** vient au lot 8, sur les appareils appairés. Le plafond de 10 flux par adresse est assez haut pour que tous les appareils de la maison puissent se présenter avec la même adresse derrière un répéteur ou un second routeur.
+Pourquoi **par adresse, jamais commun à tous** : un inconnu ne doit pas pouvoir bloquer un parent. Un plafond total (par exemple 6 flux en tout) serait une arme : quelques appareils prendraient toutes les places, aucun parent n'entrerait, et leur app sonnerait après 2 minutes. Le plafond de **6 appareils exactement** est celui des appareils appairés (lot 8). Le plafond de 10 flux par adresse est assez haut pour que tous les appareils de la maison puissent se présenter avec la même adresse derrière un répéteur ou un second routeur.
 
 La **première connexion d'un appareil** est le moment le plus gourmand : l'app entière se charge, le service worker la garde (36 fichiers), l'appareil s'abonne et envoie un test. Elle doit passer du premier coup, même pendant un abus venu d'un autre appareil : les fichiers de l'app n'ont pas de limite de débit (seulement celle des connexions), aucune limite n'est commune à tous, et plusieurs appareils installés ensemble ont chacun leur réserve. Deux tests de CI le gardent (quatre premières visites en même temps depuis une même adresse ; une visite qui passe pendant qu'une autre adresse est limitée).
 
@@ -328,8 +328,8 @@ Les lignes de niveau INFO du web (changement de réseau, `Camera ok`…) n'appar
 
 ## Points d'attention
 
-- **L'API n'est pas protégée avant le lot 8** (entrée 13 du backlog) : les limites par adresse n'empêchent pas une personne du réseau local d'ouvrir le live, d'abonner un appareil ou de changer le mode, seulement de le faire en rafale.
-- **Réinstallation de l'app** : l'adresse perd son `:8443`, donc son origine change : l'app et ses notifications sont à refaire **une fois** sur chaque appareil. Les anciens appareils restent dans « Téléphones » et comptent comme destinataires : les y désactiver.
+- **Les limites par adresse ne remplacent pas l'appairage** : sans clé, l'API répond 401, et nginx freine les rafales. Les essais de code ont leur propre compte dans le web (`docs/features/appairage.md`).
+- **Réinstallation de l'app** : l'adresse perd son `:8443`, donc son origine change : l'app et ses notifications sont à refaire **une fois** sur chaque appareil. Les anciens appareils restaient dans « Téléphones » et comptaient comme destinataires : au lot 8, la migration les supprime.
 - **Internet absent** : le nom ne peut pas être corrigé, et un téléphone l'oublie en une minute environ. Risque déjà accepté (D66) ; le DNS local du lot 9 y répondra en partie. Aucune notification ne peut alors partir pour le dire.
 - **Limites par adresse en IPv6** : un appareil peut y changer d'adresse à volonté, donc les contourner. Seuls les réseaux où une adresse IPv6 est publiée (un DNS64) sont concernés.
 - **Ports UDP au hasard de go2rtc, non filtrés en entrée** (risque accepté, quasi nul) : ils n'existent que si go2rtc a démarré sans son adresse, ce que `network-online` rend rare (au démarrage du 2026-12-22, un seul observé, la réponse de go2rtc portait l'UDP 8555 sur l'IPv4 de la box, sans relance) ; la relance du web ne rattrape pas tout : aucune au tout premier tour. En IPv4, la box ou le téléphone font barrière (NAT) ; en IPv6, tout ce que go2rtc envoie a une limite d'un saut (règle `meta skuid "go2rtc"`, vérifiée sur le Pi à la tâche 11) et meurt au premier routeur ; go2rtc n'accepte un paquet qu'avec les identifiants ICE de la session. Les filtrer demanderait une règle à état (`ct state established`), qui toucherait au DNS, au NTP, au DHCP et au mDNS (dont l'accès au Pi par un câble direct, en `169.254.x.x`).

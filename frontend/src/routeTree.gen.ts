@@ -13,6 +13,7 @@ import { Route as WatchRouteImport } from './routes/_watch'
 import { Route as PhonesRouteImport } from './routes/phones'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as UnpairedRouteImport } from './routes/unpaired'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as WatchIndexRouteImport } from './routes/_watch/index'
 import { Route as WatchLiveRouteImport } from './routes/_watch/live'
@@ -36,6 +37,11 @@ const SetupRoute = SetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UnpairedRoute = UnpairedRouteImport.update({
+  id: '/unpaired',
+  path: '/unpaired',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
@@ -57,6 +63,7 @@ export interface FileRoutesByFullPath {
   '/phones': typeof PhonesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
+  '/unpaired': typeof UnpairedRoute
   '/welcome': typeof WelcomeRoute
   '/live': typeof WatchLiveRoute
 }
@@ -64,6 +71,7 @@ export interface FileRoutesByTo {
   '/phones': typeof PhonesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
+  '/unpaired': typeof UnpairedRoute
   '/welcome': typeof WelcomeRoute
   '/live': typeof WatchLiveRoute
   '/': typeof WatchIndexRoute
@@ -74,21 +82,37 @@ export interface FileRoutesById {
   '/phones': typeof PhonesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
+  '/unpaired': typeof UnpairedRoute
   '/welcome': typeof WelcomeRoute
   '/_watch/live': typeof WatchLiveRoute
   '/_watch/': typeof WatchIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/phones' | '/settings' | '/setup' | '/welcome' | '/live'
+  fullPaths:
+    | '/'
+    | '/phones'
+    | '/settings'
+    | '/setup'
+    | '/unpaired'
+    | '/welcome'
+    | '/live'
   fileRoutesByTo: FileRoutesByTo
-  to: '/phones' | '/settings' | '/setup' | '/welcome' | '/live' | '/'
+  to:
+    | '/phones'
+    | '/settings'
+    | '/setup'
+    | '/unpaired'
+    | '/welcome'
+    | '/live'
+    | '/'
   id:
     | '__root__'
     | '/_watch'
     | '/phones'
     | '/settings'
     | '/setup'
+    | '/unpaired'
     | '/welcome'
     | '/_watch/live'
     | '/_watch/'
@@ -99,6 +123,7 @@ export interface RootRouteChildren {
   PhonesRoute: typeof PhonesRoute
   SettingsRoute: typeof SettingsRoute
   SetupRoute: typeof SetupRoute
+  UnpairedRoute: typeof UnpairedRoute
   WelcomeRoute: typeof WelcomeRoute
 }
 
@@ -130,6 +155,13 @@ declare module '@tanstack/react-router' {
       path: '/setup'
       fullPath: '/setup'
       preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/unpaired': {
+      id: '/unpaired'
+      path: '/unpaired'
+      fullPath: '/unpaired'
+      preLoaderRoute: typeof UnpairedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/welcome': {
@@ -173,6 +205,7 @@ const rootRouteChildren: RootRouteChildren = {
   PhonesRoute: PhonesRoute,
   SettingsRoute: SettingsRoute,
   SetupRoute: SetupRoute,
+  UnpairedRoute: UnpairedRoute,
   WelcomeRoute: WelcomeRoute,
 }
 export const routeTree = rootRouteImport

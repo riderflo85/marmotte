@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef } from "react";
+import { useId, useRef } from "react";
 
 import styles from "./ConfirmDialog.module.css";
+import { useModal } from "./useModal.ts";
 
 type ConfirmDialogProps = {
   /** The question, as the title of the window ("Terminer la sieste ?"). */
@@ -21,43 +22,16 @@ type ConfirmDialogProps = {
  * through. It is shown as long as it is mounted: the screen that asks mounts it when the parent presses the button, and
  * unmounts it on either answer.
  *
- * It is the native `<dialog>` element, opened with `showModal()`: the browser keeps the focus inside it, makes the rest
- * of the page inert and gives the Escape key, which fires `cancel`. When it goes away, the focus goes back to the
- * element that had it when it opened (the button that asked): only `close()` gives it back by itself, and the window is
- * closed by unmounting.
+ * It is the native `<dialog>` element, opened as a modal window by `useModal`; the Escape key fires `cancel`.
  *
- * https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog
- * https://developer.mozilla.org/en-US/docs/Web/API/HTMLDialogElement/showModal
  * https://developer.mozilla.org/en-US/docs/Web/API/HTMLDialogElement/cancel_event
- * https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/focus
  */
 export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const messageId = useId();
 
-  // Opened once mounted, closed when it goes away. In development React runs the effect twice: an open dialog is left
-  // as it is. The element that has the focus is noted before the window takes it, and has it back at the end (if it is
-  // still on the page: the action that the window asked for may have removed it).
-  // https://react.dev/reference/react/useEffect
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog === null) {
-      return;
-    }
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-    return () => {
-      if (dialog.open) {
-        dialog.close();
-      }
-      if (opener?.isConnected) {
-        opener.focus();
-      }
-    };
-  }, []);
+  useModal(dialogRef);
 
   return (
     <dialog

@@ -74,16 +74,16 @@ export function hasValidRecipient(state: StateOut): boolean {
 }
 
 /**
- * Whether the phone `phoneId` is the only one that receives the alerts while the babyphone is in service: the babyphone
- * refuses to let it stop (`last_recipient`), so the app does not offer it.
+ * Whether the phone `phoneId` is the only one that can be reached with the alerts while the babyphone is in service: the
+ * babyphone refuses to let it stop (`last_recipient`), so the app does not offer it.
  *
- * It mirrors the rule of the back (`set_receives_alerts` in `backend/marmotte/phones/utils/recipients.py`): a phone
- * counts as a recipient when it receives the alerts, whatever the state of its subscription (F-37).
+ * It mirrors the rule of the back (`require_a_recipient_left` in `backend/marmotte/phones/utils/recipients.py`): a phone
+ * can be reached when it receives the alerts and its subscription is valid. One that cannot may always stop.
  */
 export function isLastRecipientInService(state: StateOut, phoneId: number): boolean {
   if (!isInService(state)) {
     return false;
   }
-  const receiving = state.recipients.filter((phone) => phone.receives_alerts);
-  return receiving.length === 1 && receiving[0]?.id === phoneId;
+  const reachable = state.recipients.filter((phone) => phone.receives_alerts && phone.subscription_valid);
+  return reachable.length === 1 && reachable[0]?.id === phoneId;
 }

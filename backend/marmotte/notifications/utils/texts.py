@@ -35,13 +35,15 @@ class NotificationContent:
 
 
 def notification_content(
-    kind: NotificationKind, event_at: datetime, phone_name: str | None = None
+    kind: NotificationKind, event_at: datetime, phone_name: str | None = None, days: int | None = None
 ) -> NotificationContent:
     """Return the French texts of a notification and how to send it.
 
     The time of ``event_at`` is written ``HH:MM`` in the time zone of the babyphone (``TIME_ZONE``).
     For ``SIESTE_STARTED`` and ``SIESTE_RESUMED``, ``event_at`` is the end of the countdown.
-    ``phone_name`` names the phone that no longer receives the alerts: required for ``SUBSCRIPTION_INVALID``.
+    ``phone_name`` names the device the message is about: required for ``SUBSCRIPTION_INVALID``, ``DEVICE_PAIRED``,
+    ``ADMIN_RECOVERED`` and ``DEVICE_ABSENT``. ``days`` counts the days without a sign of life: required for
+    ``DEVICE_ABSENT``.
     """
     time = timezone.localtime(event_at).strftime("%H:%M")
     match kind:
@@ -61,7 +63,9 @@ def notification_content(
             if phone_name is None:
                 raise ValueError("SUBSCRIPTION_INVALID needs the phone_name of the phone that lost its subscription")
             return _information(
-                f"{phone_name} ne reçoit plus les alertes", "Ouvre Marmotte sur ce téléphone pour les réactiver", "/"
+                f"{phone_name} ne reçoit plus les alertes",
+                "Ouvre Marmotte sur cet appareil pour activer les notifications",
+                "/",
             )
         case NotificationKind.TEST:
             return _information("Notification de test", f"Envoyée à {time}", "/")
@@ -104,6 +108,32 @@ def notification_content(
                 "/",
                 urgency=Urgency.HIGH,
                 ttl_s=NAME_FAILED_TTL_S,
+            )
+        case NotificationKind.DEVICE_PAIRED:
+            if phone_name is None:
+                raise ValueError("DEVICE_PAIRED needs the phone_name of the new device")
+            return _information(
+                "Nouvel appareil dans le nid", f"{phone_name} peut maintenant utiliser le babyphone", "/"
+            )
+        case NotificationKind.ADMIN_RECOVERED:
+            if phone_name is None:
+                raise ValueError("ADMIN_RECOVERED needs the phone_name of the new device")
+            return _information("Le super admin a appairé un nouvel appareil", phone_name, "/")
+        case NotificationKind.DEVICE_REMOVED:
+            return _information("Cet appareil a été retiré du nid", "Il ne reçoit plus les alertes du babyphone", "/")
+        case NotificationKind.NEST_ERASED:
+            return _information(
+                "Le nid a été effacé", "Pour utiliser le babyphone, appaire de nouveau cet appareil", "/"
+            )
+        case NotificationKind.DEVICE_ABSENT:
+            if phone_name is None:
+                raise ValueError("DEVICE_ABSENT needs the phone_name of the absent device")
+            if days is None:
+                raise ValueError("DEVICE_ABSENT needs the days since the device was seen")
+            return _information(
+                f"{phone_name} ne donne plus signe de vie",
+                f"Marmotte n'y a pas été ouverte depuis {days} jours. Ouvre-la pour vérifier ses alertes.",
+                "/",
             )
         case _:
             assert_never(kind)

@@ -73,6 +73,11 @@ class NotificationKind(StrEnum):
     CERTIFICATE_LATE = "certificate_late"
     CERTIFICATE_EXPIRED = "certificate_expired"
     NAME_NOT_UPDATED = "name_not_updated"
+    DEVICE_PAIRED = "device_paired"
+    ADMIN_RECOVERED = "admin_recovered"
+    DEVICE_REMOVED = "device_removed"
+    NEST_ERASED = "nest_erased"
+    DEVICE_ABSENT = "device_absent"
 
 
 class ComponentStatus(StrEnum):
@@ -127,3 +132,13 @@ class RefusalCode(StrEnum):
     DETECTION_STARTING = "detection_starting"
     CAMERA_NOT_FAILED = "camera_not_failed"
     LIVE_UNAVAILABLE = "live_unavailable"
+    NOT_PAIRED = "not_paired"
+    CROSS_SITE = "cross_site"
+    ADMIN_ONLY = "admin_only"
+    TOO_MANY_ATTEMPTS = "too_many_attempts"
+    PAIRING_REFUSED = "pairing_refused"
+    NEST_EXISTS = "nest_exists"
+    NEST_FULL = "nest_full"
+    NAME_TAKEN = "name_taken"
+    LAST_ADMIN_DEVICE = "last_admin_device"
+    WRONG_SECURITY_CODE = "wrong_security_code"

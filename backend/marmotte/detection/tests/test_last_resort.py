@@ -8,6 +8,7 @@ from datetime import datetime
 from uuid import UUID
 
 import pytest
+from django.db import InterfaceError
 from django.db import OperationalError
 
 from marmotte.common.enums import NotificationKind
@@ -360,6 +361,53 @@ class TestLastResort:
         assert len(sender.sent) == 1
         assert last_resort.pending == 0
         assert PushSubscription.objects.get().invalid_at is None
+
+    @pytest.mark.parametrize("code", [410, 403])
+    def test_follows_a_subscription_that_changed_since_the_copy(self, code: int) -> None:
+        """The old address refuses the alert: it is sent to the one the device has now, without writing anything."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE)
+        sender = FakePushSender()
+        sender.respond(IPHONE, status_result(code))
+        last_resort = _last_resort(sender, [0.0])
+        last_resort.refresh_if_due()
+        PushSubscription.objects.update(endpoint=ANDROID)
+        # WHEN
+        last_resort.send(_event())
+        last_resort.step()
+        # THEN
+        assert [target.endpoint for target, _ in sender.sent] == [IPHONE, ANDROID]
+        assert last_resort.pending == 0
+        assert not Delivery.objects.exists()
+
+    @pytest.mark.parametrize("error", [InterfaceError, RuntimeError])
+    def test_a_failed_read_of_the_address_stops_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: type[Exception]
+    ) -> None:
+        """Everybody is sent to before any address is read, and an error of that read is only logged."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE)
+        make_phone("Pixel", endpoint=ANDROID)
+        sender = FakePushSender()
+        sender.respond(IPHONE, status_result(410))
+        last_resort = _last_resort(sender, [0.0])
+        last_resort.refresh_if_due()
+        sent_at_read: list[int] = []
+
+        def fails(**_filters: object) -> None:
+            sent_at_read.append(len(sender.sent))
+            raise error(f"cannot read {IPHONE}")
+
+        monkeypatch.setattr(PushSubscription.objects, "filter", fails)
+        # WHEN
+        with caplog.at_level(logging.INFO):
+            last_resort.send(_event())
+        # THEN
+        assert [target.endpoint for target, _ in sender.sent] == [IPHONE, ANDROID]
+        assert sent_at_read == [2]
+        assert last_resort.pending == 0
+        assert error.__name__ in caplog.text
+        assert IPHONE not in caplog.text
 
     def test_an_unexpected_error_counts_as_a_retry(self, caplog: pytest.LogCaptureFixture) -> None:
         """A sender that raises does not stop the others nor the alert: the send is tried again, and logged."""

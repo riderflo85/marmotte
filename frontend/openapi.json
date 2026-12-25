@@ -68,6 +68,51 @@
         "title": "ComponentStatus",
         "type": "string"
       },
+      "CreateNestIn": {
+        "properties": {
+          "device_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Device Name",
+            "type": "string"
+          },
+          "label_code": {
+            "maxLength": 40,
+            "title": "Label Code",
+            "type": "string"
+          },
+          "nest_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Nest Name",
+            "type": "string"
+          },
+          "person_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Person Name",
+            "type": "string"
+          },
+          "security_code": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Security Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_code",
+          "nest_name",
+          "security_code",
+          "person_name",
+          "device_name"
+        ],
+        "title": "CreateNestIn",
+        "type": "object"
+      },
       "DayNight": {
         "description": "Position of the IR-cut filter of the camera, chosen by the parents.",
         "enum": [
@@ -87,6 +132,39 @@
           "detail": {
             "title": "Detail",
             "type": "string"
+          },
+          "phone_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Name"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After S"
+          },
+          "suggested_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Name"
           }
         },
         "required": [
@@ -112,6 +190,108 @@
           "version"
         ],
         "title": "HealthOut",
+        "type": "object"
+      },
+      "InvitationIn": {
+        "properties": {
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "replaces_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces Id"
+          }
+        },
+        "title": "InvitationIn",
+        "type": "object"
+      },
+      "InvitationOut": {
+        "properties": {
+          "app_url": {
+            "title": "App Url",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "expires_in_s": {
+            "title": "Expires In S",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "expires_in_s",
+          "app_url"
+        ],
+        "title": "InvitationOut",
+        "type": "object"
+      },
+      "JoinNestIn": {
+        "properties": {
+          "device_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Device Name",
+            "type": "string"
+          },
+          "invitation_code": {
+            "maxLength": 40,
+            "title": "Invitation Code",
+            "type": "string"
+          },
+          "nest_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Nest Name",
+            "type": "string"
+          },
+          "security_code": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Security Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nest_name",
+          "security_code",
+          "invitation_code",
+          "device_name"
+        ],
+        "title": "JoinNestIn",
         "type": "object"
       },
       "LiveOfferIn": {
@@ -230,6 +410,88 @@
         "title": "Mode",
         "type": "string"
       },
+      "NestOut": {
+        "properties": {
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "integer"
+          },
+          "phone_id": {
+            "title": "Phone Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "people",
+          "phone_id",
+          "person_id",
+          "is_admin"
+        ],
+        "title": "NestOut",
+        "type": "object"
+      },
+      "NestPatchIn": {
+        "properties": {
+          "current_security_code": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Security Code"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "security_code": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Code"
+          }
+        },
+        "title": "NestPatchIn",
+        "type": "object"
+      },
       "NetworkOut": {
         "properties": {
           "status": {
@@ -242,15 +504,78 @@
         "title": "NetworkOut",
         "type": "object"
       },
+      "PairedOut": {
+        "properties": {
+          "phone_id": {
+            "title": "Phone Id",
+            "type": "integer"
+          },
+          "receives_alerts": {
+            "title": "Receives Alerts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "phone_id",
+          "receives_alerts"
+        ],
+        "title": "PairedOut",
+        "type": "object"
+      },
+      "PairingOut": {
+        "properties": {
+          "nest_exists": {
+            "title": "Nest Exists",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nest_exists"
+        ],
+        "title": "PairingOut",
+        "type": "object"
+      },
+      "PersonOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "is_admin"
+        ],
+        "title": "PersonOut",
+        "type": "object"
+      },
       "PhoneOut": {
         "properties": {
           "id": {
             "title": "Id",
             "type": "integer"
           },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "integer"
           },
           "receives_alerts": {
             "title": "Receives Alerts",
@@ -264,6 +589,8 @@
         "required": [
           "id",
           "name",
+          "person_id",
+          "last_seen_at",
           "receives_alerts",
           "subscription_valid"
         ],
@@ -272,15 +599,52 @@
       },
       "PhonePatchIn": {
         "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "receives_alerts": {
-            "title": "Receives Alerts",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receives Alerts"
           }
         },
-        "required": [
-          "receives_alerts"
-        ],
         "title": "PhonePatchIn",
+        "type": "object"
+      },
+      "PhoneRemoveIn": {
+        "properties": {
+          "security_code": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Code"
+          }
+        },
+        "title": "PhoneRemoveIn",
         "type": "object"
       },
       "PreferencesOut": {
@@ -396,6 +760,35 @@
         "title": "PreferencesPatchIn",
         "type": "object"
       },
+      "RecoverAdminIn": {
+        "properties": {
+          "device_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "title": "Device Name",
+            "type": "string"
+          },
+          "label_code": {
+            "maxLength": 40,
+            "title": "Label Code",
+            "type": "string"
+          },
+          "security_code": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Security Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_code",
+          "security_code",
+          "device_name"
+        ],
+        "title": "RecoverAdminIn",
+        "type": "object"
+      },
       "RefusalCode": {
         "description": "Why an action asked by the parents is refused (the API answers with it, the app shows a text for it).",
         "enum": [
@@ -411,7 +804,17 @@
           "detection_unavailable",
           "detection_starting",
           "camera_not_failed",
-          "live_unavailable"
+          "live_unavailable",
+          "not_paired",
+          "cross_site",
+          "admin_only",
+          "too_many_attempts",
+          "pairing_refused",
+          "nest_exists",
+          "nest_full",
+          "name_taken",
+          "last_admin_device",
+          "wrong_security_code"
         ],
         "title": "RefusalCode",
         "type": "string"
@@ -546,7 +949,7 @@
         "type": "object"
       },
       "SubscriptionIn": {
-        "description": "What ``PushSubscription.toJSON()`` gives in the browser, plus the name of the phone.",
+        "description": "What ``PushSubscription.toJSON()`` gives in the browser.",
         "properties": {
           "endpoint": {
             "maxLength": 2048,
@@ -555,16 +958,9 @@
           },
           "keys": {
             "$ref": "#/components/schemas/SubscriptionKeysIn"
-          },
-          "name": {
-            "maxLength": 40,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
           }
         },
         "required": [
-          "name",
           "endpoint",
           "keys"
         ],
@@ -641,6 +1037,13 @@
         "title": "VapidKeyOut",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "DeviceKeyAuth": {
+        "in": "cookie",
+        "name": "marmotte-device",
+        "type": "apiKey"
+      }
     }
   },
   "info": {
@@ -652,7 +1055,7 @@
   "paths": {
     "/api/camera/accept-failure": {
       "post": {
-        "description": "Accept the failure of the camera, so that the app stops warning about it, and give the state.\n\nRefused when the camera is not failed (409, ``camera_not_failed``). Not authenticated yet: the device key of the\npaired phones arrives with lot 8.",
+        "description": "Accept the failure of the camera, so that the app stops warning about it, and give the state.\n\nRefused when the camera is not failed (409, ``camera_not_failed``).",
         "operationId": "post_accept_camera_failure",
         "parameters": [],
         "responses": {
@@ -677,6 +1080,11 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Accept Camera Failure",
         "tags": [
           "status"
@@ -708,7 +1116,7 @@
     },
     "/api/live/offer": {
       "post": {
-        "description": "Relay the WebRTC offer of a phone to go2rtc and give back its answer, which says whether it carries a video.\n\n``video`` false means sound only: the camera does not work, or is not free yet (a camera on demand that a viewer has\njust left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the\nrelay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera\nwatcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,\n``live_unavailable``) when go2rtc does not answer. Not authenticated yet: the device key of the paired phones\narrives with lot 8.",
+        "description": "Relay the WebRTC offer of a phone to go2rtc and give back its answer, which says whether it carries a video.\n\n``video`` false means sound only: the camera does not work, or is not free yet (a camera on demand that a viewer has\njust left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the\nrelay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera\nwatcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,\n``live_unavailable``) when go2rtc does not answer, and (401, ``not_paired``) when the device was removed during the\nnegotiation: it gets no answer and go2rtc is restarted.",
         "operationId": "post_offer",
         "parameters": [],
         "requestBody": {
@@ -732,6 +1140,16 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -743,6 +1161,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Offer",
         "tags": [
           "live"
@@ -751,7 +1174,7 @@
     },
     "/api/mic-test": {
       "post": {
-        "description": "Start the noise test of the micro (202) and give the state: the loop of the web follows the test and judges it.\n\nRefused while another test runs (409, ``test_running``); 503 (``detection_unavailable``) when the detection is not\nrunning, since there is nothing to listen to, and 503 (``detection_starting``) while it has listened for less than\n30 s, since its noise floor is not reliable yet. Not authenticated yet: the device key of the paired phones\narrives with lot 8.",
+        "description": "Start the noise test of the micro (202) and give the state: the loop of the web follows the test and judges it.\n\nRefused while another test runs (409, ``test_running``); 503 (``detection_unavailable``) when the detection is not\nrunning, since there is nothing to listen to, and 503 (``detection_starting``) while it has listened for less than\n30 s, since its noise floor is not reliable yet.",
         "operationId": "post_mic_test",
         "parameters": [],
         "responses": {
@@ -786,6 +1209,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Mic Test",
         "tags": [
           "status"
@@ -794,7 +1222,7 @@
     },
     "/api/modes/end": {
       "post": {
-        "description": "End the Sieste, during its countdown or after, or the silent watch, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, or when nothing was launched. Not authenticated yet: the\ndevice key of the paired phones arrives with lot 8.",
+        "description": "End the Sieste, during its countdown or after, or the silent watch, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, or when nothing was launched.",
         "operationId": "post_end",
         "parameters": [],
         "responses": {
@@ -819,6 +1247,11 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post End",
         "tags": [
           "modes"
@@ -827,7 +1260,7 @@
     },
     "/api/modes/sieste": {
       "post": {
-        "description": "Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not\nworking, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422). Not\nauthenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not\nworking, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).",
         "operationId": "post_sieste",
         "parameters": [],
         "requestBody": {
@@ -862,6 +1295,11 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Sieste",
         "tags": [
           "modes"
@@ -870,7 +1308,7 @@
     },
     "/api/modes/silent": {
       "post": {
-        "description": "Launch the silent watch and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when it is already running, or when nobody can receive\nthe notifications. It does not depend on the micro. Not authenticated yet: the device key of the paired phones\narrives with lot 8.",
+        "description": "Launch the silent watch and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when it is already running, or when nobody can receive\nthe notifications. It does not depend on the micro.",
         "operationId": "post_silent",
         "parameters": [],
         "responses": {
@@ -895,15 +1333,202 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Post Silent",
         "tags": [
           "modes"
         ]
       }
     },
+    "/api/nest": {
+      "get": {
+        "description": "Give the nest, its people, and who the calling device is.",
+        "operationId": "get_nest",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Get Nest",
+        "tags": [
+          "nest"
+        ]
+      },
+      "patch": {
+        "description": "Rename the nest or change its security code, for the super admin only (403, ``admin_only``).\n\nA new code needs the current one: a wrong one is refused (409, ``wrong_security_code``), and after too many the\ndevice waits (429).",
+        "operationId": "patch_nest",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestPatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Patch Nest",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
+    "/api/nest/invitations": {
+      "post": {
+        "description": "Invite a new device; the previous invitation of the calling device is cancelled.",
+        "operationId": "post_invitation",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Post Invitation",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
     "/api/notifications/subscriptions": {
       "post": {
-        "description": "Register the push subscription of a phone (201), or refresh the one it already has (200).\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8. The endpoint must be the address of\na known push service, the keys must be usable to encrypt a message, and the name must not be blank (422 otherwise);\nthe answer never repeats the endpoint, since it identifies the phone.",
+        "description": "Register the push subscription of the calling device (201), or refresh the one it already has (200).\n\nThe endpoint must be the address of a known push service and the keys must be usable to encrypt a message (422\notherwise); the answer never repeats the endpoint, since it identifies the device.",
         "operationId": "register_subscription",
         "parameters": [],
         "requestBody": {
@@ -938,6 +1563,11 @@
             "description": "Created"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Register Subscription",
         "tags": [
           "notifications"
@@ -946,7 +1576,7 @@
     },
     "/api/notifications/test": {
       "post": {
-        "description": "Queue a test notification for every phone with a valid subscription, recipient of the alerts or not.\n\nA tablet that skipped the alerts can still check that its notifications work. Not authenticated yet: the device key\nof the paired phones arrives with lot 8.",
+        "description": "Queue a test notification for every phone with a valid subscription, recipient of the alerts or not.\n\nA tablet that skipped the alerts can still check that its notifications work.",
         "operationId": "queue_test_notification",
         "parameters": [],
         "responses": {
@@ -961,6 +1591,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Queue Test Notification",
         "tags": [
           "notifications"
@@ -969,7 +1604,7 @@
     },
     "/api/notifications/vapid-key": {
       "get": {
-        "description": "Give the public VAPID key a phone needs to subscribe; the key is created on first use.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Give the public VAPID key a phone needs to subscribe; the key is created on first use.",
         "operationId": "get_vapid_key",
         "parameters": [],
         "responses": {
@@ -984,15 +1619,202 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Get Vapid Key",
         "tags": [
           "notifications"
         ]
       }
     },
+    "/api/pairing": {
+      "get": {
+        "description": "Say whether a nest exists, and nothing else about it.",
+        "operationId": "get_pairing",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Get Pairing",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
+    "/api/pairing/join": {
+      "post": {
+        "description": "Join the nest with an invitation (409 ``nest_full`` if the last place was taken).",
+        "operationId": "post_join",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinNestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Post Join",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
+    "/api/pairing/nest": {
+      "post": {
+        "description": "Create the nest with the code of the label (409 ``nest_exists`` once there is one).",
+        "operationId": "post_nest",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Post Nest",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
+    "/api/pairing/recover": {
+      "post": {
+        "description": "Bring the super admin back with the code of the label and the security code.",
+        "operationId": "post_recover",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverAdminIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Post Recover",
+        "tags": [
+          "nest"
+        ]
+      }
+    },
     "/api/phones": {
       "get": {
-        "description": "Give the phones of the parents, by identifier, with whether each receives the alerts.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Give the phones of the parents, by identifier, with whether each receives the alerts.",
         "operationId": "list_phones",
         "parameters": [],
         "responses": {
@@ -1011,7 +1833,64 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "List Phones",
+        "tags": [
+          "phones"
+        ]
+      }
+    },
+    "/api/phones/take-alerts": {
+      "post": {
+        "description": "Make the calling device the only recipient of the alerts (« Je prends les alertes »), and give all the phones.\n\nRefused in service (409, ``last_recipient``) to a device that cannot be reached while another recipient can.",
+        "operationId": "take_phone_alerts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PhoneOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Take Phone Alerts",
         "tags": [
           "phones"
         ]
@@ -1019,7 +1898,7 @@
     },
     "/api/phones/{phone_id}": {
       "patch": {
-        "description": "Turn the alerts of a phone on or off; no change if it is already so (200).\n\nMuting the last recipient while the babyphone is in service is refused (409, ``last_recipient``). Not\nauthenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Rename a device or turn its alerts on or off; what is absent or already so is left alone (200).\n\nMuting the last reachable recipient in service is refused (409, ``last_recipient``), and renaming\nthe device of another person too (403, ``admin_only``).",
         "operationId": "patch_phone",
         "parameters": [
           {
@@ -1053,6 +1932,26 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1074,16 +1973,21 @@
             "description": "Conflict"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Patch Phone",
         "tags": [
           "phones"
         ]
       }
     },
-    "/api/phones/{phone_id}/take-alerts": {
+    "/api/phones/{phone_id}/remove": {
       "post": {
-        "description": "Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
-        "operationId": "take_phone_alerts",
+        "description": "Remove a device from the nest and cut what it has open: its state stream and its live.\n\nA member gives the security code to remove the device of another person: a wrong one is refused (409,\n``wrong_security_code``), and after too many the device waits (429). Never the last device of the super admin (409,\n``last_admin_device``), nor, in service, the last reachable recipient of the alerts (409, ``last_recipient``).",
+        "operationId": "post_phone_removal",
         "parameters": [
           {
             "in": "path",
@@ -1095,20 +1999,29 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneRemoveIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
-          "200": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PhoneOut"
-                  },
-                  "title": "Response",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ErrorOut"
                 }
               }
             },
-            "description": "OK"
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -1119,9 +2032,34 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           }
         },
-        "summary": "Take Phone Alerts",
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Post Phone Removal",
         "tags": [
           "phones"
         ]
@@ -1129,7 +2067,7 @@
     },
     "/api/preferences": {
       "get": {
-        "description": "Give the settings of the babyphone.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Give the settings of the babyphone.",
         "operationId": "get_preferences",
         "parameters": [],
         "responses": {
@@ -1144,13 +2082,18 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Get Preferences",
         "tags": [
           "preferences"
         ]
       },
       "patch": {
-        "description": "Change the settings that are given and keep the others; a value outside the bounds is refused (422).\n\nOne INFO line in the log gives the settings whose value changed, with their new value; nothing is written when no\nvalue differs. Not authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Change the settings that are given and keep the others; a value outside the bounds is refused (422).\n\nOne INFO line in the log gives the settings whose value changed, with their new value; nothing is written when no\nvalue differs.",
         "operationId": "patch_preferences",
         "parameters": [],
         "requestBody": {
@@ -1175,6 +2118,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Patch Preferences",
         "tags": [
           "preferences"
@@ -1183,7 +2131,7 @@
     },
     "/api/state": {
       "get": {
-        "description": "Give the whole state of the babyphone, once, read now: it shows what an action just did, never an older state.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Give the whole state of the babyphone, once, read now: it shows what an action just did, never an older state.\n\nThe cookie of the device key is set again, so that its year starts over each time the app is opened.",
         "operationId": "get_state",
         "parameters": [],
         "responses": {
@@ -1198,6 +2146,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Get State",
         "tags": [
           "status"
@@ -1206,7 +2159,7 @@
     },
     "/api/state/events": {
       "get": {
-        "description": "Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.\n\nThe durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the\nloop is late), and do not count as a change: the app counts them down by itself between two events. A phone that\nleaves ends the stream, which holds nothing to clean.\n\nNot authenticated yet: the device key of the paired phones arrives with lot 8.",
+        "description": "Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.\n\nThe durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the\nloop is late), and do not count as a change: the app counts them down by itself between two events. A phone that\nleaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.",
         "operationId": "stream_state",
         "parameters": [],
         "responses": {
@@ -1227,6 +2180,11 @@
             "description": "OK"
           }
         },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
         "summary": "Stream State",
         "tags": [
           "status"

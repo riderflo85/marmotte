@@ -2,12 +2,11 @@
 
 go2rtc relays the image and the sound of the baby (the stream ``baby``) to the phones. Marmotte asks it four things
 through this API: how the stream is doing (``GET /api/streams``), whether the stream is preloaded (``/api/preload``),
-the WebRTC answer to the offer of a phone (``POST /api/webrtc``), and to restart (``POST /api/exit``). Only a
-coroutine of the camera watcher and the relay view call it, never a synchronous view nor a round of the web loop. It
-does not need Django.
+the WebRTC answer to the offer of a phone (``POST /api/webrtc``), and to restart (``POST /api/exit``). Only coroutines
+call it (the camera watcher, the relay view, the name watcher and the live cutter for a restart), never a synchronous
+view nor a round of the web loop. It does not need Django.
 """
 
-import contextlib
 from dataclasses import dataclass
 from typing import Any
 from typing import Protocol
@@ -182,8 +181,9 @@ class Go2rtcApi(Protocol):
     async def restart(self) -> None:
         """Ask go2rtc to exit so that systemd starts it again, which opens its sockets on the addresses of the moment.
 
-        go2rtc exits without answering: a connection cut (``Go2rtcUnavailable``) is the normal outcome and does not
-        come out. A ``Go2rtcRefused`` does: go2rtc did not exit.
+        go2rtc exits without answering: a connection cut is the normal outcome and does not come out, nor does a
+        go2rtc that is down. A ``Go2rtcRefused`` (go2rtc did not exit) does, and so does a ``Go2rtcUnavailable`` for
+        a timeout (it may not have).
         """
         ...
 
@@ -253,9 +253,16 @@ class Go2rtcClient:
         return answer
 
     async def restart(self) -> None:
-        """Ask go2rtc to exit (``POST /api/exit``, code 0): it does not answer, systemd starts it again."""
-        with contextlib.suppress(Go2rtcUnavailable):
+        """Ask go2rtc to exit (``POST /api/exit``, code 0): it does not answer, systemd starts it again.
+
+        A connection refused (go2rtc is down, no session is left) or cut (it exits) is a success. A timeout is not: a
+        go2rtc that stalls may still hold its sessions.
+        """
+        try:
             await self._send("POST", "/api/exit?code=0")
+        except Go2rtcUnavailable as error:
+            if isinstance(error.__cause__, httpx.TimeoutException):
+                raise
 
     async def aclose(self) -> None:
         """Close the connections to go2rtc."""

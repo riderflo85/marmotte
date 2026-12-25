@@ -338,6 +338,21 @@ describe("LiveSession", () => {
     expect(env.webrtc.connections.every((connection) => connection.closed)).toBe(true);
   });
 
+  it("an offer refused because the device was removed closes the live, with no new try", async () => {
+    // GIVEN a relay that no longer knows this device
+    const env = setup();
+    env.postOffer.mockRejectedValue(new ApiRefusal(401, "not_paired", "x"));
+
+    // WHEN the live opens, and time goes by
+    env.session.open();
+    await wait(LIVE_RETRY_MS * 3);
+
+    // THEN one offer went, and the live is closed
+    expect(env.postOffer).toHaveBeenCalledTimes(1);
+    expect(env.session.snapshot().status).toBe("closed");
+    expect(connectionAt(env, 0).closed).toBe(true);
+  });
+
   it("an unreachable relay is retried at once, then every 5 s", async () => {
     // GIVEN a relay that does not answer
     const env = setup();

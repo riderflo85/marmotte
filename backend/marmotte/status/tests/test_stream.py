@@ -59,6 +59,8 @@ class FakeWorld:
         self.changes: dict[int, StateOut] = {}
         """The state the source gives from the sleep of this number on."""
         self.source_calls = 0
+        self.removed_at_sleep: int | None = None
+        """The sleep from which the device is no longer paired; ``None`` for never."""
         self.sent_at: list[float] = []
         """The time of each state the stream gave."""
 
@@ -73,6 +75,9 @@ class FakeWorld:
         if self.sleeps in self.changes:
             self.state = self.changes[self.sleeps]
 
+    async def still_paired(self, state: StateOut) -> bool:
+        return self.removed_at_sleep is None or self.sleeps < self.removed_at_sleep
+
     async def source(self) -> StateOut:
         self.source_calls += 1
         return self.state
@@ -83,7 +88,9 @@ class FakeWorld:
         async def drain() -> list[StateOut]:
             states: list[StateOut] = []
             try:
-                async for state in state_stream(self.source, monotonic=self.monotonic, sleep=self.sleep, **options):
+                async for state in state_stream(
+                    self.source, still_paired=self.still_paired, monotonic=self.monotonic, sleep=self.sleep, **options
+                ):
                     states.append(state)
                     self.sent_at.append(self.now)
             except _EnoughSleepsError:
@@ -91,6 +98,10 @@ class FakeWorld:
             return states
 
         return asyncio.run(drain())
+
+
+async def _paired(state: StateOut) -> bool:
+    return True
 
 
 class TestComparable:
@@ -207,7 +218,7 @@ class TestStateStream:
             received: list[StateOut] = []
 
             async def consume() -> None:
-                async for state in state_stream(source, sleep=sleep_for_ever):
+                async for state in state_stream(source, still_paired=_paired, sleep=sleep_for_ever):
                     received.append(state)
 
             task = asyncio.create_task(consume())
@@ -235,3 +246,14 @@ class TestStateStream:
         world.sent(keepalive_s=keepalive_s)
         # THEN
         assert world.sent_at[1] - world.sent_at[0] == keepalive_s
+
+    def test_a_removed_phone_ends_the_stream(self) -> None:
+        """The stream of a removed device ends at the next look, even when nothing else changes."""
+        # GIVEN
+        world = FakeWorld(_state(), max_sleeps=100)
+        world.removed_at_sleep = 3
+        # WHEN
+        states = world.sent()
+        # THEN
+        assert states == [_state()]
+        assert world.sleeps == 3

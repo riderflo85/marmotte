@@ -146,7 +146,13 @@ async def start_web_loop() -> None:
     _task = asyncio.create_task(run_web_loop(loop, lock, _stop), name="web-loop")
     watchers: list[Watcher] = [
         watcher
-        for watcher in (runtime.camera_watcher, runtime.certificate_watcher, runtime.name_watcher)
+        for watcher in (
+            runtime.camera_watcher,
+            runtime.certificate_watcher,
+            runtime.name_watcher,
+            runtime.live_sessions,
+            runtime.reset_button,
+        )
         if watcher is not None
     ]
     _watchers = [

@@ -14,10 +14,7 @@ router = Router(tags=["preferences"])
 
 @router.get("", response=PreferencesOut)
 def get_preferences(request: HttpRequest) -> PreferencesOut:
-    """Give the settings of the babyphone.
-
-    Not authenticated yet: the device key of the paired phones arrives with lot 8.
-    """
+    """Give the settings of the babyphone."""
     return PreferencesOut.model_validate(Preferences.load())
 
 
@@ -26,7 +23,7 @@ def patch_preferences(request: HttpRequest, payload: PreferencesPatchIn) -> Pref
     """Change the settings that are given and keep the others; a value outside the bounds is refused (422).
 
     One INFO line in the log gives the settings whose value changed, with their new value; nothing is written when no
-    value differs. Not authenticated yet: the device key of the paired phones arrives with lot 8.
+    value differs.
     """
     preferences = Preferences.load()
     changes = payload.model_dump(exclude_unset=True)

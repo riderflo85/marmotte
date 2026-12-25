@@ -22,21 +22,12 @@
         font-size: 1.4rem;
         margin: 0 0 0.5rem;
       }
-      label {
-        display: block;
-        margin: 1.25rem 0 0.25rem;
-        font-weight: 600;
-      }
-      input,
       button {
         box-sizing: border-box;
         width: 100%;
         padding: 0.8rem;
         font-size: 1rem;
         border-radius: 0.5rem;
-      }
-      input {
-        border: 1px solid #888;
       }
       button {
         margin-top: 0.75rem;
@@ -72,9 +63,6 @@
       ouvrez-la dans Safari, puis « Partager » &rarr; « Sur l'écran d'accueil », et lancez-la depuis l'icône ajoutée.
     </p>
 
-    <label for="name">Nom du téléphone</label>
-    <input id="name" type="text" maxlength="40" autocomplete="off" placeholder="Téléphone de test" />
-
     <button id="subscribe" type="button">Activer les notifications</button>
     <button id="send-test" type="button" disabled>Envoyer un test</button>
 
@@ -85,9 +73,7 @@
 
       const SERVICE_WORKER_URL = "/push-test/sw.js";
       const SERVICE_WORKER_SCOPE = "/push-test/";
-      const NAME_KEY = "marmotte-push-test-name";
 
-      const nameInput = document.getElementById("name");
       const subscribeButton = document.getElementById("subscribe");
       const sendTestButton = document.getElementById("send-test");
       const statusLine = document.getElementById("status");
@@ -99,26 +85,6 @@
 
       function describe(error) {
         return error && error.message ? error.message : String(error);
-      }
-
-      function rememberedName() {
-        try {
-          return localStorage.getItem(NAME_KEY) || "";
-        } catch (error) {
-          return "";
-        }
-      }
-
-      function rememberName(name) {
-        try {
-          localStorage.setItem(NAME_KEY, name);
-        } catch (error) {
-          // The name is only a convenience: the page works without it being kept.
-        }
-      }
-
-      function currentName() {
-        return nameInput.value.trim();
       }
 
       // The API answers {"detail": "..."} on a refusal (422 for an invalid subscription).
@@ -200,12 +166,12 @@
 
       // Sends the subscription to the API, with the keys exactly as toJSON() gives them (base64url: the API refuses
       // the standard base64).
-      async function sendSubscription(subscription, name) {
+      async function sendSubscription(subscription) {
         const json = subscription.toJSON();
         const response = await fetch("/api/notifications/subscriptions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: name, endpoint: json.endpoint, keys: json.keys }),
+          body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
         });
         if (!response.ok) {
           throw new Error(await failureDetail(response));
@@ -213,8 +179,8 @@
         return response.json();
       }
 
-      function registeredStatus(result, name) {
-        let text = "Notifications activées pour « " + name + " ».";
+      function registeredStatus(result) {
+        let text = "Notifications activées pour cet appareil.";
         if (!result.receives_alerts) {
           text += "\nCe téléphone est mis en sourdine : il ne reçoit pas les alertes.";
         }
@@ -224,12 +190,6 @@
       // Everything happens in this tap handler, as iOS requires: the permission is the first call (before any await),
       // the subscription follows it directly, and what it needs (worker, key) was prepared when the page opened.
       async function onSubscribeTap() {
-        const name = currentName();
-        if (!name) {
-          setStatus("Saisissez d'abord un nom pour ce téléphone.", true);
-          nameInput.focus();
-          return;
-        }
         if (serviceWorkerFailed) {
           // One new attempt per tap, started only after a failure and before the permission: the tap that follows
           // finds the worker ready, as in the normal case.
@@ -261,10 +221,9 @@
             userVisibleOnly: true,
             applicationServerKey: keyBytes,
           });
-          const result = await sendSubscription(subscription, name);
-          rememberName(name);
+          const result = await sendSubscription(subscription);
           sendTestButton.disabled = false;
-          setStatus(registeredStatus(result, name));
+          setStatus(registeredStatus(result));
         } catch (error) {
           setStatus("Échec de l'abonnement : " + describe(error), true);
         } finally {
@@ -301,7 +260,7 @@
       async function refreshExistingSubscription(registration) {
         const subscription = await registration.pushManager.getSubscription();
         if (!subscription) {
-          setStatus("Pas encore d'abonnement : saisissez un nom, puis activez les notifications.");
+          setStatus("Pas encore d'abonnement : activez les notifications.");
           return;
         }
         if (!subscribedWithKey(subscription, base64UrlToBytes(await loadPublicKey()))) {
@@ -312,18 +271,9 @@
           );
           return;
         }
-        const name = currentName();
-        if (!name) {
-          setStatus(
-            "Abonnement trouvé. Saisissez le nom du téléphone, puis touchez « Activer les notifications » " +
-              "pour le renvoyer au serveur.",
-          );
-          sendTestButton.disabled = false;
-          return;
-        }
-        const result = await sendSubscription(subscription, name);
+        const result = await sendSubscription(subscription);
         sendTestButton.disabled = false;
-        setStatus(registeredStatus(result, name));
+        setStatus(registeredStatus(result));
       }
 
       // Registers the worker, then sends the existing subscription again; at opening, and again after a failure.
@@ -364,7 +314,6 @@
         await startWorker();
       }
 
-      nameInput.value = rememberedName();
       subscribeButton.addEventListener("click", onSubscribeTap);
       sendTestButton.addEventListener("click", onSendTestTap);
       start();

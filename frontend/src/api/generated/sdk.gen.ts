@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetPreferencesData, GetPreferencesResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
+import type { GetNestData, GetNestErrors, GetNestResponses, GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchNestData, PatchNestErrors, PatchNestResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostPhoneRemovalData, PostPhoneRemovalErrors, PostPhoneRemovalResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -23,10 +23,17 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
  *
  * Accept the failure of the camera, so that the app stops warning about it, and give the state.
  *
- * Refused when the camera is not failed (409, ``camera_not_failed``). Not authenticated yet: the device key of the
- * paired phones arrives with lot 8.
+ * Refused when the camera is not failed (409, ``camera_not_failed``).
  */
-export const postAcceptCameraFailure = <ThrowOnError extends boolean = false>(options?: Options<PostAcceptCameraFailureData, ThrowOnError>): RequestResult<PostAcceptCameraFailureResponses, PostAcceptCameraFailureErrors, ThrowOnError> => (options?.client ?? client).post<PostAcceptCameraFailureResponses, PostAcceptCameraFailureErrors, ThrowOnError>({ url: '/api/camera/accept-failure', ...options });
+export const postAcceptCameraFailure = <ThrowOnError extends boolean = false>(options?: Options<PostAcceptCameraFailureData, ThrowOnError>): RequestResult<PostAcceptCameraFailureResponses, PostAcceptCameraFailureErrors, ThrowOnError> => (options?.client ?? client).post<PostAcceptCameraFailureResponses, PostAcceptCameraFailureErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/camera/accept-failure',
+    ...options
+});
 
 /**
  * Health
@@ -44,10 +51,15 @@ export const health = <ThrowOnError extends boolean = false>(options?: Options<H
  * just left). The phone that wants to try again closes its connection and posts a new offer once, after 1.5 s: the
  * relay posts each offer to go2rtc once. ``video`` is also false when go2rtc answers with a video but the camera
  * watcher sees the camera failed with the source still running (a track that never carries an image). Refused (503,
- * ``live_unavailable``) when go2rtc does not answer. Not authenticated yet: the device key of the paired phones
- * arrives with lot 8.
+ * ``live_unavailable``) when go2rtc does not answer, and (401, ``not_paired``) when the device was removed during the
+ * negotiation: it gets no answer and go2rtc is restarted.
  */
 export const postOffer = <ThrowOnError extends boolean = false>(options: Options<PostOfferData, ThrowOnError>): RequestResult<PostOfferResponses, PostOfferErrors, ThrowOnError> => (options.client ?? client).post<PostOfferResponses, PostOfferErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
     url: '/api/live/offer',
     ...options,
     headers: {
@@ -63,20 +75,34 @@ export const postOffer = <ThrowOnError extends boolean = false>(options: Options
  *
  * Refused while another test runs (409, ``test_running``); 503 (``detection_unavailable``) when the detection is not
  * running, since there is nothing to listen to, and 503 (``detection_starting``) while it has listened for less than
- * 30 s, since its noise floor is not reliable yet. Not authenticated yet: the device key of the paired phones
- * arrives with lot 8.
+ * 30 s, since its noise floor is not reliable yet.
  */
-export const postMicTest = <ThrowOnError extends boolean = false>(options?: Options<PostMicTestData, ThrowOnError>): RequestResult<PostMicTestResponses, PostMicTestErrors, ThrowOnError> => (options?.client ?? client).post<PostMicTestResponses, PostMicTestErrors, ThrowOnError>({ url: '/api/mic-test', ...options });
+export const postMicTest = <ThrowOnError extends boolean = false>(options?: Options<PostMicTestData, ThrowOnError>): RequestResult<PostMicTestResponses, PostMicTestErrors, ThrowOnError> => (options?.client ?? client).post<PostMicTestResponses, PostMicTestErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/mic-test',
+    ...options
+});
 
 /**
  * Post End
  *
  * End the Sieste, during its countdown or after, or the silent watch, and give the state.
  *
- * Refused (409, with the reason in ``code``) in maintenance, or when nothing was launched. Not authenticated yet: the
- * device key of the paired phones arrives with lot 8.
+ * Refused (409, with the reason in ``code``) in maintenance, or when nothing was launched.
  */
-export const postEnd = <ThrowOnError extends boolean = false>(options?: Options<PostEndData, ThrowOnError>): RequestResult<PostEndResponses, PostEndErrors, ThrowOnError> => (options?.client ?? client).post<PostEndResponses, PostEndErrors, ThrowOnError>({ url: '/api/modes/end', ...options });
+export const postEnd = <ThrowOnError extends boolean = false>(options?: Options<PostEndData, ThrowOnError>): RequestResult<PostEndResponses, PostEndErrors, ThrowOnError> => (options?.client ?? client).post<PostEndResponses, PostEndErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/modes/end',
+    ...options
+});
 
 /**
  * Post Sieste
@@ -84,10 +110,14 @@ export const postEnd = <ThrowOnError extends boolean = false>(options?: Options<
  * Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.
  *
  * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not
- * working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422). Not
- * authenticated yet: the device key of the paired phones arrives with lot 8.
+ * working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).
  */
 export const postSieste = <ThrowOnError extends boolean = false>(options: Options<PostSiesteData, ThrowOnError>): RequestResult<PostSiesteResponses, PostSiesteErrors, ThrowOnError> => (options.client ?? client).post<PostSiesteResponses, PostSiesteErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
     url: '/api/modes/sieste',
     ...options,
     headers: {
@@ -102,21 +132,88 @@ export const postSieste = <ThrowOnError extends boolean = false>(options: Option
  * Launch the silent watch and give the state.
  *
  * Refused (409, with the reason in ``code``) in maintenance, when it is already running, or when nobody can receive
- * the notifications. It does not depend on the micro. Not authenticated yet: the device key of the paired phones
- * arrives with lot 8.
+ * the notifications. It does not depend on the micro.
  */
-export const postSilent = <ThrowOnError extends boolean = false>(options?: Options<PostSilentData, ThrowOnError>): RequestResult<PostSilentResponses, PostSilentErrors, ThrowOnError> => (options?.client ?? client).post<PostSilentResponses, PostSilentErrors, ThrowOnError>({ url: '/api/modes/silent', ...options });
+export const postSilent = <ThrowOnError extends boolean = false>(options?: Options<PostSilentData, ThrowOnError>): RequestResult<PostSilentResponses, PostSilentErrors, ThrowOnError> => (options?.client ?? client).post<PostSilentResponses, PostSilentErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/modes/silent',
+    ...options
+});
+
+/**
+ * Get Nest
+ *
+ * Give the nest, its people, and who the calling device is.
+ */
+export const getNest = <ThrowOnError extends boolean = false>(options?: Options<GetNestData, ThrowOnError>): RequestResult<GetNestResponses, GetNestErrors, ThrowOnError> => (options?.client ?? client).get<GetNestResponses, GetNestErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/nest',
+    ...options
+});
+
+/**
+ * Patch Nest
+ *
+ * Rename the nest or change its security code, for the super admin only (403, ``admin_only``).
+ *
+ * A new code needs the current one: a wrong one is refused (409, ``wrong_security_code``), and after too many the
+ * device waits (429).
+ */
+export const patchNest = <ThrowOnError extends boolean = false>(options: Options<PatchNestData, ThrowOnError>): RequestResult<PatchNestResponses, PatchNestErrors, ThrowOnError> => (options.client ?? client).patch<PatchNestResponses, PatchNestErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/nest',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Post Invitation
+ *
+ * Invite a new device; the previous invitation of the calling device is cancelled.
+ */
+export const postInvitation = <ThrowOnError extends boolean = false>(options: Options<PostInvitationData, ThrowOnError>): RequestResult<PostInvitationResponses, PostInvitationErrors, ThrowOnError> => (options.client ?? client).post<PostInvitationResponses, PostInvitationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/nest/invitations',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Register Subscription
  *
- * Register the push subscription of a phone (201), or refresh the one it already has (200).
+ * Register the push subscription of the calling device (201), or refresh the one it already has (200).
  *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8. The endpoint must be the address of
- * a known push service, the keys must be usable to encrypt a message, and the name must not be blank (422 otherwise);
- * the answer never repeats the endpoint, since it identifies the phone.
+ * The endpoint must be the address of a known push service and the keys must be usable to encrypt a message (422
+ * otherwise); the answer never repeats the endpoint, since it identifies the device.
  */
 export const registerSubscription = <ThrowOnError extends boolean = false>(options: Options<RegisterSubscriptionData, ThrowOnError>): RequestResult<RegisterSubscriptionResponses, unknown, ThrowOnError> => (options.client ?? client).post<RegisterSubscriptionResponses, unknown, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
     url: '/api/notifications/subscriptions',
     ...options,
     headers: {
@@ -130,38 +227,128 @@ export const registerSubscription = <ThrowOnError extends boolean = false>(optio
  *
  * Queue a test notification for every phone with a valid subscription, recipient of the alerts or not.
  *
- * A tablet that skipped the alerts can still check that its notifications work. Not authenticated yet: the device key
- * of the paired phones arrives with lot 8.
+ * A tablet that skipped the alerts can still check that its notifications work.
  */
-export const queueTestNotification = <ThrowOnError extends boolean = false>(options?: Options<QueueTestNotificationData, ThrowOnError>): RequestResult<QueueTestNotificationResponses, unknown, ThrowOnError> => (options?.client ?? client).post<QueueTestNotificationResponses, unknown, ThrowOnError>({ url: '/api/notifications/test', ...options });
+export const queueTestNotification = <ThrowOnError extends boolean = false>(options?: Options<QueueTestNotificationData, ThrowOnError>): RequestResult<QueueTestNotificationResponses, unknown, ThrowOnError> => (options?.client ?? client).post<QueueTestNotificationResponses, unknown, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/notifications/test',
+    ...options
+});
 
 /**
  * Get Vapid Key
  *
  * Give the public VAPID key a phone needs to subscribe; the key is created on first use.
- *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
  */
-export const getVapidKey = <ThrowOnError extends boolean = false>(options?: Options<GetVapidKeyData, ThrowOnError>): RequestResult<GetVapidKeyResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetVapidKeyResponses, unknown, ThrowOnError>({ url: '/api/notifications/vapid-key', ...options });
+export const getVapidKey = <ThrowOnError extends boolean = false>(options?: Options<GetVapidKeyData, ThrowOnError>): RequestResult<GetVapidKeyResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetVapidKeyResponses, unknown, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/notifications/vapid-key',
+    ...options
+});
+
+/**
+ * Get Pairing
+ *
+ * Say whether a nest exists, and nothing else about it.
+ */
+export const getPairing = <ThrowOnError extends boolean = false>(options?: Options<GetPairingData, ThrowOnError>): RequestResult<GetPairingResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetPairingResponses, unknown, ThrowOnError>({ url: '/api/pairing', ...options });
+
+/**
+ * Post Join
+ *
+ * Join the nest with an invitation (409 ``nest_full`` if the last place was taken).
+ */
+export const postJoin = <ThrowOnError extends boolean = false>(options: Options<PostJoinData, ThrowOnError>): RequestResult<PostJoinResponses, PostJoinErrors, ThrowOnError> => (options.client ?? client).post<PostJoinResponses, PostJoinErrors, ThrowOnError>({
+    url: '/api/pairing/join',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Post Nest
+ *
+ * Create the nest with the code of the label (409 ``nest_exists`` once there is one).
+ */
+export const postNest = <ThrowOnError extends boolean = false>(options: Options<PostNestData, ThrowOnError>): RequestResult<PostNestResponses, PostNestErrors, ThrowOnError> => (options.client ?? client).post<PostNestResponses, PostNestErrors, ThrowOnError>({
+    url: '/api/pairing/nest',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Post Recover
+ *
+ * Bring the super admin back with the code of the label and the security code.
+ */
+export const postRecover = <ThrowOnError extends boolean = false>(options: Options<PostRecoverData, ThrowOnError>): RequestResult<PostRecoverResponses, PostRecoverErrors, ThrowOnError> => (options.client ?? client).post<PostRecoverResponses, PostRecoverErrors, ThrowOnError>({
+    url: '/api/pairing/recover',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * List Phones
  *
  * Give the phones of the parents, by identifier, with whether each receives the alerts.
- *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
  */
-export const listPhones = <ThrowOnError extends boolean = false>(options?: Options<ListPhonesData, ThrowOnError>): RequestResult<ListPhonesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListPhonesResponses, unknown, ThrowOnError>({ url: '/api/phones', ...options });
+export const listPhones = <ThrowOnError extends boolean = false>(options?: Options<ListPhonesData, ThrowOnError>): RequestResult<ListPhonesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListPhonesResponses, unknown, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/phones',
+    ...options
+});
+
+/**
+ * Take Phone Alerts
+ *
+ * Make the calling device the only recipient of the alerts (« Je prends les alertes »), and give all the phones.
+ *
+ * Refused in service (409, ``last_recipient``) to a device that cannot be reached while another recipient can.
+ */
+export const takePhoneAlerts = <ThrowOnError extends boolean = false>(options?: Options<TakePhoneAlertsData, ThrowOnError>): RequestResult<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError> => (options?.client ?? client).post<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/phones/take-alerts',
+    ...options
+});
 
 /**
  * Patch Phone
  *
- * Turn the alerts of a phone on or off; no change if it is already so (200).
+ * Rename a device or turn its alerts on or off; what is absent or already so is left alone (200).
  *
- * Muting the last recipient while the babyphone is in service is refused (409, ``last_recipient``). Not
- * authenticated yet: the device key of the paired phones arrives with lot 8.
+ * Muting the last reachable recipient in service is refused (409, ``last_recipient``), and renaming
+ * the device of another person too (403, ``admin_only``).
  */
 export const patchPhone = <ThrowOnError extends boolean = false>(options: Options<PatchPhoneData, ThrowOnError>): RequestResult<PatchPhoneResponses, PatchPhoneErrors, ThrowOnError> => (options.client ?? client).patch<PatchPhoneResponses, PatchPhoneErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
     url: '/api/phones/{phone_id}',
     ...options,
     headers: {
@@ -171,22 +358,42 @@ export const patchPhone = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
- * Take Phone Alerts
+ * Post Phone Removal
  *
- * Make this phone the only recipient of the alerts (« Je prends les alertes »), and give all the phones.
+ * Remove a device from the nest and cut what it has open: its state stream and its live.
  *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
+ * A member gives the security code to remove the device of another person: a wrong one is refused (409,
+ * ``wrong_security_code``), and after too many the device waits (429). Never the last device of the super admin (409,
+ * ``last_admin_device``), nor, in service, the last reachable recipient of the alerts (409, ``last_recipient``).
  */
-export const takePhoneAlerts = <ThrowOnError extends boolean = false>(options: Options<TakePhoneAlertsData, ThrowOnError>): RequestResult<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError> => (options.client ?? client).post<TakePhoneAlertsResponses, TakePhoneAlertsErrors, ThrowOnError>({ url: '/api/phones/{phone_id}/take-alerts', ...options });
+export const postPhoneRemoval = <ThrowOnError extends boolean = false>(options: Options<PostPhoneRemovalData, ThrowOnError>): RequestResult<PostPhoneRemovalResponses, PostPhoneRemovalErrors, ThrowOnError> => (options.client ?? client).post<PostPhoneRemovalResponses, PostPhoneRemovalErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/phones/{phone_id}/remove',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Get Preferences
  *
  * Give the settings of the babyphone.
- *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
  */
-export const getPreferences = <ThrowOnError extends boolean = false>(options?: Options<GetPreferencesData, ThrowOnError>): RequestResult<GetPreferencesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetPreferencesResponses, unknown, ThrowOnError>({ url: '/api/preferences', ...options });
+export const getPreferences = <ThrowOnError extends boolean = false>(options?: Options<GetPreferencesData, ThrowOnError>): RequestResult<GetPreferencesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetPreferencesResponses, unknown, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/preferences',
+    ...options
+});
 
 /**
  * Patch Preferences
@@ -194,9 +401,14 @@ export const getPreferences = <ThrowOnError extends boolean = false>(options?: O
  * Change the settings that are given and keep the others; a value outside the bounds is refused (422).
  *
  * One INFO line in the log gives the settings whose value changed, with their new value; nothing is written when no
- * value differs. Not authenticated yet: the device key of the paired phones arrives with lot 8.
+ * value differs.
  */
 export const patchPreferences = <ThrowOnError extends boolean = false>(options: Options<PatchPreferencesData, ThrowOnError>): RequestResult<PatchPreferencesResponses, unknown, ThrowOnError> => (options.client ?? client).patch<PatchPreferencesResponses, unknown, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
     url: '/api/preferences',
     ...options,
     headers: {
@@ -210,9 +422,17 @@ export const patchPreferences = <ThrowOnError extends boolean = false>(options: 
  *
  * Give the whole state of the babyphone, once, read now: it shows what an action just did, never an older state.
  *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
+ * The cookie of the device key is set again, so that its year starts over each time the app is opened.
  */
-export const getState = <ThrowOnError extends boolean = false>(options?: Options<GetStateData, ThrowOnError>): RequestResult<GetStateResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetStateResponses, unknown, ThrowOnError>({ url: '/api/state', ...options });
+export const getState = <ThrowOnError extends boolean = false>(options?: Options<GetStateData, ThrowOnError>): RequestResult<GetStateResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetStateResponses, unknown, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/state',
+    ...options
+});
 
 /**
  * Stream State
@@ -221,8 +441,14 @@ export const getState = <ThrowOnError extends boolean = false>(options?: Options
  *
  * The durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the
  * loop is late), and do not count as a change: the app counts them down by itself between two events. A phone that
- * leaves ends the stream, which holds nothing to clean.
- *
- * Not authenticated yet: the device key of the paired phones arrives with lot 8.
+ * leaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.
  */
-export const streamState = <ThrowOnError extends boolean = false>(options?: Options<StreamStateData, ThrowOnError, StreamStateResponse>): Promise<ServerSentEventsResult<StreamStateResponses>> => (options?.client ?? client).sse.get<StreamStateResponses, unknown, ThrowOnError>({ url: '/api/state/events', ...options });
+export const streamState = <ThrowOnError extends boolean = false>(options?: Options<StreamStateData, ThrowOnError, StreamStateResponse>): Promise<ServerSentEventsResult<StreamStateResponses>> => (options?.client ?? client).sse.get<StreamStateResponses, unknown, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/state/events',
+    ...options
+});

@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getVapidKeyOptions } from "../api/generated/@tanstack/react-query.gen";
-import { setPhoneId } from "../device/identity.ts";
+import { setSubscribed } from "../device/identity.ts";
 import type { Platform } from "../device/platform.ts";
 import { useFakeApi } from "../test/fakeApi.ts";
-import { fakeSubscription, makeFakePush, type FakePushOptions, pushRoutes, VAPID_KEY } from "../test/fakePush.ts";
+import { makeFakePush, type FakePushOptions, pushRoutes, VAPID_KEY } from "../test/fakePush.ts";
 import { NotificationsPanel } from "./NotificationsPanel.tsx";
 
 const DESKTOP: Platform = { kind: "desktop", installed: false, iosNotInstalled: false };
@@ -31,7 +31,7 @@ function renderPanel(
   const onEnabled = vi.fn();
   render(
     <QueryClientProvider client={push.queryClient}>
-      <NotificationsPanel name="Salon" platform={platform} env={push.env} onEnabled={onEnabled} />
+      <NotificationsPanel platform={platform} env={push.env} onEnabled={onEnabled} />
     </QueryClientProvider>,
   );
   return { ...push, onEnabled };
@@ -99,13 +99,13 @@ describe("NotificationsPanel", () => {
     expect(screen.getByRole("button", { name: "Activer" })).toBeDisabled();
   });
 
-  it("shows the notifications as on when the device already has the permission and an id", () => {
+  it("shows the notifications as on when the device already has the permission and is registered", () => {
     // GIVEN a device that was set up before
     const push = makeFakePush({ permission: "granted" });
-    setPhoneId(localStorage, 3);
+    setSubscribed(localStorage);
     render(
       <QueryClientProvider client={push.queryClient}>
-        <NotificationsPanel name="Salon" platform={DESKTOP} env={push.env} />
+        <NotificationsPanel platform={DESKTOP} env={push.env} />
       </QueryClientProvider>,
     );
 
@@ -114,7 +114,7 @@ describe("NotificationsPanel", () => {
     expect(screen.getByRole("button", { name: "Envoyer un test" })).toBeInTheDocument();
   });
 
-  it("offers to enable again when the permission is granted and the babyphone never gave an id", () => {
+  it("offers to enable again when the permission is granted and the babyphone never had its subscription", () => {
     // GIVEN a browser that allowed the notifications, on a device that never registered
     renderPanel({ permission: "granted" });
 
@@ -198,25 +198,6 @@ describe("NotificationsPanel", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(message);
     expect(screen.getByRole("button", { name: "Activer" })).toBeEnabled();
-  });
-
-  it("registers the name it is given", async () => {
-    // GIVEN a babyphone that records the registration
-    let body: unknown;
-    renderPanel({ existing: fakeSubscription() }, DESKTOP, {
-      ...pushRoutes(),
-      "POST /api/notifications/subscriptions": async (request) => {
-        body = await request.json();
-        return Response.json({ phone_id: 2, receives_alerts: true }, { status: 201 });
-      },
-    });
-
-    // WHEN the parent taps "Activer"
-    fireEvent.click(screen.getByRole("button", { name: "Activer" }));
-    await screen.findByText(/sont activées/);
-
-    // THEN the babyphone got the name of the panel
-    expect(body).toMatchObject({ name: "Salon" });
   });
 });
 
@@ -314,10 +295,10 @@ describe("NotificationsPanel, the test notification", () => {
     // eslint-disable-next-line react-hooks/rules-of-hooks -- test helper, not a hook
     useFakeApi({ "POST /api/notifications/test": testRoute });
     const push = makeFakePush({ permission: "granted" });
-    setPhoneId(localStorage, 3);
+    setSubscribed(localStorage);
     render(
       <QueryClientProvider client={push.queryClient}>
-        <NotificationsPanel name="Salon" platform={DESKTOP} env={push.env} />
+        <NotificationsPanel platform={DESKTOP} env={push.env} />
       </QueryClientProvider>,
     );
   }

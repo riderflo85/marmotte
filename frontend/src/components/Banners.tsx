@@ -6,7 +6,7 @@ import type { StateOut } from "../api/generated";
 import { ALARM_MESSAGE } from "../connection/diagnosis.ts";
 import { useAlarm } from "../connection/hooks.ts";
 import { appUpdate, useAppUpdateWaiting } from "../pwa/update.ts";
-import { useBabyphoneState } from "../state/hooks.ts";
+import { useBabyphoneState, usePairing } from "../state/hooks.ts";
 import { modeChangeText } from "../state/modeChange.ts";
 import { isOwnModeChange } from "../state/ownActions.ts";
 import styles from "./Banners.module.css";
@@ -117,13 +117,19 @@ function UpdateBanner() {
  * - a new version of the app that waits;
  * - the reminder that the notifications are off, on the state (`/`) only: a discreet line that stays there, and does
  *   not follow a parent who chose "later" to the live or to the other screens.
+ *
+ * A removed device (`usePairing`) has only the new version: nothing is cut, nothing rings.
  */
 export function Banners() {
   const liveShown = useLiveViewShown();
   const updateWaiting = useAppUpdateWaiting();
+  const removed = usePairing() === "unpaired";
   // The path of the current location, read from the state of the router.
   // https://tanstack.com/router/latest/docs/framework/react/api/router/useRouterStateHook
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (removed) {
+    return updateWaiting ? <UpdateBanner /> : null;
+  }
   return (
     <>
       <AlarmBanner />

@@ -51,16 +51,17 @@ def enqueue(
     notification_id: UUID | None = None,
     to: Sequence[Phone] | None = None,
     phone_name: str | None = None,
+    days: int | None = None,
 ) -> Notification:
     """Write a notification and a pending delivery for each valid subscription of its recipients, in one transaction.
 
     The recipients are the phones ``to``, or ``recipients()`` without it, frozen now: a phone added later gets nothing.
     A ``notification_id`` already queued (a replayed alert) returns that notification as it is, and writes nothing.
     Without any recipient, the notification is still written, as a trace, and a warning goes to the log.
-    ``phone_name`` names the phone that lost its subscription, for ``SUBSCRIPTION_INVALID``.
+    ``phone_name`` and ``days`` go into the texts that need them (see ``notification_content``).
     """
     now = timezone.now() if now is None else now
-    content = notification_content(kind, event_at, phone_name=phone_name)
+    content = notification_content(kind, event_at, phone_name=phone_name, days=days)
     with transaction.atomic():
         if notification_id is not None:
             replayed = Notification.objects.filter(pk=notification_id).first()

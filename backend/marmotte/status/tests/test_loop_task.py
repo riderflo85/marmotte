@@ -16,6 +16,7 @@ from marmotte.naming.tests.fakes import FakeDns
 from marmotte.naming.utils.certificate import Certificate
 from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.name_watch import NameWatcher
+from marmotte.nest.utils.button_watch import ResetButtonWatcher
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.schemas import StateOut
 from marmotte.status.tests.fakes import FakeBootClock
@@ -395,6 +396,41 @@ class TestStartAndStopWebLoop:
         assert go2rtc.running_at_close.isdisjoint({"web-loop", "camera-watcher"})
         assert go2rtc.queries_after_close == 0
 
+    @pytest.mark.parametrize("second_service", [False, True])
+    def test_the_reset_button_is_read_only_with_the_lock(self, settings: Settings, second_service: bool) -> None:
+        """The button is watched as long as the loop runs here; a second web service never reads nor erases."""
+        # GIVEN
+        runtime = install_runtime()
+        reads: list[None] = []
+
+        async def reset() -> None:
+            raise AssertionError("never pressed")
+
+        runtime.reset_button = ResetButtonWatcher(lambda: reads.append(None) or False, reset)
+        other = LoopLock(settings.RUN_DIR / "web.lock")
+        if second_service:
+            assert other.acquire()
+
+        async def scenario() -> set[str]:
+            await start_web_loop()
+            try:
+                if second_service:
+                    await asyncio.sleep(10 * EVERY_S)
+                else:
+                    await _wait_until(lambda: bool(reads))
+                return {task.get_name() for task in asyncio.all_tasks()}
+            finally:
+                await stop_web_loop()
+
+        # WHEN
+        try:
+            running = asyncio.run(scenario())
+        finally:
+            other.release()
+        # THEN
+        assert "reset-button" in running
+        assert bool(reads) is not second_service
+
     def test_every_watcher_is_closed_even_if_one_fails(self, caplog: pytest.LogCaptureFixture) -> None:
         """Each watcher runs as a task of its own; a stop closes them all, even when closing one fails."""
         # GIVEN
@@ -480,7 +516,7 @@ class TestStartAndStopWebLoop:
         assert go2rtc.closed is True
 
     def test_without_a_watcher_only_the_loop_runs(self) -> None:
-        """A runtime with no camera watcher gets the loop of the web alone."""
+        """A runtime with no camera watcher gets the loop of the web, and the cutter of the lives."""
         # GIVEN
         runtime = install_runtime()
 
@@ -497,3 +533,4 @@ class TestStartAndStopWebLoop:
         # THEN
         assert "web-loop" in running
         assert "camera-watcher" not in running
+        assert "live-cutter" in running

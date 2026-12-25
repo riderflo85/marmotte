@@ -3,13 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanDeviceName,
   getDeviceName,
-  getPhoneId,
+  isPaired,
+  isSubscribed,
   isWelcomeDone,
   limitDeviceName,
   MAX_DEVICE_NAME_LENGTH,
-  PHONE_ID_KEY,
+  clearSubscribed,
   setDeviceName,
-  setPhoneId,
+  setPaired,
+  setSubscribed,
   setWelcomeDone,
   WELCOME_DONE_KEY,
 } from "./identity.ts";
@@ -27,46 +29,38 @@ describe("the identity of the device", () => {
   it("stores and reads each key", () => {
     // GIVEN an empty storage
     // THEN nothing is known of the device
-    expect(getPhoneId(localStorage)).toBeNull();
+    expect(isSubscribed(localStorage)).toBe(false);
+    expect(isPaired(localStorage)).toBe(false);
     expect(getDeviceName(localStorage)).toBeNull();
     expect(isWelcomeDone(localStorage)).toBe(false);
 
-    // WHEN the phone id, the name and the end of the first launch are stored
-    setPhoneId(localStorage, 7);
+    // WHEN the registration, the pairing, the name and the end of the first launch are stored
+    setSubscribed(localStorage);
+    setPaired(localStorage);
     setDeviceName(localStorage, "Salon");
     setWelcomeDone(localStorage);
 
     // THEN each one is read back, under its own key
-    expect(getPhoneId(localStorage)).toBe(7);
+    expect(isSubscribed(localStorage)).toBe(true);
+    expect(isPaired(localStorage)).toBe(true);
     expect(getDeviceName(localStorage)).toBe("Salon");
     expect(isWelcomeDone(localStorage)).toBe(true);
-    expect(localStorage.getItem("marmotte.phoneId")).toBe("7");
+    expect(localStorage.getItem("marmotte.subscribed")).toBe("true");
+    expect(localStorage.getItem("marmotte.paired")).toBe("true");
     expect(localStorage.getItem("marmotte.deviceName")).toBe("Salon");
     expect(localStorage.getItem("marmotte.welcomeDone")).toBe("true");
   });
 
-  it("replaces the phone id when the babyphone gives another one", () => {
-    // GIVEN a stored phone id
-    setPhoneId(localStorage, 7);
+  it("forgets the registration", () => {
+    // GIVEN a registered device
+    setSubscribed(localStorage);
 
-    // WHEN another one is stored
-    setPhoneId(localStorage, 12);
+    // WHEN the registration is forgotten
+    clearSubscribed(localStorage);
 
-    // THEN the last one is kept
-    expect(getPhoneId(localStorage)).toBe(12);
+    // THEN
+    expect(isSubscribed(localStorage)).toBe(false);
   });
-
-  it.each([["abc"], [""], ["1.5"], ["-3"], ["0"]])(
-    "a stored phone id that is not an identifier is ignored: %j",
-    (raw) => {
-      // GIVEN a phone id that nobody could have stored
-      localStorage.setItem(PHONE_ID_KEY, raw);
-
-      // WHEN it is read
-      // THEN it is unknown
-      expect(getPhoneId(localStorage)).toBeNull();
-    },
-  );
 
   it("an end of the first launch other than the one stored is not the end", () => {
     // GIVEN a marker with another value
@@ -89,10 +83,10 @@ describe("the identity of the device", () => {
 
     // WHEN the identity is read and written
     // THEN nothing is thrown: the device is just unknown
-    expect(getPhoneId(localStorage)).toBeNull();
+    expect(isSubscribed(localStorage)).toBe(false);
     expect(getDeviceName(localStorage)).toBeNull();
     expect(isWelcomeDone(localStorage)).toBe(false);
-    expect(() => setPhoneId(localStorage, 3)).not.toThrow();
+    expect(() => setSubscribed(localStorage)).not.toThrow();
     expect(() => setDeviceName(localStorage, "Salon")).not.toThrow();
     expect(() => setWelcomeDone(localStorage)).not.toThrow();
     // AND each failure is logged for the developer

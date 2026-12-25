@@ -68,6 +68,32 @@ export const ComponentStatus = {
 export type ComponentStatus = typeof ComponentStatus[keyof typeof ComponentStatus];
 
 /**
+ * CreateNestIn
+ */
+export type CreateNestIn = {
+    /**
+     * Device Name
+     */
+    device_name: string;
+    /**
+     * Label Code
+     */
+    label_code: string;
+    /**
+     * Nest Name
+     */
+    nest_name: string;
+    /**
+     * Person Name
+     */
+    person_name: string;
+    /**
+     * Security Code
+     */
+    security_code: string;
+};
+
+/**
  * DayNight
  *
  * Position of the IR-cut filter of the camera, chosen by the parents.
@@ -95,6 +121,18 @@ export type ErrorOut = {
      * Detail
      */
     detail: string;
+    /**
+     * Phone Name
+     */
+    phone_name?: string | null;
+    /**
+     * Retry After S
+     */
+    retry_after_s?: number | null;
+    /**
+     * Suggested Name
+     */
+    suggested_name?: string | null;
 };
 
 /**
@@ -109,6 +147,64 @@ export type HealthOut = {
      * Version
      */
     version: string;
+};
+
+/**
+ * InvitationIn
+ */
+export type InvitationIn = {
+    /**
+     * Person Id
+     */
+    person_id?: number | null;
+    /**
+     * Person Name
+     */
+    person_name?: string | null;
+    /**
+     * Replaces Id
+     */
+    replaces_id?: number | null;
+};
+
+/**
+ * InvitationOut
+ */
+export type InvitationOut = {
+    /**
+     * App Url
+     */
+    app_url: string;
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Expires In S
+     */
+    expires_in_s: number;
+};
+
+/**
+ * JoinNestIn
+ */
+export type JoinNestIn = {
+    /**
+     * Device Name
+     */
+    device_name: string;
+    /**
+     * Invitation Code
+     */
+    invitation_code: string;
+    /**
+     * Nest Name
+     */
+    nest_name: string;
+    /**
+     * Security Code
+     */
+    security_code: string;
 };
 
 /**
@@ -218,10 +314,96 @@ export const Mode = {
 export type Mode = typeof Mode[keyof typeof Mode];
 
 /**
+ * NestOut
+ */
+export type NestOut = {
+    /**
+     * Is Admin
+     */
+    is_admin: boolean;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * People
+     */
+    people: Array<PersonOut>;
+    /**
+     * Person Id
+     */
+    person_id: number;
+    /**
+     * Phone Id
+     */
+    phone_id: number;
+};
+
+/**
+ * NestPatchIn
+ */
+export type NestPatchIn = {
+    /**
+     * Current Security Code
+     */
+    current_security_code?: string | null;
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Security Code
+     */
+    security_code?: string | null;
+};
+
+/**
  * NetworkOut
  */
 export type NetworkOut = {
     status: ComponentStatus;
+};
+
+/**
+ * PairedOut
+ */
+export type PairedOut = {
+    /**
+     * Phone Id
+     */
+    phone_id: number;
+    /**
+     * Receives Alerts
+     */
+    receives_alerts: boolean;
+};
+
+/**
+ * PairingOut
+ */
+export type PairingOut = {
+    /**
+     * Nest Exists
+     */
+    nest_exists: boolean;
+};
+
+/**
+ * PersonOut
+ */
+export type PersonOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Is Admin
+     */
+    is_admin: boolean;
+    /**
+     * Name
+     */
+    name: string;
 };
 
 /**
@@ -233,9 +415,17 @@ export type PhoneOut = {
      */
     id: number;
     /**
+     * Last Seen At
+     */
+    last_seen_at: string;
+    /**
      * Name
      */
     name: string;
+    /**
+     * Person Id
+     */
+    person_id: number;
     /**
      * Receives Alerts
      */
@@ -251,9 +441,23 @@ export type PhoneOut = {
  */
 export type PhonePatchIn = {
     /**
+     * Name
+     */
+    name?: string | null;
+    /**
      * Receives Alerts
      */
-    receives_alerts: boolean;
+    receives_alerts?: boolean | null;
+};
+
+/**
+ * PhoneRemoveIn
+ */
+export type PhoneRemoveIn = {
+    /**
+     * Security Code
+     */
+    security_code?: string | null;
 };
 
 /**
@@ -307,6 +511,24 @@ export type PreferencesPatchIn = {
 };
 
 /**
+ * RecoverAdminIn
+ */
+export type RecoverAdminIn = {
+    /**
+     * Device Name
+     */
+    device_name: string;
+    /**
+     * Label Code
+     */
+    label_code: string;
+    /**
+     * Security Code
+     */
+    security_code: string;
+};
+
+/**
  * RefusalCode
  *
  * Why an action asked by the parents is refused (the API answers with it, the app shows a text for it).
@@ -324,7 +546,17 @@ export const RefusalCode = {
     DETECTION_UNAVAILABLE: 'detection_unavailable',
     DETECTION_STARTING: 'detection_starting',
     CAMERA_NOT_FAILED: 'camera_not_failed',
-    LIVE_UNAVAILABLE: 'live_unavailable'
+    LIVE_UNAVAILABLE: 'live_unavailable',
+    NOT_PAIRED: 'not_paired',
+    CROSS_SITE: 'cross_site',
+    ADMIN_ONLY: 'admin_only',
+    TOO_MANY_ATTEMPTS: 'too_many_attempts',
+    PAIRING_REFUSED: 'pairing_refused',
+    NEST_EXISTS: 'nest_exists',
+    NEST_FULL: 'nest_full',
+    NAME_TAKEN: 'name_taken',
+    LAST_ADMIN_DEVICE: 'last_admin_device',
+    WRONG_SECURITY_CODE: 'wrong_security_code'
 } as const;
 
 /**
@@ -425,7 +657,7 @@ export type StateOut = {
 /**
  * SubscriptionIn
  *
- * What ``PushSubscription.toJSON()`` gives in the browser, plus the name of the phone.
+ * What ``PushSubscription.toJSON()`` gives in the browser.
  */
 export type SubscriptionIn = {
     /**
@@ -433,10 +665,6 @@ export type SubscriptionIn = {
      */
     endpoint: string;
     keys: SubscriptionKeysIn;
-    /**
-     * Name
-     */
-    name: string;
 };
 
 /**
@@ -540,6 +768,10 @@ export type PostOfferData = {
 };
 
 export type PostOfferErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
     /**
      * Service Unavailable
      */
@@ -661,6 +893,101 @@ export type PostSilentResponses = {
 
 export type PostSilentResponse = PostSilentResponses[keyof PostSilentResponses];
 
+export type GetNestData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/nest';
+};
+
+export type GetNestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+};
+
+export type GetNestError = GetNestErrors[keyof GetNestErrors];
+
+export type GetNestResponses = {
+    /**
+     * OK
+     */
+    200: NestOut;
+};
+
+export type GetNestResponse = GetNestResponses[keyof GetNestResponses];
+
+export type PatchNestData = {
+    body: NestPatchIn;
+    path?: never;
+    query?: never;
+    url: '/api/nest';
+};
+
+export type PatchNestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Forbidden
+     */
+    403: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorOut;
+};
+
+export type PatchNestError = PatchNestErrors[keyof PatchNestErrors];
+
+export type PatchNestResponses = {
+    /**
+     * OK
+     */
+    200: NestOut;
+};
+
+export type PatchNestResponse = PatchNestResponses[keyof PatchNestResponses];
+
+export type PostInvitationData = {
+    body: InvitationIn;
+    path?: never;
+    query?: never;
+    url: '/api/nest/invitations';
+};
+
+export type PostInvitationErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorOut;
+    /**
+     * Not Found
+     */
+    404: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+};
+
+export type PostInvitationError = PostInvitationErrors[keyof PostInvitationErrors];
+
+export type PostInvitationResponses = {
+    /**
+     * Created
+     */
+    201: InvitationOut;
+};
+
+export type PostInvitationResponse = PostInvitationResponses[keyof PostInvitationResponses];
+
 export type RegisterSubscriptionData = {
     body: SubscriptionIn;
     path?: never;
@@ -713,6 +1040,109 @@ export type GetVapidKeyResponses = {
 
 export type GetVapidKeyResponse = GetVapidKeyResponses[keyof GetVapidKeyResponses];
 
+export type GetPairingData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/pairing';
+};
+
+export type GetPairingResponses = {
+    /**
+     * OK
+     */
+    200: PairingOut;
+};
+
+export type GetPairingResponse = GetPairingResponses[keyof GetPairingResponses];
+
+export type PostJoinData = {
+    body: JoinNestIn;
+    path?: never;
+    query?: never;
+    url: '/api/pairing/join';
+};
+
+export type PostJoinErrors = {
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorOut;
+};
+
+export type PostJoinError = PostJoinErrors[keyof PostJoinErrors];
+
+export type PostJoinResponses = {
+    /**
+     * Created
+     */
+    201: PairedOut;
+};
+
+export type PostJoinResponse = PostJoinResponses[keyof PostJoinResponses];
+
+export type PostNestData = {
+    body: CreateNestIn;
+    path?: never;
+    query?: never;
+    url: '/api/pairing/nest';
+};
+
+export type PostNestErrors = {
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorOut;
+};
+
+export type PostNestError = PostNestErrors[keyof PostNestErrors];
+
+export type PostNestResponses = {
+    /**
+     * Created
+     */
+    201: PairedOut;
+};
+
+export type PostNestResponse = PostNestResponses[keyof PostNestResponses];
+
+export type PostRecoverData = {
+    body: RecoverAdminIn;
+    path?: never;
+    query?: never;
+    url: '/api/pairing/recover';
+};
+
+export type PostRecoverErrors = {
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorOut;
+};
+
+export type PostRecoverError = PostRecoverErrors[keyof PostRecoverErrors];
+
+export type PostRecoverResponses = {
+    /**
+     * Created
+     */
+    201: PairedOut;
+};
+
+export type PostRecoverResponse = PostRecoverResponses[keyof PostRecoverResponses];
+
 export type ListPhonesData = {
     body?: never;
     path?: never;
@@ -731,6 +1161,37 @@ export type ListPhonesResponses = {
 
 export type ListPhonesResponse = ListPhonesResponses[keyof ListPhonesResponses];
 
+export type TakePhoneAlertsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/phones/take-alerts';
+};
+
+export type TakePhoneAlertsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+};
+
+export type TakePhoneAlertsError = TakePhoneAlertsErrors[keyof TakePhoneAlertsErrors];
+
+export type TakePhoneAlertsResponses = {
+    /**
+     * Response
+     *
+     * OK
+     */
+    200: Array<PhoneOut>;
+};
+
+export type TakePhoneAlertsResponse = TakePhoneAlertsResponses[keyof TakePhoneAlertsResponses];
+
 export type PatchPhoneData = {
     body: PhonePatchIn;
     path: {
@@ -744,6 +1205,14 @@ export type PatchPhoneData = {
 };
 
 export type PatchPhoneErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Forbidden
+     */
+    403: ErrorOut;
     /**
      * Not Found
      */
@@ -765,8 +1234,8 @@ export type PatchPhoneResponses = {
 
 export type PatchPhoneResponse = PatchPhoneResponses[keyof PatchPhoneResponses];
 
-export type TakePhoneAlertsData = {
-    body?: never;
+export type PostPhoneRemovalData = {
+    body: PhoneRemoveIn;
     path: {
         /**
          * Phone Id
@@ -774,28 +1243,38 @@ export type TakePhoneAlertsData = {
         phone_id: number;
     };
     query?: never;
-    url: '/api/phones/{phone_id}/take-alerts';
+    url: '/api/phones/{phone_id}/remove';
 };
 
-export type TakePhoneAlertsErrors = {
+export type PostPhoneRemovalErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
     /**
      * Not Found
      */
     404: ErrorOut;
-};
-
-export type TakePhoneAlertsError = TakePhoneAlertsErrors[keyof TakePhoneAlertsErrors];
-
-export type TakePhoneAlertsResponses = {
     /**
-     * Response
-     *
-     * OK
+     * Conflict
      */
-    200: Array<PhoneOut>;
+    409: ErrorOut;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorOut;
 };
 
-export type TakePhoneAlertsResponse = TakePhoneAlertsResponses[keyof TakePhoneAlertsResponses];
+export type PostPhoneRemovalError = PostPhoneRemovalErrors[keyof PostPhoneRemovalErrors];
+
+export type PostPhoneRemovalResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type PostPhoneRemovalResponse = PostPhoneRemovalResponses[keyof PostPhoneRemovalResponses];
 
 export type GetPreferencesData = {
     body?: never;

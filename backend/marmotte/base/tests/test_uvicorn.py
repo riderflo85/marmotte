@@ -1,4 +1,5 @@
 import http.client
+import json
 import os
 import signal
 import socket
@@ -18,6 +19,8 @@ STOP_LIMIT_S = 6.0
 """Longest time the server may take to stop at SIGTERM with an open event stream: 3 s of grace, and the rest."""
 CONNECTION_TIMEOUT_S = 15.0
 """Longest silence of the connection of the test, in seconds: it never waits for ever."""
+DEVICE_KEY = "test-device-key"
+"""Key of the device the test pairs."""
 
 
 def _free_port() -> int:
@@ -47,6 +50,17 @@ def _migrate(env: dict[str, str]) -> None:
     subprocess.run(migrate, env=env, capture_output=True, check=True, timeout=120)
 
 
+def _pair_a_device(env: dict[str, str]) -> None:
+    """Write a device with the key ``DEVICE_KEY`` in the database of ``env``: the event stream requires one."""
+    code = (
+        "from marmotte.nest.models import Person; from marmotte.nest.utils.codes import hash_token; "
+        "from marmotte.phones.models import Phone; person = Person.objects.create(name='Parent A'); "
+        f"Phone.objects.create(name='iPhone', person=person, key_hash=hash_token('{DEVICE_KEY}'))"
+    )
+    shell = [sys.executable, "-m", "django", "shell", "--verbosity=0", "-c", code]
+    subprocess.run(shell, env=env, capture_output=True, check=True, timeout=120)
+
+
 def _answers(port: int, path: str) -> bool:
     """Whether the server on ``port`` answers ``GET path`` with a success."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
@@ -74,7 +88,7 @@ def _hold_events(port: int, first_line: list[bytes], opened: threading.Event) ->
     """Open the event stream, keep its first line, then read until the server closes the connection."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=CONNECTION_TIMEOUT_S)
     try:
-        connection.request("GET", "/api/state/events")
+        connection.request("GET", "/api/state/events", headers={"Cookie": f"marmotte-device={DEVICE_KEY}"})
         response = connection.getresponse()
         first_line.append(response.readline())
         opened.set()
@@ -88,12 +102,45 @@ def _hold_events(port: int, first_line: list[bytes], opened: threading.Event) ->
         opened.set()
 
 
+def _join_wrongly(port: int, address: str) -> int:
+    """Send a wrong entry as nginx would for a device at ``address``; give the status."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=CONNECTION_TIMEOUT_S)
+    body = {"nest_name": "Test burrow", "security_code": "x" * 8, "invitation_code": "222222", "device_name": "PC"}
+    headers = {"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", "X-Forwarded-For": address}
+    try:
+        connection.request("POST", "/api/pairing/join", json.dumps(body), headers)
+        return connection.getresponse().status
+    finally:
+        connection.close()
+
+
 class TestUvicorn:
+    def test_forwarded_addresses_are_counted_apart(self, tmp_path: Path) -> None:
+        """Behind nginx every request comes from 127.0.0.1: the forwarded address is the one that waits."""
+        # GIVEN
+        env = _env(tmp_path / "data")
+        _migrate(env)
+        port = _free_port()
+        log = tmp_path / "uvicorn.log"
+        command = [sys.executable, "-m", "uvicorn", "marmotte.asgi:application", "--port", str(port)]
+        with log.open("wb") as log_file, subprocess.Popen(command, env=env, stderr=log_file) as process:
+            try:
+                _wait_until_ready(process, port, log)
+                # WHEN
+                first = [_join_wrongly(port, "192.168.1.50") for _ in range(6)]
+                second = _join_wrongly(port, "192.168.1.51")
+            finally:
+                process.kill()
+        # THEN
+        assert first == [409] * 5 + [429], log.read_text(encoding="utf-8")
+        assert second == 409
+
     def test_stops_quickly_with_an_open_sse_connection(self, tmp_path: Path) -> None:
         """Uvicorn runs the loop, streams the state, and stops within seconds even with a phone still connected."""
         # GIVEN
         env = _env(tmp_path / "data")
         _migrate(env)
+        _pair_a_device(env)
         port = _free_port()
         log = tmp_path / "uvicorn.log"
         command = [

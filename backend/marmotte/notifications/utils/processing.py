@@ -49,6 +49,7 @@ from marmotte.notifications.utils.push import SendResult
 from marmotte.notifications.utils.push import send_or_retry
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.notifications.utils.queue import recipients
+from marmotte.phones.models import Phone
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +157,9 @@ def send_claimed(
     behind slow sends is not taken over meanwhile. A delivery whose claim no longer holds (taken over, finished,
     deleted) is not sent. ``SENT`` is always recorded, even after a takeover during the send: the push service took the
     message. Any other outcome is recorded only while the renewed claim still holds; otherwise the sender that took
-    over owns the delivery. An error raised by ``sender`` is logged and the delivery tried again, like a network error.
+    over owns the delivery. A refusal for an address the subscription no longer has gives up nothing: the delivery is
+    pending again, due now, for the new one, whatever the outcome returned. An error raised by ``sender`` is logged and
+    the delivery tried again, like a network error.
     """
     attempt = _send_and_record(delivery_id, sender, claimant, clock, claimed_at)
     if attempt is None:
@@ -238,16 +241,6 @@ def _send_and_record(
             _describe(delivery),
             result.error,
         )
-    if result.outcome == SendOutcome.FAILED:
-        if result.http_status is None:
-            # Refused here (endpoint, keys), before any request: the push service did not see the message.
-            logger.error(
-                "Message not sent, refused before any request, never sent again: %s %s",
-                _describe(delivery),
-                result.error,
-            )
-        else:
-            logger.error("Push service refused the message, never sent again: %s %s", _describe(delivery), result.error)
     recorded = _record(delivery, result, claimant, renewed_at, clock())
     if not recorded:
         logger.warning(
@@ -271,9 +264,26 @@ def _record(delivery: Delivery, result: SendResult, claimant: Claimant, claimed_
     held = Delivery.objects.filter(
         pk=delivery.pk, status=DeliveryStatus.SENDING, claimed_by=claimant, claimed_at=claimed_at
     )
+    # A push service that took the message had a live address: a success stands even if the row has changed since.
+    if result.outcome == SendOutcome.SENT:
+        return _record_sent(delivery, claimant, now, written)
+    with transaction.atomic():
+        # The row may have changed address during the send (the browser subscribed again), or the delivery moved to
+        # another row: the refusal is about the address the message was sent to, never about a newer one.
+        current = PushSubscription.objects.filter(deliveries__pk=delivery.pk).first()
+        if current is None or current.endpoint != delivery.subscription.endpoint:
+            moved = held.update(
+                status=DeliveryStatus.PENDING, claimed_by="", claimed_at=None, next_attempt_at=now, **written
+            )
+            if moved:
+                logger.warning(
+                    "Message not taken for a former address, the address changed: tried again with the new one: %s %s",
+                    _describe(delivery),
+                    result.error,
+                )
+            return bool(moved)
+        delivery.subscription = current
     match result.outcome:
-        case SendOutcome.SENT:
-            return _record_sent(delivery, claimant, now, written)
         case SendOutcome.RETRY:
             to_deadline_s = (delivery.notification.deadline_at - now).total_seconds()
             next_attempt_at = now + timedelta(seconds=retry_delay_s(attempt, result.retry_after_s, to_deadline_s))
@@ -289,9 +299,25 @@ def _record(delivery: Delivery, result: SendResult, claimant: Claimant, claimed_
         case SendOutcome.GONE:
             return _record_gone(held, delivery, result, now, written)
         case SendOutcome.FAILED:
-            return bool(held.update(status=DeliveryStatus.FAILED, **written))
+            given_up = False
+            try:
+                given_up = bool(held.update(status=DeliveryStatus.FAILED, **written))
+            finally:
+                # The reason of the refusal is logged even when the write raises.
+                _log_failed(delivery, result, given_up)
+            return given_up
         case _:
             assert_never(result.outcome)
+
+
+def _log_failed(delivery: Delivery, result: SendResult, given_up: bool) -> None:
+    """Log a refusal that is final; ``given_up`` says whether the delivery was marked so."""
+    fate = "never sent again" if given_up else "not marked as failed"
+    if result.http_status is None:
+        # Refused here (endpoint, keys), before any request: the push service did not see the message.
+        logger.error("Message not sent, refused before any request, %s: %s %s", fate, _describe(delivery), result.error)
+    else:
+        logger.error("Push service refused the message, %s: %s %s", fate, _describe(delivery), result.error)
 
 
 def _record_sent(delivery: Delivery, claimant: Claimant, now: datetime, written: dict[str, object]) -> bool:
@@ -337,7 +363,8 @@ def _record_gone(
         invalidated = PushSubscription.objects.filter(pk=delivery.subscription_id, invalid_at__isnull=True).update(
             invalid_at=now, invalid_reason=f"HTTP {result.http_status}"
         )
-        if not invalidated:
+        # A removed device has no app left to open: nobody is told (read now, it may have left during the send).
+        if not invalidated or not Phone.objects.filter(pk=delivery.subscription.phone_id).exists():
             return True
         others = recipients()
         enqueue(NotificationKind.SUBSCRIPTION_INVALID, now, now=now, to=others, phone_name=phone.name)

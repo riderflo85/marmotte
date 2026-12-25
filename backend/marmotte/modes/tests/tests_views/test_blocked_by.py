@@ -88,7 +88,7 @@ class TestBlockedByMatchesTheLaunches:
     @pytest.mark.parametrize(("situation", "sieste_blocked_by", "silent_blocked_by"), SITUATIONS)
     def test_sieste(
         self,
-        client: Client,
+        phone_client: Client,
         settings: Settings,
         situation: dict[str, Any],
         sieste_blocked_by: list[RefusalCode],
@@ -98,8 +98,8 @@ class TestBlockedByMatchesTheLaunches:
         # GIVEN
         _arrange(settings, **situation)
         # WHEN
-        listed = client.get("/api/state").json()["sieste_blocked_by"]
-        launch = client.post("/api/modes/sieste", {}, content_type=JSON)
+        listed = phone_client.get("/api/state").json()["sieste_blocked_by"]
+        launch = phone_client.post("/api/modes/sieste", {}, content_type=JSON)
         # THEN
         expected = (409, listed[0]) if listed else (200, None)
         assert listed == sieste_blocked_by
@@ -108,7 +108,7 @@ class TestBlockedByMatchesTheLaunches:
     @pytest.mark.parametrize(("situation", "sieste_blocked_by", "silent_blocked_by"), SITUATIONS)
     def test_silent(
         self,
-        client: Client,
+        phone_client: Client,
         settings: Settings,
         situation: dict[str, Any],
         sieste_blocked_by: list[RefusalCode],
@@ -118,8 +118,8 @@ class TestBlockedByMatchesTheLaunches:
         # GIVEN
         _arrange(settings, **situation)
         # WHEN
-        listed = client.get("/api/state").json()["silent_blocked_by"]
-        launch = client.post("/api/modes/silent")
+        listed = phone_client.get("/api/state").json()["silent_blocked_by"]
+        launch = phone_client.post("/api/modes/silent")
         # THEN
         expected = (409, listed[0]) if listed else (200, None)
         assert listed == silent_blocked_by

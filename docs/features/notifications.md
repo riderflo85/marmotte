@@ -1,6 +1,6 @@
 # Fonction : notifications Web Push
 
-Dernière vérification : 2026-12-02 · ff85aa9
+Dernière vérification : 2026-12-02 · ff85aa9 ; parties de l'appairage : 2026-12-24 · b5a7d2c
 
 ## Résumé
 
@@ -12,7 +12,9 @@ Le service de notifications est un intermédiaire de plus sur le chemin d'un ple
 
 Les textes sont écrits par le Pi : l'iPhone affiche un message Web Push **déclaratif** sans exécuter le code de l'app (D98). C'est pourquoi `.claude/rules/api.md` fait une exception à « les textes montrés aux parents viennent de l'app ». Le détail de la conception est dans `docs/plans/2026-11-26-lot-3-notifications-design.md` ; la spec de référence est la § 8.3 de `docs/technique/choix-techniques-et-architecture.md`.
 
-Ce que le lot 3 ne fait pas : l'appairage des téléphones (lot 8), l'affichage dans l'app et la grosse alerte sans destinataire valide (lot 6), les services systemd (lot 11). L'API des destinataires et la règle « au moins un en service » sont au lot 4 (`marmotte/phones/`, `docs/features/modes-et-etat.md`), qui met aussi en file les messages de mode et du micro. L'API de ce module n'est pas protégée avant le lot 8.
+Ce que le lot 3 ne fait pas : l'appairage des téléphones (lot 8), l'affichage dans l'app et la grosse alerte sans destinataire valide (lot 6), les services systemd (lot 11). L'API des destinataires et la règle « au moins un en service » sont au lot 4 (`marmotte/phones/`, `docs/features/modes-et-etat.md`), qui met aussi en file les messages de mode et du micro. L'API de ce module n'était pas protégée avant le lot 8.
+
+*Amendé le 2026-12-24 (lot 8)* : les appareils sont appairés (`docs/features/appairage.md`) : l'API demande la clé d'appareil, un abonnement se rattache à l'appareil qui appelle, et le service supprime à sa purge les appareils retirés. La détection et l'envoi ne passent pas par l'authentification.
 
 *Amendé le 2026-12-10 (construction du lot 6)* : l'app est écrite (`docs/features/app.md`). Elle affiche les destinataires et la grosse alerte quand aucun n'est valide, active les notifications d'un appareil (permission, abonnement, `POST /api/notifications/subscriptions`), envoie le test, et renvoie son abonnement à chaque ouverture. Le service worker de l'app (portée `/`) affiche les notifications sur Chrome et Firefox, met devant la fenêtre de l'app déjà ouverte et l'envoie sur `navigate`, ou en ouvre une ; sur iOS, le message déclaratif s'affiche sans lancer le service worker.
 
@@ -49,7 +51,7 @@ flowchart TD
 
 *Trois chemins mènent au push service : le service, le filet de la détection (par la base) et le dernier recours (sans la base).*
 
-Le module est découpé ainsi : `models/` (`PushSubscription`, `Notification`, `Delivery`), `utils/` (file, traitement, envoi, contenu, clé VAPID), `schemas/` et `views/` (l'API et la page de test), `service.py` et `__main__.py` (le service). Les téléphones sont dans le module `marmotte/phones/` (`Phone` : nom, `receives_alerts` ; les règles et l'API des destinataires du lot 4) ; le lot 8 y ajoutera l'appairage. `QueueSink` et `LastResort` (`marmotte/detection/`) sont le côté détection : ce sont les seuls fichiers de la détection qui importent Django, et la ligne de commande ne les charge que sans `--print`.
+Le module est découpé ainsi : `models/` (`PushSubscription`, `Notification`, `Delivery`), `utils/` (file, traitement, envoi, contenu, clé VAPID), `schemas/` et `views/` (l'API et la page de test), `service.py` et `__main__.py` (le service). Les téléphones sont dans le module `marmotte/phones/` (`Phone` : nom, `receives_alerts` ; les règles et l'API des destinataires du lot 4) ; le lot 8 a ajouté l'appairage (`marmotte/nest/`). `QueueSink` et `LastResort` (`marmotte/detection/`) sont le côté détection : ce sont les seuls fichiers de la détection qui importent Django, et la ligne de commande ne les charge que sans `--print`.
 
 Les trois programmes passent par l'ORM de Django, sur le même fichier `DATA_DIR/marmotte.sqlite3` (WAL, `transaction_mode` `IMMEDIATE`, attente de verrou de 5 s : `marmotte/settings/django/databases.py`). Aucun appel réseau n'a lieu dans une transaction.
 
@@ -175,8 +177,8 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 | `laugh` | Bébé rit | Entendu à 14:32 | `high` | 600 s | `/live` |
 | `scream` | Bébé crie | Entendu à 14:32 | `high` | 600 s | `/live` |
 | `recipient_removed` | Alertes coupées | Tu ne reçois plus les alertes du babyphone | `normal` | 86 400 s | `/` |
-| `subscription_invalid` | `<nom du téléphone>` ne reçoit plus les alertes | Ouvre Marmotte sur ce téléphone pour les réactiver | `normal` | 86 400 s | `/` |
-| `test` | Notification de test | Envoyée à 14:32 | `normal` | 86 400 s | `/push-test/` |
+| `subscription_invalid` | `<nom du téléphone>` ne reçoit plus les alertes | Ouvre Marmotte sur cet appareil pour activer les notifications | `normal` | 86 400 s | `/` |
+| `test` | Notification de test | Envoyée à 14:32 | `normal` | 86 400 s | `/` |
 | `sieste_started` | Sieste lancée | Alertes actives à 14:32 (la fin du compte à rebours) | `normal` | 86 400 s | `/` |
 | `silent_started` | Surveillance silencieuse | Alertes coupées depuis 14:32 | `normal` | 86 400 s | `/` |
 | `sieste_ended` | Sieste terminée | Plus d'alertes depuis 14:32 | `normal` | 86 400 s | `/` |
@@ -190,6 +192,13 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 | `certificate_late` | Certificat bientôt expiré | Laisse le babyphone branché sur un réseau qui a internet | `normal` | 86 400 s | `/` |
 | `certificate_expired` | Le certificat du babyphone a expiré | L'app ne peut plus s'y connecter | `high` | 86 400 s | `/` |
 | `name_not_updated` | Babyphone difficile à joindre | Son adresse a changé et n'a pas pu être mise à jour | `high` | 600 s | `/` |
+| `device_paired` | Nouvel appareil dans le nid | `<nom>` peut maintenant utiliser le babyphone | `normal` | 86 400 s | `/` |
+| `admin_recovered` | Le super admin a appairé un nouvel appareil | `<nom>` | `normal` | 86 400 s | `/` |
+| `device_removed` | Cet appareil a été retiré du nid | Il ne reçoit plus les alertes du babyphone | `normal` | 86 400 s | `/` |
+| `nest_erased` | Le nid a été effacé | Pour utiliser le babyphone, appaire de nouveau cet appareil | `normal` | 86 400 s | `/` |
+| `device_absent` | `<nom>` ne donne plus signe de vie | Marmotte n'y a pas été ouverte depuis N jours. Ouvre-la pour vérifier ses alertes. | `normal` | 86 400 s | `/` |
+
+*Amendé le 2026-12-24 (lot 8)* : un appareil remplacé reçoit `device_removed`, mis en file à son retrait. À l'entrée sur invitation, il ne reçoit que celui-là (pas `device_paired`) ; au retour du super admin, il reçoit aussi `admin_recovered`.
 
 *Amendé le 2026-12-20 (lot 7)* : les trois derniers types disent les pannes du certificat et du nom (`docs/features/nom-et-https.md`). Le web les met en file (`CertificateWatcher` et `NameWatcher`, dans un fil, car ils écrivent en base), aux mêmes destinataires que les alertes ; les textes sont provisoires (lot 12). Les deux du certificat partent au plus une fois par semaine chacun (la file garde 7 jours de notifications, ce qui évite de les redire après un redémarrage du web), celle du nom une fois par incident. Celle du nom ne se garde que 10 minutes chez Apple ou Google (`NAME_FAILED_TTL_S`) : sans internet elle ne part pas, et elle ne doit pas arriver une fois le problème réglé.
 
@@ -201,9 +210,9 @@ La clé privée est dans `DATA_DIR/vapid_private.pem` (droits 600), créée par 
 
 ### Destinataires et abonnements invalides
 
-- **Retirer un destinataire** (F-35) : `remove_recipient(phone)` passe `receives_alerts` à faux et met en file « Alertes coupées » pour ce seul téléphone, sans rien contrôler. Les règles sont dans `marmotte/phones/utils/recipients.py` (lot 4) : `set_receives_alerts()` ne fait rien pour un téléphone déjà dans l'état demandé, donc **retirer deux fois le même téléphone n'envoie qu'un « Alertes coupées »** ; elle refuse de retirer le dernier destinataire pendant que le babyphone est en service (409 `last_recipient`) ; remettre un téléphone met en file « Alertes activées » pour lui seul. `take_alerts()` (« Je prends les alertes », F-33) laisse ce téléphone seul destinataire et prévient les autres.
+- **Retirer un destinataire** (F-35) : `remove_recipient(phone)` passe `receives_alerts` à faux et met en file « Alertes coupées » pour ce seul téléphone, sans rien contrôler. Les règles sont dans `marmotte/phones/utils/recipients.py` (lot 4) : `set_receives_alerts()` ne fait rien pour un téléphone déjà dans l'état demandé, donc **retirer deux fois le même téléphone n'envoie qu'un « Alertes coupées »** ; elle refuse de retirer le dernier destinataire joignable (abonnement valide) pendant que le babyphone est en service (409 `last_recipient`) ; remettre un téléphone met en file « Alertes activées » pour lui seul. `take_alerts()` (« Je prends les alertes », F-33) laisse ce téléphone seul destinataire et prévient les autres.
 - **Abonnement mort** (F-37) : à un 404 ou 410, la livraison passe `gone`, l'abonnement reçoit `invalid_at` et `invalid_reason`, et les autres destinataires valides reçoivent « `<nom>` ne reçoit plus les alertes ». S'il n'en reste aucun, un avertissement va au journal. **Avec Apple, ce n'est pas garanti** : pour une app retirée de l'écran d'accueil, Apple a continué de répondre 201 (essai du 2026-11-30), donc aucun 410 et personne n'est prévenu (voir « Points d'attention »).
-- Un abonnement invalide redevient valide quand le téléphone renvoie **le même abonnement** (la même adresse). Une app supprimée puis réinstallée reçoit une nouvelle adresse : elle crée un nouveau `Phone`, et l'ancien abonnement reste invalide.
+- Un abonnement invalide redevient valide quand le téléphone renvoie **le même abonnement** (la même adresse). Une app supprimée puis réinstallée reçoit une nouvelle adresse : elle est à appairer de nouveau, comme un nouvel appareil, et l'invitation propose de remplacer l'ancien. *Amendé le 2026-12-24 (lot 8)* : un abonnement ne crée plus de `Phone` (voir `docs/features/appairage.md`, « Remplacer un appareil »).
 - Un abonnement n'est accepté que pour `*.push.apple.com`, `fcm.googleapis.com` ou `updates.push.services.mozilla.com`, en https sur le port 443 (`utils/endpoints.py`, une seule expression régulière sur l'adresse entière : un lecteur d'adresse et le client HTTP peuvent lire différemment une adresse tordue, et ce qui est contrôlé doit être exactement ce qui est appelé), et l'envoyeur le re-vérifie : sans cela, n'importe qui sur le réseau local ferait envoyer des requêtes par le Pi vers l'adresse de son choix. Les clés doivent être en base64url, comme `PushSubscription.toJSON()` les donne : `p256dh` de 65 octets, `auth` de 16 octets.
 
 ## Configuration & Utilisation
@@ -244,29 +253,29 @@ uv run python -m marmotte.detection --wav <fichier>      # la détection, alerte
 uv run uvicorn marmotte.asgi:application                 # l'API et, si réglée, la page de test
 ```
 
-L'API (sans protection jusqu'au lot 8), montée sous `/api/notifications/` :
+L'API, montée sous `/api/notifications/`, demande la clé d'un appareil appairé (`docs/features/appairage.md`) :
 
 | Route | Entrée | Sortie |
 |---|---|---|
 | `GET /vapid-key` | aucune | `public_key` (point P-256 non compressé, base64url) |
-| `POST /subscriptions` | `name`, `endpoint`, `keys` (`p256dh`, `auth`) | `phone_id`, `receives_alerts` ; 201 si nouveau, 200 si mis à jour, 422 si l'adresse, les clés ou le nom sont refusés |
-| `POST /test` | aucune | `notification_id`, `recipients` (nombre de téléphones ; 0 = personne ne la recevra) |
+| `POST /subscriptions` | `endpoint`, `keys` (`p256dh`, `auth`) | `phone_id`, `receives_alerts` de l'appareil qui appelle ; 201 au premier abonnement, 200 ensuite, 422 si l'adresse ou les clés sont refusées |
+| `POST /test` | aucune | `notification_id`, `recipients` (nombre d'appareils abonnés ; 0 = personne ne la recevra) |
 
-Un abonnement connu par son adresse met à jour les clés et le nom et le revalide ; sinon un `Phone` et son abonnement sont créés. Exemple (PC, serveur de dev sur le port 8000) :
+L'abonnement se rattache à l'appareil qui appelle ; renvoyé avec la même adresse, il est mis à jour et revalidé. Le premier met `receives_alerts` à vrai. Exemple (PC, serveur de dev sur le port 8000, avec le cookie de `docs/features/appairage.md`, « Appeler l'API à la main ») :
 
 ```bash
-curl --max-time 5 -X POST http://localhost:8000/api/notifications/test
+curl --max-time 5 -b /tmp/marmotte-cookie -X POST -H 'Sec-Fetch-Site: same-origin' http://localhost:8000/api/notifications/test
 ```
 
 ```json
 {"notification_id": "1ac110c8-999f-4919-b474-01f9ec0d1b49", "recipients": 0}
 ```
 
-La page de test (`MARMOTTE_PUSH_TEST_PAGE=true`) est servie hors de l'API : `/push-test/` (nom du téléphone, « Activer les notifications », « Envoyer un test »), `/push-test/manifest.webmanifest` (installable sur l'écran d'accueil de l'iPhone) et `/push-test/sw.js` (le service worker). HTML et JavaScript sont écrits à la main, sans outil de construction. Elle reste un outil de diagnostic après le lot 6. Procédure complète sur iPhone : `docs/runbooks/tester-les-notifications-sur-iphone.md`.
+La page de test (`MARMOTTE_PUSH_TEST_PAGE=true`) est servie hors de l'API : `/push-test/` (« Activer les notifications », « Envoyer un test »), `/push-test/manifest.webmanifest` (installable sur l'écran d'accueil de l'iPhone) et `/push-test/sw.js` (le service worker). HTML et JavaScript sont écrits à la main, sans outil de construction. Elle reste un outil de diagnostic après le lot 6. *Amendé le 2026-12-24 (lot 8)* : ses appels demandent un navigateur appairé : sur PC, appairer d'abord dans l'app (le cookie vaut pour les deux ports de `localhost`) ; sur iPhone, c'est une app à part, jamais appairée, et elle n'y marche plus. Procédure complète sur iPhone : `docs/runbooks/tester-les-notifications-sur-iphone.md`.
 
 ## Points d'attention
 
-- **F-37 n'est pas garanti avec Apple** (observé le 2026-11-30, iOS 27) : après la suppression de l'app de l'écran d'accueil, Apple a répondu 201 à trois tests envoyés sur environ 3 min, jamais 410. L'abonnement reste valide et l'autre téléphone n'est pas prévenu. C'est un comportement connu de WebKit (bug 249766). Avec Google (Chrome), le 410 reste attendu. Remède prévu au lot 8 (P45) : prévenir quand un téléphone destinataire ne s'est pas manifesté depuis longtemps ; l'app renvoie son abonnement à chaque ouverture, ce qui donne cette date.
+- **F-37 n'est pas garanti avec Apple** (observé le 2026-11-30, iOS 27) : après la suppression de l'app de l'écran d'accueil, Apple a répondu 201 à trois tests envoyés sur environ 3 min, jamais 410. L'abonnement reste valide et l'autre téléphone n'est pas prévenu. C'est un comportement connu de WebKit (bug 249766). Avec Google (Chrome), le 410 reste attendu. Remède prévu au lot 8 (P45) : prévenir quand un téléphone destinataire ne s'est pas manifesté depuis longtemps ; l'app renvoie son abonnement à chaque ouverture, ce qui donne cette date. *Amendé le 2026-12-24 (lot 8)* : c'est fait, au lancement d'une Sieste, après 7 jours (`docs/features/appairage.md`).
 - **Apple accepte l'identité VAPID** (essai du 2026-11-30) : pas de 403 `BadJwtToken` (signalé dans l'issue #175 de pywebpush) ; il n'y a donc pas lieu de garder l'en-tête VAPID une heure par push service. Cela reste à surveiller si Apple change.
 - **Pas d'Android réel** : le chemin de Google se teste avec Google Chrome sur le PC. Brave demande une option pour le push : utiliser Chrome.
 
@@ -275,8 +284,8 @@ La page de test (`MARMOTTE_PUSH_TEST_PAGE=true`) est servie hors de l'API : `/pu
 
   *Amendé le 2026-12-10 (construction du lot 6)* : `/live` existe : c'est une route de l'app, que le serveur sert par `index.html` (`marmotte.webapp` en 2026-12-10, nginx depuis le lot 7) et que l'app ouvre sur le live, quel que soit le mode. Une alerte touchée met devant la fenêtre de l'app déjà ouverte et l'envoie sur `/live` ; sans fenêtre, une nouvelle s'ouvre (`docs/features/app.md`). Le son du live après ce toucher, sur iPhone, est à confirmer à l'essai.
 - **L'heure du Pi peut être fausse au démarrage** (aucune horloge sauvegardée : après une longue extinction, l'heure est en retard jusqu'à la synchronisation NTP). Un jeton VAPID signé par une horloge en retard de plus de 12 h est refusé (403) ; en dessous, il est accepté. Le 403 est retenté et les tentatives s'étalent selon `BACKOFF_S`. Quand l'heure se synchronise et saute au-delà de l'échéance, la livraison dont les tentatives n'ont pas atteint l'échéance est **retardée, pas perdue** : elle est retentée aussitôt (règle « Fin de vie »). Le retard réel est le temps écoulé jusqu'à la synchronisation de l'horloge ; les heures ne sont que l'écart de l'horloge. Plus largement, la règle d'expiration ne borne le retard que tant qu'un envoyeur retente : si les deux s'arrêtent avant que les tentatives d'une livraison n'atteignent l'échéance (service arrêté et détection redémarrée, ou coupure de courant), la livraison n'expire pas, et l'alerte est envoyée une fois quand le service revient, peut-être en retard. Ce retard est assumé : mieux vaut une alerte tardive que pas d'alerte. Un saut d'horloge en arrière n'est pas traité : les livraisons dues attendent le rattrapage.
-- **Deux abonnements possibles avec `/push-test/`** (lot 6) : un appareil qui utilise la page de test en plus de l'app a deux abonnements, un par portée de service worker (`/` pour l'app, `/push-test/` pour la page), donc deux entrées dans Téléphones. Sans gravité : les données d'avant le lot 8 sont jetables. Le champ `help_text` de `Notification.navigate_path` cite encore `/push-test/` (entrée 28 du backlog).
-- **Données du lot 3 jetables** : sans appairage, chaque nouvel abonnement crée un `Phone`, et une app réinstallée (nouvelle adresse d'abonnement) laisse l'ancien téléphone, dont l'abonnement reste valide tant qu'Apple ne répond pas 410. Le runbook explique comment repartir d'une base vide.
+- **`/push-test/`** : un appareil n'a qu'un abonnement ; celui de la page remplace celui de l'app, que l'app rétablit à sa prochaine ouverture. Le champ `help_text` de `Notification.navigate_path` cite encore `/push-test/` (entrée 28 du backlog).
+- **Appareils d'avant le lot 8** : supprimés par la migration ; chaque appareil est à appairer.
 - **Le filet suit les alertes de son processus** : après un redémarrage de la détection, celles déjà écrites ne dépendent plus que du service. Une alerte envoyée par le dernier recours n'a aucune ligne en base.
 - **Délai d'arrêt** : `close()` borne l'attente à 15 s, mais attend ensuite ses fils ; le délai d'arrêt de systemd (lot 11) devra en tenir compte.
 - **Un envoi lent retarde le tour suivant du service** (jusqu'à 8 s au total, connexion et réponse ensemble, DNS excepté ; un peu plus si le push service distille ses octets, voir « L'envoi ») ; le filet envoie alors les alertes.
@@ -293,7 +302,7 @@ Tout passe dans la CI de base avec `FakePushSender`, des horloges injectées et 
 
 Le test marqué `hardware` (`test_real_send` dans `marmotte/notifications/tests/test_push.py`) envoie une vraie notification : il lit un abonnement JSON dans `MARMOTTE_TEST_PUSH_SUBSCRIPTION`, fait avec la clé de `DATA_DIR`, et se saute sans elle.
 
-Recette à la main sans téléphone : lancer le service et le serveur de dev (réglages du PC ci-dessus), puis `curl --max-time 5 -X POST http://localhost:8000/api/notifications/test` rend `recipients: 0` ; avec un abonnement, la ligne `Push attempt … outcome=sent` apparaît dans le journal du service. Avec un vrai téléphone : le runbook.
+Recette à la main sans téléphone : lancer le service et le serveur de dev (réglages du PC ci-dessus), appairer `curl` (`docs/features/appairage.md`), puis la commande `POST /api/notifications/test` ci-dessus rend `recipients: 0` ; avec un abonnement, la ligne `Push attempt … outcome=sent` apparaît dans le journal du service. Avec un vrai téléphone : le runbook.
 
 ## Fichiers clés
 

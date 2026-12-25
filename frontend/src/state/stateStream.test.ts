@@ -1,9 +1,12 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { onNotPaired } from "../api/client.ts";
+import { getState } from "../api/generated";
+import { getNestQueryKey, getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { useFakeApi } from "../test/fakeApi.ts";
 import { fakeEventSources, FakeEventSource } from "../test/fakeEventSource.ts";
-import { makeState } from "../test/stateFixture.ts";
+import { makePhone, makeState } from "../test/stateFixture.ts";
 import {
   CLOSED_RETRY_MS,
   isOldState,
@@ -173,19 +176,19 @@ describe("StateStream", () => {
     expect(instances).toHaveLength(3);
   });
 
-  it("reopens a closed source after 3 s", () => {
+  it("reopens a closed source after 3 s", async () => {
     // GIVEN a stream whose source the browser gave up on (nginx answered 502: the source is closed for good)
     const { instances } = startedStream();
     instances[0]!.fail();
 
     // WHEN 2 s pass
-    vi.advanceTimersByTime(CLOSED_RETRY_MS - 1_000);
+    await vi.advanceTimersByTimeAsync(CLOSED_RETRY_MS - 1_000);
 
     // THEN it waits: a web service that is restarting gets a moment, the source is not replaced at once
     expect(instances).toHaveLength(1);
 
     // WHEN the 3 s since the source was opened are over
-    vi.advanceTimersByTime(1_000);
+    await vi.advanceTimersByTimeAsync(1_000);
 
     // THEN a new source is open
     expect(instances).toHaveLength(2);
@@ -193,33 +196,33 @@ describe("StateStream", () => {
 
     // WHEN that one fails as well, and 3 s pass
     instances[1]!.fail();
-    vi.advanceTimersByTime(CLOSED_RETRY_MS);
+    await vi.advanceTimersByTimeAsync(CLOSED_RETRY_MS);
 
     // THEN it is replaced in turn, 3 s after it opened
     expect(instances).toHaveLength(3);
   });
 
-  it("still tells the silence 20 s after the last message while it reopens closed sources", () => {
+  it("still tells the silence 20 s after the last message while it reopens closed sources", async () => {
     // GIVEN a live stream whose source then fails for good
     const { stream, instances } = startedStream();
     instances[0]!.emit(makeState());
     instances[0]!.fail();
 
     // WHEN 3 s pass
-    vi.advanceTimersByTime(CLOSED_RETRY_MS);
+    await vi.advanceTimersByTimeAsync(CLOSED_RETRY_MS);
 
     // THEN a new source is open, and the status and the last message are untouched
     expect(instances).toHaveLength(2);
     expect(stream.snapshot()).toEqual({ status: "live", lastMessageAt: START.getTime(), reachedSinceOpening: true });
 
     // WHEN the 20 s since the last message are not quite over
-    vi.advanceTimersByTime(SSE_SILENCE_MS - CLOSED_RETRY_MS - 100);
+    await vi.advanceTimersByTimeAsync(SSE_SILENCE_MS - CLOSED_RETRY_MS - 100);
 
     // THEN it is still live
     expect(stream.snapshot().status).toBe("live");
 
     // WHEN they are over
-    vi.advanceTimersByTime(100);
+    await vi.advanceTimersByTimeAsync(100);
 
     // THEN it is silent, with the last message still known (the reopening did not restart the count)
     expect(stream.snapshot()).toEqual({ status: "silent", lastMessageAt: START.getTime(), reachedSinceOpening: true });
@@ -602,5 +605,70 @@ describe("what the stream says of the state that the screens show", () => {
     // THEN the state is old when the babyphone is silent or the stream waits again for a message it had before, and the
     // app says that it reconnects only in the second case
     expect({ old: isOldState(snapshot), reconnecting: isReconnecting(snapshot) }).toEqual(expected);
+  });
+});
+
+/** A started stream that reads the pairing as the app does, from a babyphone whose `GET /api/state` answers `status`. */
+async function closedSource(answer: () => Response) {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const sources = fakeEventSources();
+  const onUnpaired = vi.fn(() => stream.stop());
+  onTestFinished(onNotPaired(onUnpaired));
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- test helper, not a hook
+  useFakeApi({ "GET /api/state": answer });
+  const stream: StateStream = new StateStream(new QueryClient(), {
+    createEventSource: sources.create,
+    checkPairing: async () => {
+      await getState({ throwOnError: true });
+    },
+  });
+  onTestFinished(() => stream.stop());
+  stream.start();
+  sources.instances[0]!.fail();
+  await vi.advanceTimersByTimeAsync(CLOSED_RETRY_MS);
+  return { instances: sources.instances, onUnpaired };
+}
+
+describe("StateStream and the pairing", () => {
+  it("a stream closed by a 401 is not reopened", async () => {
+    // GIVEN a source closed for good, and a babyphone that no longer knows this device
+    const { instances, onUnpaired } = await closedSource(() =>
+      Response.json({ detail: "x", code: "not_paired" }, { status: 401 }),
+    );
+
+    // THEN the read said so, and no source follows
+    expect(onUnpaired).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(SSE_SILENCE_MS * 3);
+    expect(instances).toHaveLength(1);
+  });
+
+  it("a stream closed by a 502 is reopened", async () => {
+    // GIVEN a source closed for good, and nginx in front of a web service that is stopped
+    const { instances, onUnpaired } = await closedSource(() => new Response("<html></html>", { status: 502 }));
+
+    // THEN a new source is open
+    expect(onUnpaired).not.toHaveBeenCalled();
+    expect(instances).toHaveLength(2);
+  });
+
+  it("reads the nest again when the devices of the state change", () => {
+    // GIVEN a stream, and a nest that was read
+    const { queryClient, instances } = startedStream();
+    queryClient.setQueryData(getNestQueryKey(), {} as never);
+    const stale = () => queryClient.getQueryState(getNestQueryKey())?.isInvalidated;
+    instances[0]!.emit(makeState({ recipients: [makePhone({ id: 1 })] }));
+
+    // WHEN the same devices come again
+    instances[0]!.emit(makeState({ recipients: [makePhone({ id: 1, name: "Parent A" })] }));
+    // THEN the nest is still good
+    expect(stale()).toBe(false);
+
+    // WHEN a device joins
+    instances[0]!.emit(makeState({ recipients: [makePhone({ id: 1 }), makePhone({ id: 2 })] }));
+    // THEN the nest is read again
+    expect(stale()).toBe(true);
   });
 });

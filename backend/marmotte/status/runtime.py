@@ -6,6 +6,8 @@ it: the noise test is started by a request and followed by the loop, the camera 
 the state built by the loop is read by the requests and by the event stream.
 """
 
+import logging
+import shutil
 import threading
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -14,6 +16,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.utils import timezone
 
+from marmotte.base.utils.errors import ActionRefused
 from marmotte.common.boot import BootClock
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import make_boot_clock
@@ -23,22 +26,29 @@ from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import LiveStatus
 from marmotte.common.live_status import fresh_live_status
 from marmotte.common.live_status import read_live_status
+from marmotte.common.reset_button import read_reset_button
+from marmotte.common.reset_button import simulated_reset_button
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
 from marmotte.live.utils.go2rtc import Go2rtcApi
 from marmotte.live.utils.go2rtc import Go2rtcClient
 from marmotte.live.utils.ircut import IrCutFilter
 from marmotte.live.utils.ircut import make_ircut_filter
+from marmotte.live.utils.live_sessions import LiveSessions
 from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.certificate import make_certificate_watcher
 from marmotte.naming.utils.infomaniak import InfomaniakClient
 from marmotte.naming.utils.name_watch import NameWatcher
+from marmotte.nest.utils.button_watch import ResetButtonWatcher
+from marmotte.nest.utils.reset import reset_nest
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.status.schemas import StateOut
 from marmotte.status.utils.mic_test import MicTester
 from marmotte.status.utils.probes import CameraProbe
 from marmotte.status.utils.probes import NetworkProbe
 from marmotte.status.utils.probes import make_network_probe
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -57,6 +67,10 @@ class WebRuntime:
     """The API of go2rtc, for the relay of the live."""
     ircut: IrCutFilter
     """The IR-cut filter of the camera: the one of the board on the Pi, a simulated one on the PC."""
+    live_sessions: LiveSessions
+    """Which devices may have a live open, and the restart of go2rtc that cuts one of them."""
+    reset_button: ResetButtonWatcher | None = None
+    """The watcher of the hidden reset button; ``None`` when there is none to read (no simulation, no ``pinctrl``)."""
     camera_watcher: CameraWatcher | None = None
     """The watcher that the task of the web service runs; ``None`` when nothing watches the camera (some tests)."""
     certificate_watcher: CertificateWatcher | None = None
@@ -100,6 +114,32 @@ def make_name_watcher(go2rtc: Go2rtcApi) -> NameWatcher | None:
     )
 
 
+def make_reset_button(boot_clock: BootClock, live_sessions: LiveSessions) -> ResetButtonWatcher | None:
+    """Return the watcher of the hidden button: the simulated one in simulation, the one of the Pi where ``pinctrl`` is.
+
+    ``None`` elsewhere. A wipe cuts the live of the removed devices; during a maintenance it is ignored, and logged.
+    """
+    if settings.SIMULATION:
+        read = simulated_reset_button(settings.RUN_DIR)
+    elif shutil.which("pinctrl"):
+        read = read_reset_button
+    else:
+        logger.warning("No pinctrl: the reset button is not watched, holding it erases nothing")
+        return None
+
+    async def reset() -> None:
+        try:
+            removed = await sync_to_async(reset_nest)(boot_clock.read())
+        except ActionRefused:
+            logger.warning("Reset button held during a maintenance: nothing is erased")
+            return
+        # Once the wipe is committed. Without a nest nothing was removed, and there is no live to cut.
+        if removed:
+            live_sessions.cut(removed)
+
+    return ResetButtonWatcher(read, reset)
+
+
 def _create_runtime() -> WebRuntime:
     """Build the runtime of the settings: simulated clock and network on the PC in simulation, real ones otherwise.
 
@@ -109,6 +149,7 @@ def _create_runtime() -> WebRuntime:
     with a DNS zone, outside simulation.
     """
     go2rtc = Go2rtcClient(settings.GO2RTC_URL)
+    live_sessions = LiveSessions(go2rtc)
     watcher = CameraWatcher(go2rtc, read_camera_on_demand)
     boot_clock = make_boot_clock(settings.SIMULATION, settings.RUN_DIR)
     return WebRuntime(
@@ -118,6 +159,8 @@ def _create_runtime() -> WebRuntime:
         tester=MicTester(),
         go2rtc=go2rtc,
         ircut=make_ircut_filter(settings.SIMULATION),
+        live_sessions=live_sessions,
+        reset_button=make_reset_button(boot_clock, live_sessions),
         camera_watcher=watcher,
         certificate_watcher=make_certificate_watcher(
             settings.SIMULATION, settings.RUN_DIR, settings.APP_URL, boot_clock

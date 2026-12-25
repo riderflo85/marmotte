@@ -6,6 +6,13 @@ from marmotte.common.enums import RefusalCode
 
 UNAVAILABLE_CODES = (RefusalCode.DETECTION_UNAVAILABLE, RefusalCode.DETECTION_STARTING, RefusalCode.LIVE_UNAVAILABLE)
 """The refusals that answer 503: the detection, or go2rtc, which the action needs, does not answer (yet)."""
+OWN_STATUS_CODES = (
+    RefusalCode.NOT_PAIRED,
+    RefusalCode.CROSS_SITE,
+    RefusalCode.ADMIN_ONLY,
+    RefusalCode.TOO_MANY_ATTEMPTS,
+)
+"""The refusals about who calls, or how often: 401, 403 and 429."""
 
 
 class TestActionRefused:
@@ -25,6 +32,20 @@ class TestActionRefused:
 
 
 class TestRefusalStatus:
+    @pytest.mark.parametrize(
+        ("code", "status"),
+        [
+            (RefusalCode.NOT_PAIRED, 401),
+            (RefusalCode.CROSS_SITE, 403),
+            (RefusalCode.ADMIN_ONLY, 403),
+            (RefusalCode.TOO_MANY_ATTEMPTS, 429),
+        ],
+    )
+    def test_pairing_statuses(self, code: RefusalCode, status: int) -> None:
+        """A missing key, a refused caller and too many tries have their own statuses."""
+        # WHEN / THEN
+        assert refusal_status(ActionRefused(code, "refused")) == status
+
     def test_missing_detection_is_503(self) -> None:
         """A detection that is not running is a service that does not answer: 503."""
         # WHEN / THEN
@@ -40,7 +61,7 @@ class TestRefusalStatus:
         # WHEN / THEN
         assert refusal_status(ActionRefused(RefusalCode.LIVE_UNAVAILABLE, "go2rtc does not answer")) == 503
 
-    @pytest.mark.parametrize("code", [code for code in RefusalCode if code not in UNAVAILABLE_CODES])
+    @pytest.mark.parametrize("code", [code for code in RefusalCode if code not in UNAVAILABLE_CODES + OWN_STATUS_CODES])
     def test_other_refusals_are_409(self, code: RefusalCode) -> None:
         """Every other refusal is an action that cannot be done in the state of the babyphone: 409."""
         # WHEN / THEN

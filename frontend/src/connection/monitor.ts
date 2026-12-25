@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { Mode, type StateOut } from "../api/generated";
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import { isInService } from "../state/babyphone.ts";
+import type { PairingStore } from "../state/pairing.ts";
 import { SUSPENDED_GAP_MS, type StateStream } from "../state/stateStream.ts";
 import type { AlarmController } from "./alarm.ts";
 
@@ -17,6 +18,8 @@ export type ConnectionMonitorDeps = {
   alarm: AlarmController;
   /** The cache of the answers: the last state it holds gives the service and the mode at the last contact. */
   queryClient: QueryClient;
+  /** The pairing: a removed device has no service to watch, and its alarm stops at once. */
+  pairing: Pick<PairingStore, "snapshot" | "subscribe">;
   /** The page whose visibility is watched (the browser's `document` by default). */
   doc?: Document;
   /** The clock of the phone in ms (`Date.now` by default). */
@@ -44,7 +47,7 @@ export type ConnectionMonitorDeps = {
  * https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilityState
  */
 export function startConnectionMonitor(deps: ConnectionMonitorDeps): () => void {
-  const { stream, alarm, queryClient } = deps;
+  const { stream, alarm, queryClient, pairing } = deps;
   const doc = deps.doc ?? document;
   const now = deps.now ?? (() => Date.now());
   // The instant the page was last seen coming to the front: the start of the app, if it opens visible. A page that opens
@@ -69,7 +72,7 @@ export function startConnectionMonitor(deps: ConnectionMonitorDeps): () => void 
     alarm.update({
       lastContactAt: snapshot.lastMessageAt,
       reachedSinceOpening: snapshot.reachedSinceOpening,
-      inServiceAtLastContact: state !== undefined && isInService(state),
+      inServiceAtLastContact: pairing.snapshot() !== "unpaired" && state !== undefined && isInService(state),
       maintenanceAtLastContact: state?.mode === Mode.MAINTENANCE,
       visible: doc.visibilityState === "visible",
       visibleSince,
@@ -87,7 +90,9 @@ export function startConnectionMonitor(deps: ConnectionMonitorDeps): () => void 
   // https://developer.mozilla.org/en-US/docs/Web/API/Window/setInterval
   const timer = setInterval(tick, TICK_MS);
   doc.addEventListener("visibilitychange", onVisibilityChange);
+  const unfollow = pairing.subscribe(tick);
   return () => {
+    unfollow();
     clearInterval(timer);
     doc.removeEventListener("visibilitychange", onVisibilityChange);
   };

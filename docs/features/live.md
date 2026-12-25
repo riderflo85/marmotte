@@ -1,6 +1,6 @@
 # Fonction : le live (image, son, état de la caméra et Jour / Nuit)
 
-Dernière vérification : 2026-12-07 · 1807bfd
+Dernière vérification : 2026-12-07 · 1807bfd ; parties de l'appairage : 2026-12-24 · b5a7d2c
 
 ## Résumé
 
@@ -10,7 +10,7 @@ Le live montre et fait entendre le bébé sur le réseau local, avec un délai s
 
 Les parents doivent voir et entendre le bébé tout de suite, au cadrage de la mise en place comme après une alerte (F-27, F-28). Le web doit aussi savoir si la caméra marche : le démarrage l'attend (D100) et l'app avertit d'une caméra en panne (F-60). Les décisions viennent de la conception du lot 5 : D59 à D61 (go2rtc, caméra permanente ou à la demande), D109 (Jour / Nuit à la main, bascule automatique en V2), D110 (le noir et blanc est fait par l'app, pas par la caméra), D111 (caméra en panne et micro qui marche : son seul). Le détail de la conception est dans `docs/plans/2026-12-02-lot-5-live-design.md`.
 
-Ce que le lot 5 ne fait pas : l'écran du live de l'app, le zoom, la reconnexion automatique et l'interrupteur Jour / Nuit de l'app (lot 6), le nom et le HTTPS durable (lot 7), la protection du relais par la clé d'appareil (lot 8), la relance de go2rtc ou de `rpicam-vid` en panne et la notification de la panne (lot 10), les services systemd de Marmotte et l'image (lot 11). Une panne du live (go2rtc, caméra, relais) ne touche jamais la détection ni les alertes (P34, D23).
+Ce que le lot 5 ne fait pas : l'écran du live de l'app, le zoom, la reconnexion automatique et l'interrupteur Jour / Nuit de l'app (lot 6), le nom et le HTTPS durable (lot 7), la protection du relais par la clé d'appareil (lot 8, faite depuis : `docs/features/appairage.md`), la relance de go2rtc ou de `rpicam-vid` en panne et la notification de la panne (lot 10), les services systemd de Marmotte et l'image (lot 11). Une panne du live (go2rtc, caméra, relais) ne touche jamais la détection ni les alertes (P34, D23).
 
 Le relais n'envoie chaque offre à go2rtc qu'une seule fois et la nouvelle tentative est l'affaire du client : décision de l'auteur du 2026-12-04, après un essai en navigateur, qui amende le design du lot 5 par une mention datée (voir « Le relais »).
 
@@ -162,7 +162,7 @@ Effets sur le lot 4 (détail dans `docs/features/modes-et-etat.md`) : au démarr
 
 ### Le relais
 
-`POST /api/live/offer` est une vue asynchrone, ouverte dans tous les modes, **sans protection avant le lot 8**. Corps `{"sdp": "<offre>"}` (non vide, sinon 422) ; réponse 200 `{"sdp": "<réponse>", "video": true | false}` ; 503 `live_unavailable` quand go2rtc ne répond pas, répond par une erreur ou répond après `LIVE_OFFER_TIMEOUT_S` (20 s : en caméra à la demande, go2rtc ne répond qu'une fois les sources lancées, ce qui prend quelques secondes). Le relais ne voit que les deux SDP : ensuite le téléphone et go2rtc se parlent directement.
+`POST /api/live/offer` est une vue asynchrone, ouverte dans tous les modes, réservée aux appareils appairés (401 sinon) ; retirer un appareil relance go2rtc pour couper son live (`docs/features/appairage.md`). Corps `{"sdp": "<offre>"}` (non vide, sinon 422) ; réponse 200 `{"sdp": "<réponse>", "video": true | false}` ; 503 `live_unavailable` quand go2rtc ne répond pas, répond par une erreur ou répond après `LIVE_OFFER_TIMEOUT_S` (20 s : en caméra à la demande, go2rtc ne répond qu'une fois les sources lancées, ce qui prend quelques secondes). Le relais ne voit que les deux SDP : ensuite le téléphone et go2rtc se parlent directement.
 
 ```mermaid
 sequenceDiagram
@@ -205,6 +205,8 @@ Servie quand `MARMOTTE_LIVE_TEST_PAGE=true` (404 sinon, comme `/push-test/`), un
 - applique la nouvelle tentative du client (message « Caméra pas encore prête, nouvel essai… ») et affiche « Caméra indisponible, son seul » sur un second `video: false`, en ne branchant alors que la piste son à la vidéo ; les refus du relais en clair ; « Fermer » et « Rouvrir » ;
 - suit l'état par le flux SSE (mode, état de la caméra, Jour / Nuit) et applique `grayscale(1)` la nuit ;
 - propose l'interrupteur Jour / Nuit et la case « Caméra à la demande » (`PATCH /api/preferences`).
+
+*Amendé le 2026-12-24 (lot 8)* : la page s'ouvre toujours, mais ses appels à l'API demandent un navigateur appairé : faire d'abord **rejoindre le nid dans ce navigateur**, par l'app (sur le PC, le cookie de `localhost` vaut pour tous les ports ; sur le Pi, ouvrir l'app, rejoindre, puis la page, dans le même navigateur ; un onglet Safari de l'iPhone ne partage pas l'appairage de l'app installée).
 
 Elle est servie par le même serveur que l'API : sur le Pi, derrière nginx, en HTTPS sur le port 443 (`https://sentinelle.<domaine>.fr/live-test/`, voir `docs/runbooks/tester-le-live-sur-le-pi.md`). *Amendé le 2026-12-20 (lot 7)* : elle était servie par Uvicorn en HTTPS sur le port 8443 (installation du lot 3) ; nginx ne lui met pas la `Content-Security-Policy` de l'app, car elle a ses scripts dans la page.
 
@@ -283,10 +285,10 @@ just web       # l'API, le flux SSE, la boucle du web et la surveillance
 cd backend && uv run python manage.py simulate camera failed   # la fausse caméra s'arrête ; `ok` la relance
 ```
 
-Puis ouvrir `http://localhost:8000/live-test/` : « Ouvrir le live » donne la mire et le bip ; « Nuit » passe l'image en gris sans couper le live ; `curl --max-time 5 http://localhost:8000/api/state` montre `camera.status` et `camera.day_night`. Le réglage se change aussi à la main :
+Puis, avec un navigateur appairé (`docs/features/appairage.md`), ouvrir `http://localhost:8000/live-test/` : « Ouvrir le live » donne la mire et le bip ; « Nuit » passe l'image en gris sans couper le live ; `curl --max-time 5 -b /tmp/marmotte-cookie http://localhost:8000/api/state` (cookie : `docs/features/appairage.md`) montre `camera.status` et `camera.day_night`. Le réglage se change aussi à la main :
 
 ```bash
-curl --max-time 5 -X PATCH -H 'Content-Type: application/json' -d '{"day_night": "night"}' http://localhost:8000/api/preferences
+curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X PATCH -H 'Content-Type: application/json' -d '{"day_night": "night"}' http://localhost:8000/api/preferences
 ```
 
 **Sur le Pi**, la préparation, le HTTPS et le parcours du livrable sont dans `docs/runbooks/tester-le-live-sur-le-pi.md`.
@@ -295,7 +297,7 @@ curl --max-time 5 -X PATCH -H 'Content-Type: application/json' -d '{"day_night":
 
 Limites connues du lot 5 :
 
-- **Le relais et Jour / Nuit ne sont pas protégés avant le lot 8** : n'importe qui sur le réseau local peut ouvrir le live et changer Jour / Nuit (entrée 13 du backlog).
+- **Le live n'est ouvert qu'aux appareils du nid** ; go2rtc, lui, ne vérifie rien : après un retrait, c'est sa relance qui coupe la session WebRTC.
 - **Changement d'IP en pleine sieste** : avec `listen: ":8555"`, go2rtc ouvre ses sockets UDP une fois par adresse à son démarrage ; après un changement d'adresse, l'UDP ne marche plus jusqu'à une relance de go2rtc (le TCP continue). Lu dans le code de go2rtc, non reproduit sur 1.9.15 ; piste pour le lot 7 (entrée 22 du backlog).
 
   *Amendé le 2026-12-20 (lot 7)* : le web relance go2rtc à chaque changement de réseau du Pi (`NameWatcher`, `POST /api/exit?code=0`, systemd le remet en route), et le relais ajoute l'adresse en `172.16.0.0/12` que go2rtc retire. Le choix de la relance plutôt que d'une plage de ports UDP vient de la lecture du code de go2rtc 1.9.15 ; la panne n'a pas été reproduite sur le Pi. Pendant la relance, la caméra peut passer par « en panne » quelques secondes (la grâce de 15 s ne protège que le premier tour du web).

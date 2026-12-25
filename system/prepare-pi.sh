@@ -27,8 +27,9 @@ GO2RTC_CONFIG="${GO2RTC_HOME}/go2rtc.yaml"
 GO2RTC_UNIT="/etc/systemd/system/go2rtc.service"
 ASOUND_CONF="/etc/asound.conf"
 BOOT_CONFIG="/boot/firmware/config.txt"
-# Lignes à garder dans config.txt : le micro I2S, et GPIO 17 (filtre IR-Cut) relâché au démarrage, donc en mode jour.
-BOOT_LINES=("dtparam=i2s=on" "dtoverlay=googlevoicehat-soundcard" "gpio=17=ip,pn")
+# Lignes à garder dans config.txt : le micro I2S ; GPIO 17 (filtre IR-Cut) relâché au démarrage, donc en mode jour ; et
+# GPIO 27 (bouton de réinitialisation, broche 13, vers la masse) en entrée tirée vers le haut : relâché, il se lit haut.
+BOOT_LINES=("dtparam=i2s=on" "dtoverlay=googlevoicehat-soundcard" "gpio=17=ip,pn" "gpio=27=ip,pu")
 # Le nom et le HTTPS : le dossier d'où nginx sert l'app (celui où `just deploy` l'envoie), les fichiers installés, et la
 # version de certbot et de son extension Infomaniak (installés par uv : celle de Debian est trop ancienne).
 APP_DIR="/srv/marmotte/frontend"
@@ -205,7 +206,7 @@ else
     say "redémarrer le Pi, avant de partager le micro"
 fi
 
-# --- 6. Les lignes de config.txt (micro I2S, GPIO 17) ---
+# --- 6. Les lignes de config.txt (micro I2S, GPIO 17 et 27) ---
 
 step="config.txt"
 comment_written=0
@@ -222,7 +223,7 @@ for line in "${BOOT_LINES[@]}"; do
         # Un fichier qui finit par un filtre de modèle (`[cm5]`, `[pi5]`…) réserverait à ce modèle les lignes ajoutées
         # derrière lui : `[all]` les rend valables pour tous, le Pi 4 compris. Écrit une seule fois, et seulement
         # quand une ligne est ajoutée : un second passage, qui n'ajoute rien, ne touche pas au fichier.
-        printf '[all]\n# Marmotte : micro I2S et filtre IR-Cut (system/prepare-pi.sh)\n' >>"$BOOT_CONFIG"
+        printf '[all]\n# Marmotte : micro I2S, filtre IR-Cut et bouton (system/prepare-pi.sh)\n' >>"$BOOT_CONFIG"
         say "[all] écrite avant les lignes de Marmotte : elles valent pour tous les modèles"
         comment_written=1
     fi

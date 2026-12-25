@@ -16,8 +16,7 @@ router = Router(tags=["notifications"])
 def queue_test_notification(request: HttpRequest) -> TestNotificationOut:
     """Queue a test notification for every phone with a valid subscription, recipient of the alerts or not.
 
-    A tablet that skipped the alerts can still check that its notifications work. Not authenticated yet: the device key
-    of the paired phones arrives with lot 8.
+    A tablet that skipped the alerts can still check that its notifications work.
     """
     notification = enqueue(NotificationKind.TEST, timezone.now(), to=list(Phone.objects.order_by("id")))
     return TestNotificationOut(

@@ -1,18 +1,32 @@
+import asyncio
+import logging
+import time
+from dataclasses import replace
+
 import pytest
 from pytest_django import Settings
 
 from marmotte.base.tests.linux_only import needs_linux
 from marmotte.common.boot import SimulatedBootClock
 from marmotte.common.boot import SystemBootClock
+from marmotte.common.simulation import read_simulation
+from marmotte.common.simulation import write_simulation
 from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.go2rtc import Go2rtcClient
 from marmotte.live.utils.ircut import PinctrlIrCutFilter
 from marmotte.live.utils.ircut import SimulatedIrCutFilter
+from marmotte.live.utils.live_sessions import LiveSessions
+from marmotte.modes.tests.factories import set_mode_state
 from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.name_watch import NameWatcher
+from marmotte.nest.models import Nest
+from marmotte.notifications.tests.factories import make_person
+from marmotte.notifications.tests.factories import make_phone
+from marmotte.status import runtime as runtime_module
 from marmotte.status.runtime import get_runtime
 from marmotte.status.runtime import make_name_watcher
+from marmotte.status.runtime import make_reset_button
 from marmotte.status.runtime import read_live
 from marmotte.status.runtime import set_runtime
 from marmotte.status.tests.fakes import FakeBootClock
@@ -136,6 +150,89 @@ class TestMakeNameWatcher:
         assert isinstance(watcher, NameWatcher)
         assert watcher.source == "sentinelle"
         assert watcher.host == "sentinelle.marmotte.example"
+
+
+class TestMakeResetButton:
+    def test_none_without_simulation_nor_pinctrl(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Where there is no ``pinctrl`` outside simulation, there is no button to watch, and the log says it."""
+        # GIVEN
+        settings.SIMULATION = False
+        monkeypatch.setattr(runtime_module.shutil, "which", lambda name: None)
+        # WHEN
+        watcher = make_reset_button(FakeBootClock(), LiveSessions(FakeGo2rtc()))
+        # THEN
+        assert watcher is None
+        assert [(record.levelno, "pinctrl" in record.message) for record in caplog.records] == [(logging.WARNING, True)]
+
+    def test_reads_pinctrl_on_the_pi(self, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+        """With ``pinctrl`` and no simulation, the watcher reads the pin."""
+        # GIVEN
+        settings.SIMULATION = False
+        monkeypatch.setattr(runtime_module.shutil, "which", lambda name: f"/usr/bin/{name}")
+        reads: list[None] = []
+        monkeypatch.setattr(runtime_module, "read_reset_button", lambda: reads.append(None) or False)
+        # WHEN
+        watcher = make_reset_button(FakeBootClock(), LiveSessions(FakeGo2rtc()))
+        assert watcher is not None
+        asyncio.run(watcher.tick())
+        # THEN
+        assert reads == [None]
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.parametrize("maintenance", [False, True])
+    def test_a_held_button_wipes_the_nest_and_cuts_the_live(
+        self, settings: Settings, caplog: pytest.LogCaptureFixture, maintenance: bool
+    ) -> None:
+        """Held ten rounds, the simulated button erases the nest and restarts go2rtc; not during a maintenance."""
+        # GIVEN
+        settings.SIMULATION = True
+        Nest.objects.create(name="Test burrow", security_code_hash="hash")
+        make_phone(person=make_person(is_admin=True))
+        set_mode_state(maintenance=maintenance)
+        go2rtc = FakeGo2rtc()
+        live_sessions = LiveSessions(go2rtc)
+        watcher = make_reset_button(FakeBootClock(), live_sessions)
+        assert watcher is not None
+
+        async def scenario() -> None:
+            await watcher.tick()
+            state = read_simulation(settings.RUN_DIR)
+            write_simulation(settings.RUN_DIR, replace(state, reset_button_until_s=time.monotonic() + 60.0))
+            for _ in range(10):
+                await watcher.tick()
+            await live_sessions.tick()
+
+        # WHEN
+        asyncio.run(scenario())
+        # THEN
+        assert Nest.objects.exists() is maintenance
+        assert go2rtc.restarts == (0 if maintenance else 1)
+        assert ("maintenance" in caplog.text) is maintenance
+
+    @pytest.mark.django_db(transaction=True)
+    def test_a_held_button_without_a_nest_cuts_nothing(self, settings: Settings) -> None:
+        """With nothing to erase, go2rtc is not restarted, even before any device was noted."""
+        # GIVEN
+        settings.SIMULATION = True
+        go2rtc = FakeGo2rtc()
+        live_sessions = LiveSessions(go2rtc)
+        watcher = make_reset_button(FakeBootClock(), live_sessions)
+        assert watcher is not None
+
+        async def scenario() -> None:
+            await watcher.tick()
+            state = read_simulation(settings.RUN_DIR)
+            write_simulation(settings.RUN_DIR, replace(state, reset_button_until_s=time.monotonic() + 60.0))
+            for _ in range(10):
+                await watcher.tick()
+            await live_sessions.tick()
+
+        # WHEN
+        asyncio.run(scenario())
+        # THEN
+        assert go2rtc.restarts == 0
 
 
 class TestReadLive:

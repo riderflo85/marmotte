@@ -27,6 +27,8 @@ from marmotte.modes.utils.machine import STARTUP_MAX_S
 from marmotte.modes.utils.machine import effective_mode
 from marmotte.modes.utils.machine import in_service
 from marmotte.notifications.utils.queue import enqueue
+from marmotte.phones.models import Phone
+from marmotte.phones.utils.absence import tell_absent_recipients
 from marmotte.phones.utils.recipients import launch_refusal
 from marmotte.preferences.models import Preferences
 
@@ -60,7 +62,12 @@ def _refuse_without_recipient() -> None:
 
 
 def launch_sieste(
-    boot: BootReading, mic: MicStatus, *, countdown_s: int | None = None, now: datetime | None = None
+    boot: BootReading,
+    mic: MicStatus,
+    *,
+    countdown_s: int | None = None,
+    now: datetime | None = None,
+    launched_by: Phone | None = None,
 ) -> ModeState:
     """Launch the Sieste: a countdown, then the alerts; return the row as written.
 
@@ -68,7 +75,8 @@ def launch_sieste(
     range of a given one). « Sieste lancée » is queued with the end of the countdown as its time. Refused, in this
     order: ``MAINTENANCE``, ``ALREADY_RUNNING`` (``countdown`` or ``sieste``), ``MIC_NOT_OK`` (``mic`` is not ``ok``),
     then ``NO_RECIPIENT`` or ``NO_VALID_RECIPIENT``. Launching while the mode is ``starting`` is allowed: it does the
-    start-up of this boot (``boot_id``, and a new micro incident count).
+    start-up of this boot (``boot_id``, and a new micro incident count). With ``launched_by``, the device that asks,
+    the recipients that give no sign of life are told (``tell_absent_recipients``); they refuse nothing.
     """
     now = timezone.now() if now is None else now
     with transaction.atomic():
@@ -85,6 +93,8 @@ def launch_sieste(
         state.save()
         # The text says when the alerts become active: the end of the countdown.
         enqueue(NotificationKind.SIESTE_STARTED, now + timedelta(seconds=length_s), now=now)
+        if launched_by is not None:
+            tell_absent_recipients(now, launched_by)
     logger.info("Sieste launched: countdown_s=%s ends_at_s=%.1f", length_s, boot.uptime_s + length_s)
     return state
 

@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from "vitest";
 
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { PairingStore } from "../state/pairing.ts";
 import { StateStream } from "../state/stateStream.ts";
 import { fakeEventSources, type FakeEventSource } from "../test/fakeEventSource.ts";
 import { fakePage, type FakePage } from "../test/fakePage.ts";
@@ -44,9 +45,33 @@ describe("startConnectionMonitor", () => {
 
   /** Starts the monitor on a page, and stops it at the end of the test (it keeps an interval and a listener). */
   function startMonitor(page: FakePage): void {
-    const stopMonitor = startConnectionMonitor({ stream, alarm, queryClient, doc: page.doc });
+    const stopMonitor = startConnectionMonitor({
+      stream,
+      alarm,
+      queryClient,
+      pairing: new PairingStore(null),
+      doc: page.doc,
+    });
     onTestFinished(stopMonitor);
   }
+
+  it("a removed device stops ringing at once", () => {
+    // GIVEN an alarm that rings: the sieste running, the babyphone silent for too long
+    const pairing = new PairingStore(null);
+    const page = fakePage();
+    onTestFinished(startConnectionMonitor({ stream, alarm, queryClient, pairing, doc: page.doc }));
+    instances[0]!.emit(makeState({ mode: "sieste", service: "sieste" }));
+    vi.advanceTimersByTime(DURABLE_CUT_MS + 1_000);
+    expect(alarm.snapshot().ringing).toBe(true);
+
+    // WHEN the babyphone says this device is not paired
+    pairing.markUnpaired();
+
+    // THEN the alarm stops without waiting for the next second, and does not come back
+    expect(player.stop).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(DURABLE_CUT_MS);
+    expect(player.start).toHaveBeenCalledTimes(1);
+  });
 
   it("feeds the service and mode of the last state to the alarm", () => {
     // GIVEN a monitor on a visible page, and a babyphone in maintenance whose service is the sieste
@@ -104,7 +129,13 @@ describe("startConnectionMonitor", () => {
     // GIVEN a monitor
     const page = fakePage();
     const update = vi.spyOn(alarm, "update");
-    const stopMonitor = startConnectionMonitor({ stream, alarm, queryClient, doc: page.doc });
+    const stopMonitor = startConnectionMonitor({
+      stream,
+      alarm,
+      queryClient,
+      pairing: new PairingStore(null),
+      doc: page.doc,
+    });
 
     // THEN it has told nothing yet
     expect(update).not.toHaveBeenCalled();

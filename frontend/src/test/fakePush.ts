@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { onTestFinished, vi } from "vitest";
 
+import { makeNest } from "./stateFixture.ts";
 import type { PushEnv, PushSubscriptionLike } from "../device/notifications.ts";
 
 /** The public key of the babyphone as the API gives it (base64url) and its bytes: `urlBase64ToUint8Array` of the first. */
@@ -8,11 +9,12 @@ export const VAPID_KEY = "AQIDBA";
 export const VAPID_KEY_BYTES = new Uint8Array([1, 2, 3, 4]);
 
 /**
- * The routes of a fake API for a babyphone that knows its key and registers each subscription as the phone `phoneId`
+ * The routes of a fake API for a babyphone that knows its key and knows and registers this device as the phone `phoneId`
  * (`useFakeApi`): the key, the registration and the test notification (sent to `recipients` phones).
  */
 export function pushRoutes(phoneId = 7, recipients = 1) {
   return {
+    "GET /api/nest": { body: makeNest({ phone_id: phoneId }) },
     "GET /api/notifications/vapid-key": { body: { public_key: VAPID_KEY } },
     "POST /api/notifications/subscriptions": { status: 201, body: { phone_id: phoneId, receives_alerts: true } },
     "POST /api/notifications/test": { body: { notification_id: "n-1", recipients } },

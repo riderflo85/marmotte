@@ -42,8 +42,6 @@ function sentText(recipients: number): string {
 }
 
 type NotificationsPanelProps = {
-  /** The name of this device, as the babyphone will list it. */
-  name: string;
   /** The device this runs on (the one of the browser by default). A test gives its own. */
   platform?: Platform;
   /** What the notifications use of the browser (the real one by default). A test gives its own. */
@@ -59,7 +57,7 @@ type NotificationsPanelProps = {
  * "Activer" asks the permission in the tap itself, which iOS requires (`enableNotifications`). A failure never blocks
  * the screen that shows the panel: it is said here, and the parent goes on.
  */
-export function NotificationsPanel({ name, platform, env, onEnabled }: NotificationsPanelProps) {
+export function NotificationsPanel({ platform, env, onEnabled }: NotificationsPanelProps) {
   const pushEnv = usePushEnv(env);
   const [device] = useState<Platform>(() => platform ?? detectCurrentPlatform());
   const [asking, setAsking] = useState(false);
@@ -89,7 +87,7 @@ export function NotificationsPanel({ name, platform, env, onEnabled }: Notificat
     setAsking(true);
     setFailure(null);
     // The permission is asked by this very call, inside the tap, before anything is awaited.
-    void enableNotifications(name, pushEnv).then((result) => {
+    void enableNotifications(pushEnv).then((result) => {
       setAsking(false);
       if (result.ok) {
         onEnabled?.();

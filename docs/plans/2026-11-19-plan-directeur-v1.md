@@ -69,6 +69,8 @@ Les cinq situations que la spec implique sans qu'aucun lot ne les teste naturell
 
 *Amendé le 2026-12-20 (construction du lot 7, D121 à D126)* : **nginx et certbot** sont retenus (D122) et le module `webapp` est retiré, avec `MARMOTTE_FRONTEND_DIR`. Le nom est tenu par une **tâche du web** (`NameWatcher`) et non par un déclencheur NetworkManager ; l'adresse est `https://sentinelle.<domaine>.fr`, sans port ; le partage de connexion d'un téléphone doit marcher (D125). Voir `docs/plans/2026-12-15-lot-7-nom-https-design.md` et `docs/features/nom-et-https.md`.
 
+*Amendé le 2026-12-24 (lot 8)* : un lot « **Administration** » s'ajoute au plan, hors de la numérotation ci-dessus : admin Django réservé au super admin, journaux (entrée 38 du backlog), statistiques, entrées 41 et 42. Confirmation par **WebAuthn** (YubiKey, Face ID, empreinte ou Windows Hello) avec un code de secours, le même code pour l'app installée et le navigateur. Première tâche : essayer WebAuthn dans l'app installée de l'iPhone, où des échecs sont signalés sous iOS 18. Son issue reste à créer, avec l'accord de l'auteur.
+
 ```mermaid
 flowchart LR
     L0["0. Préparation"] --> L5["5. Live"]

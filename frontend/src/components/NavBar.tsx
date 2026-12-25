@@ -6,7 +6,7 @@ import styles from "./NavBar.module.css";
 const ITEMS = [
   { to: "/", label: "État" },
   { to: "/live", label: "Live" },
-  { to: "/phones", label: "Téléphones" },
+  { to: "/phones", label: "Appareils" },
   { to: "/settings", label: "Réglages" },
 ] as const;
 

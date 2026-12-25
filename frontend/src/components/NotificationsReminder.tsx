@@ -12,7 +12,7 @@ type NotificationsReminderProps = {
 
 /**
  * The discreet reminder that the notifications are not on for this device: a line with a link to the settings, not a
- * window. It shows while the babyphone has no identifier for this device or the permission is not granted, and shows
+ * window. It shows while the babyphone has no subscription of this device or the permission is not granted, and shows
  * nothing once they are on: it follows the change at once (the parent switches them on in the settings, and the reminder
  * of the shell, which stays mounted, goes away without waiting for the next screen).
  */

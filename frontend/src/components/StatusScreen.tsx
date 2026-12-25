@@ -154,15 +154,15 @@ function CameraSection() {
   );
 }
 
-/** The alert that nobody could be warned (F-37): big, with the way to the phones. */
+/** The alert that nobody could be warned (F-37): big, with the way to the devices. */
 function NoRecipientAlert() {
   return (
     <section className={styles.bigAlert} aria-label="Destinataires">
-      <p className={styles.bigAlertTitle}>Aucun téléphone ne recevra les alertes</p>
-      {/* The phones screen is where a device is chosen, and where the badge of an invalid subscription is. */}
+      <p className={styles.bigAlertTitle}>Aucun appareil ne recevra les alertes</p>
+      {/* The devices screen is where a device is chosen, and where the badge of an invalid subscription is. */}
       {/* https://tanstack.com/router/latest/docs/framework/react/api/router/linkComponent */}
       <Link to="/phones" className={styles.bigAlertLink}>
-        Voir les téléphones
+        Voir les appareils
       </Link>
     </section>
   );

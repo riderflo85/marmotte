@@ -68,6 +68,14 @@ export function detectCurrentPlatform(): Platform {
   return detectPlatform(navigator, matchMedia);
 }
 
+/**
+ * Whether the nest must be created (and the super admin come back) from the installed app: on a phone or a tablet, the
+ * super admin must not be left outside once the app is installed. On a computer the browser is enough.
+ */
+export function mustInstallToOwn(platform: Platform): boolean {
+  return platform.kind !== "desktop" && !platform.installed;
+}
+
 /** The name proposed for a device of this kind, which the parent can change. */
 export function defaultDeviceName(kind: PlatformKind): string {
   switch (kind) {

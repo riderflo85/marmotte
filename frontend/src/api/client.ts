@@ -8,7 +8,16 @@ export const REQUEST_TIMEOUT_MS = 8_000;
 /** How long the live offer may take: go2rtc waits for the end of the candidates gathering before it answers. */
 export const OFFER_TIMEOUT_MS = 25_000;
 
-/** Whether an error is what the API answers when it refuses (409, 503) or cannot find something (404): `ErrorOut`. */
+/**
+ * How long a way into the nest may take: the babyphone tries the codes one at a time, so that a right one may wait behind
+ * others.
+ */
+export const PAIRING_TIMEOUT_MS = 60_000;
+
+/**
+ * Whether an error is what the API answers when it refuses (401, 403, 409, 429, 503) or cannot find something (404):
+ * `ErrorOut`.
+ */
 function isRefusalBody(body: unknown): body is ErrorOut {
   return (
     typeof body === "object" &&
@@ -25,15 +34,67 @@ export class ApiRefusal extends Error {
   readonly status: number;
   readonly code: string;
   readonly detail: string;
+  /** Seconds to wait before trying again, when there were too many tries. */
+  readonly retryAfterS: number | null;
+  /** Name of the device unused for the longest time, when the nest is full. */
+  readonly phoneName: string | null;
+  /** A free name to offer, when a person already has the one asked. */
+  readonly suggestedName: string | null;
 
   // No parameter properties: `erasableSyntaxOnly` refuses them.
-  constructor(status: number, code: string, detail: string) {
+  constructor(
+    status: number,
+    code: string,
+    detail: string,
+    retryAfterS: number | null = null,
+    phoneName: string | null = null,
+    suggestedName: string | null = null,
+  ) {
     super(detail);
     this.name = "ApiRefusal";
     this.status = status;
     this.code = code;
     this.detail = detail;
+    this.retryAfterS = retryAfterS;
+    this.phoneName = phoneName;
+    this.suggestedName = suggestedName;
   }
+}
+
+/**
+ * Whether the babyphone refused a request because it does not know this device (any more): 401 with the code
+ * `not_paired`, and nothing else. A cut, a restart or another refusal must never read as a removal.
+ */
+export function isNotPaired(error: unknown): boolean {
+  return error instanceof ApiRefusal && error.status === 401 && error.code === "not_paired";
+}
+
+/** What hears of a `not_paired` refusal (`onNotPaired`). */
+let notPairedListener: () => void = () => {};
+
+/** Calls `listener` at each `not_paired` refusal of a request (`isNotPaired`); gives the function that stops it. */
+export function onNotPaired(listener: () => void): () => void {
+  notPairedListener = listener;
+  return () => {
+    notPairedListener = () => {};
+  };
+}
+
+/** How many times the device was paired since the app started, and at which count each request was sent. */
+let pairings = 0;
+const sentAt = new WeakMap<Request, number>();
+
+/**
+ * The device has just been paired: a `not_paired` answer to a request sent before says nothing any more, and must not
+ * unpair it again.
+ */
+export function forgetEarlierRefusals(): void {
+  pairings += 1;
+}
+
+function stampInterceptor(request: Request): Request {
+  sentAt.set(request, pairings);
+  return request;
 }
 
 /** The statuses with which nginx answers when the web service does not: 502 (stopped), 504 (too slow). */
@@ -97,13 +158,25 @@ export function fetchWithTimeout(timeoutMs: number, baseFetch: typeof fetch = fe
  * of nginx is HTML), and the body of a refusal into an `ApiRefusal`; any other error (network, timeout, other body)
  * stays as it is.
  */
-function refusalInterceptor(error: unknown, response: Response | undefined): unknown {
+function refusalInterceptor(error: unknown, response: Response | undefined, request?: Request): unknown {
   // `response` is missing when no answer came (network, timeout): that error is not a refusal.
   if (response && GATEWAY_STATUSES.includes(response.status)) {
     return new GatewayError(response.status);
   }
   if (response && isRefusalBody(error)) {
-    return new ApiRefusal(response.status, error.code, error.detail);
+    const refusal = new ApiRefusal(
+      response.status,
+      error.code,
+      error.detail,
+      error.retry_after_s,
+      error.phone_name,
+      error.suggested_name,
+    );
+    const stale = request !== undefined && (sentAt.get(request) ?? pairings) !== pairings;
+    if (isNotPaired(refusal) && !stale) {
+      notPairedListener();
+    }
+    return refusal;
   }
   return error;
 }
@@ -116,6 +189,9 @@ function refusalInterceptor(error: unknown, response: Response | undefined): unk
  */
 export function configureApiClient(apiClient: Client = client): void {
   apiClient.setConfig({ baseUrl: "", fetch: fetchWithTimeout(REQUEST_TIMEOUT_MS) });
+  if (!apiClient.interceptors.request.exists(stampInterceptor)) {
+    apiClient.interceptors.request.use(stampInterceptor);
+  }
   if (!apiClient.interceptors.error.exists(refusalInterceptor)) {
     apiClient.interceptors.error.use(refusalInterceptor);
   }

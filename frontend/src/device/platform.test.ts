@@ -1,6 +1,12 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { defaultDeviceName, detectCurrentPlatform, detectPlatform } from "./platform.ts";
+import {
+  defaultDeviceName,
+  detectCurrentPlatform,
+  detectPlatform,
+  mustInstallToOwn,
+  type PlatformKind,
+} from "./platform.ts";
 
 const IPHONE_SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
@@ -140,5 +146,24 @@ describe("detectCurrentPlatform", () => {
     // WHEN the platform of the page is detected
     // THEN it is a desktop, not installed
     expect(detectCurrentPlatform()).toEqual({ kind: "desktop", installed: false, iosNotInstalled: false });
+  });
+});
+
+describe("mustInstallToOwn", () => {
+  it.each<{ kind: PlatformKind; installed: boolean; must: boolean }>([
+    { kind: "iphone", installed: false, must: true },
+    { kind: "iphone", installed: true, must: false },
+    { kind: "ipad", installed: false, must: true },
+    { kind: "ipad", installed: true, must: false },
+    { kind: "android", installed: false, must: true },
+    { kind: "android", installed: true, must: false },
+    { kind: "desktop", installed: false, must: false },
+    { kind: "desktop", installed: true, must: false },
+  ])("$kind, installed $installed: $must", ({ kind, installed, must }) => {
+    // GIVEN a device
+    const iosNotInstalled = (kind === "iphone" || kind === "ipad") && !installed;
+
+    // WHEN, THEN the super admin must use the installed app on a phone or a tablet, not on a computer
+    expect(mustInstallToOwn({ kind, installed, iosNotInstalled })).toBe(must);
   });
 });
