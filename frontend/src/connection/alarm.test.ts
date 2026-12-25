@@ -247,6 +247,52 @@ describe("AlarmController", () => {
     expect(alarm.snapshot().ringing).toBe(true);
   });
 
+  it("a clock set back during a cut does not delay the alarm", () => {
+    // GIVEN a babyphone silent for 60 s
+    updateAfter(60_000);
+
+    // WHEN the clock of the device is set back by an hour, and 59 s pass
+    const hour = 3_600_000;
+    updateAfter(60_000 - hour);
+    updateAfter(119_000 - hour);
+
+    // THEN it does not ring: the silence is 119 s old
+    expect(alarm.snapshot().ringing).toBe(false);
+
+    // WHEN the 120th second of the silence is reached
+    updateAfter(120_000 - hour);
+
+    // THEN it rings, although the last contact is still in the future
+    expect(alarm.snapshot().ringing).toBe(true);
+  });
+
+  it("goes on ringing when the clock is set back, then catches up with the last contact", () => {
+    // GIVEN an alarm that rings
+    updateAfter(DURABLE_CUT_MS);
+
+    // WHEN the clock is set back by an hour, then reaches the time of the last contact again
+    updateAfter(DURABLE_CUT_MS - 3_600_000);
+    updateAfter(0);
+
+    // THEN the sound never stopped
+    expect(alarm.snapshot().ringing).toBe(true);
+    expect(player.starts).toBe(1);
+    expect(player.stops).toBe(0);
+  });
+
+  it("counts from now when the last contact is in the future", () => {
+    // GIVEN a contact and a return to the front noted just before the clock was set back by an hour
+    const input = dueInput({ lastContactAt: START + 3_600_000, visibleSince: START + 3_600_000 });
+    updateAfter(0, input);
+    expect(alarm.snapshot().ringing).toBe(false);
+
+    // WHEN 2 min pass without news
+    updateAfter(DURABLE_CUT_MS, input);
+
+    // THEN it rings
+    expect(alarm.snapshot().ringing).toBe(true);
+  });
+
   it("reports whether the sound is unlocked", () => {
     // GIVEN a player that cannot ring yet (no touch since the app opened)
     player.unlocked = false;

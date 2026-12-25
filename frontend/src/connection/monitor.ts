@@ -41,7 +41,7 @@ export type ConnectionMonitorDeps = {
  * instant (`visibleSince`) and restarts the silence clock of the stream, which opens a new source (iOS often kills the
  * old one in the background). It must run after `stateStream.start()`: a stream that is not started ignores the restart.
  * A page that wakes from a freeze without having seen `visibilitychange` (a tick more than `SUSPENDED_GAP_MS` after the
- * previous one) is treated the same way for the alarm.
+ * previous one) is treated the same way for the alarm. A clock set back is not a freeze: the alarm goes on counting.
  *
  * https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event
  * https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilityState
@@ -58,10 +58,10 @@ export function startConnectionMonitor(deps: ConnectionMonitorDeps): () => void 
 
   const tick = (): void => {
     const tickAt = now();
-    if (Math.abs(tickAt - lastTickAt) > SUSPENDED_GAP_MS) {
+    if (tickAt - lastTickAt > SUSPENDED_GAP_MS) {
       // The page was frozen (phone locked) and wakes up with its timer firing before `visibilitychange`, or with the
-      // clock moved: the time it slept through is not a silence, as if the page had just come back to the front. (The
-      // stream does the same for its own count.)
+      // clock moved forward: the time it slept through is not a silence, as if the page had just come back to the
+      // front. (The stream does the same for its own count.)
       visibleSince = tickAt;
     }
     lastTickAt = tickAt;

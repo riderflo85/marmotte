@@ -259,6 +259,26 @@ describe("startConnectionMonitor", () => {
     expect(alarm.snapshot().ringing).toBe(true);
   });
 
+  it("rings 2 min after the start of a cut even if the clock is set back during it", () => {
+    // GIVEN a babyphone in service that was heard, then silent for 60 s
+    startMonitor(fakePage());
+    instances[0]!.emit(makeState({ mode: "sieste", service: "sieste" }));
+    vi.advanceTimersByTime(60_000);
+
+    // WHEN the clock of the device is set back by an hour, and the cut is 119 s old
+    vi.setSystemTime(new Date(Date.now() - 60 * 60 * 1_000));
+    vi.advanceTimersByTime(59_000);
+
+    // THEN the alarm is quiet
+    expect(alarm.snapshot().ringing).toBe(false);
+
+    // WHEN the cut is 121 s old (the second in which the clock moved is not counted)
+    vi.advanceTimersByTime(2_000);
+
+    // THEN it rings
+    expect(alarm.snapshot().ringing).toBe(true);
+  });
+
   it("stops the sound at once when the page is hidden", () => {
     // GIVEN an alarm that rings (a babyphone in service heard at the start, then silent for 2 min)
     const page = fakePage();
