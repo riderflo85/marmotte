@@ -27,16 +27,17 @@ export function useBabyphoneState(): { state: StateOut | undefined; receivedAt: 
 }
 
 /**
- * The time now (ms), read again every `intervalMs`: a component that counts down uses it to draw again.
+ * The time now (ms), read again every `intervalMs`: a component that counts down uses it to draw again. `clock` is the
+ * time of the device by default; another one must keep its identity.
  *
  * https://developer.mozilla.org/en-US/docs/Web/API/Window/setInterval
  */
-export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
+export function useNow(intervalMs = 1000, clock: () => number = Date.now): number {
+  const [now, setNow] = useState(clock);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
+    const timer = setInterval(() => setNow(clock()), intervalMs);
     return () => clearInterval(timer);
-  }, [intervalMs]);
+  }, [intervalMs, clock]);
   return now;
 }
 

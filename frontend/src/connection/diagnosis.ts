@@ -81,7 +81,19 @@ export const durableCutMessage: ProblemMessage = {
 /** The message of the alarm, which rings when the babyphone has said nothing for `DURABLE_CUT_MS` ("2 min"). */
 export const ALARM_MESSAGE = `Le babyphone ne répond plus depuis ${formatDuration(DURABLE_CUT_MS / 1000)}.`;
 
-/** Whether a cut that began at `troubleSince` (ms, `null` when there is no cut) has lasted `DURABLE_CUT_MS`. */
+/**
+ * The clock that measures the troubles of the live (ms, from an arbitrary start): unlike `Date.now()`, it does not move
+ * when the time of the device is changed. It may stand still while the device sleeps: the alarm, which must see a sleep,
+ * does not use it.
+ *
+ * https://developer.mozilla.org/en-US/docs/Web/API/Performance/now
+ */
+export const steadyNow = (): number => performance.now();
+
+/**
+ * Whether a cut that began at `troubleSince` (`steadyNow`, `null` when there is no cut) has lasted `DURABLE_CUT_MS` at
+ * `now` (the same clock).
+ */
 export function isDurableCut(troubleSince: number | null, now: number): boolean {
   return troubleSince !== null && now - troubleSince >= DURABLE_CUT_MS;
 }

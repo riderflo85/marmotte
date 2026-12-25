@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
-import { DURABLE_CUT_MS, type LiveTrouble } from "../connection/diagnosis.ts";
+import { DURABLE_CUT_MS, type LiveTrouble, steadyNow } from "../connection/diagnosis.ts";
+import { LiveSession } from "../live/session.ts";
 import { useFakeApi } from "../test/fakeApi.ts";
+import { fakeWebRtc } from "../test/fakeWebRtc.ts";
 import { makeState } from "../test/stateFixture.ts";
 import { ProblemBanner } from "./ProblemBanner.tsx";
 
@@ -52,7 +54,7 @@ describe("ProblemBanner", () => {
 
   it("says the live is broken on the babyphone", () => {
     // GIVEN a live that does not come, the babyphone answering
-    renderBanner({ liveTrouble: "broken", troubleSince: NOW.getTime() });
+    renderBanner({ liveTrouble: "broken", troubleSince: steadyNow() });
 
     // THEN the banner says so, and that the alerts go on
     expect(screen.getByRole("status")).toHaveTextContent("Le live est en panne sur le babyphone, nouvel essai…");
@@ -61,7 +63,7 @@ describe("ProblemBanner", () => {
 
   it("says the image is frozen", () => {
     // GIVEN an image that stopped
-    renderBanner({ liveTrouble: "frozen", troubleSince: NOW.getTime() });
+    renderBanner({ liveTrouble: "frozen", troubleSince: steadyNow() });
 
     // THEN the banner says so
     expect(screen.getByRole("status")).toHaveTextContent("Image figée, reconnexion…");
@@ -70,7 +72,7 @@ describe("ProblemBanner", () => {
   it("puts the device before the live: no network", () => {
     // GIVEN a device without a network and a live that does not come
     setOnLine(false);
-    renderBanner({ liveTrouble: "broken", troubleSince: NOW.getTime() });
+    renderBanner({ liveTrouble: "broken", troubleSince: steadyNow() });
 
     // THEN the banner names the device, not the live
     expect(screen.getByRole("status")).toHaveTextContent("Cet appareil n'a plus de réseau.");
@@ -79,7 +81,7 @@ describe("ProblemBanner", () => {
 
   it("puts the babyphone before the live: it was never reached and its state cannot be read", async () => {
     // GIVEN a babyphone that never answered since the app opened, and a live that does not come
-    renderBanner({ liveTrouble: "broken", troubleSince: NOW.getTime() }, "none");
+    renderBanner({ liveTrouble: "broken", troubleSince: steadyNow() }, "none");
 
     // THEN, once the read of the state has failed, the banner names the babyphone
     await act(async () => {
@@ -90,7 +92,7 @@ describe("ProblemBanner", () => {
 
   it("warns strongly when the live has not come back for 2 min", () => {
     // GIVEN a live that does not come, since just under 2 min
-    renderBanner({ liveTrouble: "broken", troubleSince: NOW.getTime() - DURABLE_CUT_MS + 1_000 });
+    renderBanner({ liveTrouble: "broken", troubleSince: steadyNow() - DURABLE_CUT_MS + 1_000 });
     expect(screen.getByRole("status")).toHaveTextContent("Le live est en panne");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
@@ -105,9 +107,36 @@ describe("ProblemBanner", () => {
     expect(screen.queryByText(/nouvel essai/)).not.toBeInTheDocument();
   });
 
+  it("a clock set back during the cut does not delay the strong warning", async () => {
+    // GIVEN a real session, on the clock of the app, whose offer the babyphone refuses
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { createPeerConnection, createStream } = fakeWebRtc();
+    const postOffer = (): Promise<never> => Promise.reject(new Error("The live is down."));
+    const session = new LiveSession({ createPeerConnection, createStream, postOffer });
+    onTestFinished(() => session.close());
+    session.open();
+    await vi.advanceTimersByTimeAsync(0);
+    const { trouble, troubleSince } = session.snapshot();
+    renderBanner({ liveTrouble: trouble, troubleSince });
+
+    // WHEN the time of the device is set back by an hour after 60 s, and the cut is 119 s old
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    vi.setSystemTime(new Date(Date.now() - 3_600_000));
+    await act(() => vi.advanceTimersByTimeAsync(59_000));
+
+    // THEN the warning is not the strong one yet
+    expect(screen.getByRole("status")).toHaveTextContent("Le live est en panne");
+
+    // WHEN the cut is 120 s old
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+    // THEN it is
+    expect(screen.getByRole("alert")).toHaveTextContent("Le live ne revient pas.");
+  });
+
   it("warns strongly for an image that stays frozen", () => {
     // GIVEN an image frozen for 2 min
-    renderBanner({ liveTrouble: "frozen", troubleSince: NOW.getTime() - DURABLE_CUT_MS });
+    renderBanner({ liveTrouble: "frozen", troubleSince: steadyNow() - DURABLE_CUT_MS });
 
     // THEN the warning is the strong one
     expect(screen.getByRole("alert")).toHaveTextContent("Le live ne revient pas.");
@@ -116,7 +145,7 @@ describe("ProblemBanner", () => {
   it("keeps the cause of the device when the cut is long: the live is not what is cut", () => {
     // GIVEN a device without a network, and a live lost for more than 2 min
     setOnLine(false);
-    renderBanner({ liveTrouble: "broken", troubleSince: NOW.getTime() - 2 * DURABLE_CUT_MS });
+    renderBanner({ liveTrouble: "broken", troubleSince: steadyNow() - 2 * DURABLE_CUT_MS });
 
     // THEN the banner still says the device has no network (the live is not the cause)
     expect(screen.getByRole("status")).toHaveTextContent("Cet appareil n'a plus de réseau.");

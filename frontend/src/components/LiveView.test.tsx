@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, onTestFinished,
 
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import type { StateOut } from "../api/generated";
-import { DURABLE_CUT_MS } from "../connection/diagnosis.ts";
+import { DURABLE_CUT_MS, steadyNow } from "../connection/diagnosis.ts";
 import { SOUND_KEPT_MUTED_KEY } from "../live/sound.ts";
 import { DOUBLE_TAP_MS } from "../live/usePinchZoom.ts";
 import { fakeLiveSource, type FakeLiveSource, fakeStream } from "../test/fakeLiveSource.ts";
@@ -627,7 +627,7 @@ describe("LiveView", () => {
   it("shows why the live is cut", () => {
     // GIVEN a live that was lost, the babyphone answering
     stubPlay({ allowSound: true });
-    renderLive({ source: fakeLiveSource({ status: "retrying", trouble: "broken", troubleSince: Date.now() }) });
+    renderLive({ source: fakeLiveSource({ status: "retrying", trouble: "broken", troubleSince: steadyNow() }) });
 
     // THEN the banner says the live is broken on the babyphone
     expect(screen.getByRole("status")).toHaveTextContent("Le live est en panne sur le babyphone, nouvel essai…");
@@ -637,7 +637,7 @@ describe("LiveView", () => {
     // GIVEN a live that was lost 2 min ago
     stubPlay({ allowSound: true });
     renderLive({
-      source: fakeLiveSource({ status: "retrying", trouble: "broken", troubleSince: Date.now() - DURABLE_CUT_MS }),
+      source: fakeLiveSource({ status: "retrying", trouble: "broken", troubleSince: steadyNow() - DURABLE_CUT_MS }),
     });
 
     // THEN the warning is the strong one

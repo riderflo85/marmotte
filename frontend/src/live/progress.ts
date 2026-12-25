@@ -76,7 +76,7 @@ export class ProgressWatch {
   #called = false;
 
   // No parameter properties: `erasableSyntaxOnly` refuses them.
-  constructor(read: () => Promise<number | null>, onFrozen: () => void, now: () => number = () => Date.now()) {
+  constructor(read: () => Promise<number | null>, onFrozen: () => void, now: () => number) {
     this.#read = read;
     this.#onFrozen = onFrozen;
     this.#now = now;
