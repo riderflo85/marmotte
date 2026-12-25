@@ -22,7 +22,7 @@ const WITH_VIDEO = { sdp: "answer with video", video: true };
 const WITHOUT_VIDEO = { sdp: "answer without video", video: false };
 
 /** What a session needs, with fake WebRTC, a relay the test scripts (`postOffer`) and counters the test moves. */
-function setup() {
+function setup(deps: Partial<LiveDeps> = {}) {
   const webrtc = fakeWebRtc();
   const postOffer = vi.fn<LiveDeps["postOffer"]>();
   const counters = { video: 0, audio: 0 };
@@ -35,6 +35,7 @@ function setup() {
     postOffer,
     readCounter,
     now: () => Date.now(),
+    ...deps,
   });
   // A session keeps timers: a test that leaves it open must not leak them into the next one.
   onTestFinished(() => session.close());
@@ -522,6 +523,20 @@ describe("LiveSession", () => {
 
     // THEN it plays again
     expect(env.session.snapshot()).toMatchObject({ status: "playing", trouble: "none", troubleSince: null });
+  });
+
+  it("a clock set back while the image stops does not hide the freeze", async () => {
+    // GIVEN an image that plays, on the clock of the app, then stops for 1 s
+    const env = setup({ now: undefined });
+    await playing(env);
+    await wait(1_000);
+
+    // WHEN the time of the device is set back by an hour, and the image is still for 3 s in all
+    vi.setSystemTime(new Date(Date.now() - 3_600_000));
+    await wait(FROZEN_MS - 1_000);
+
+    // THEN the live is retrying, frozen
+    expect(env.session.snapshot()).toMatchObject({ status: "retrying", trouble: "frozen" });
   });
 
   it("watches a connection that was made while the answer was being applied", async () => {

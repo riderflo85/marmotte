@@ -1,6 +1,6 @@
 import { fetchWithTimeout, isNotPaired, OFFER_TIMEOUT_MS } from "../api/client.ts";
 import { postOffer } from "../api/generated";
-import type { LiveTrouble } from "../connection/diagnosis.ts";
+import { type LiveTrouble, steadyNow } from "../connection/diagnosis.ts";
 import { type MediaKind, ProgressWatch, readReceivedCounter } from "./progress.ts";
 
 /**
@@ -56,7 +56,7 @@ export type LiveSnapshot = {
   stream: MediaStream | null;
   /** What is wrong: the live cannot be had (`broken`), or the image stopped (`frozen`). `none` unless `retrying`. */
   trouble: LiveTrouble;
-  /** When the trouble began (the clock of the phone, in ms), or `null`. It stays the same through the retries. */
+  /** When the trouble began (`steadyNow`, in ms), or `null`. It stays the same through the retries. */
   troubleSince: number | null;
 };
 
@@ -68,7 +68,7 @@ export type LiveDeps = {
   postOffer: (sdp: string) => Promise<{ sdp: string; video: boolean }>;
   /** Reads what a connection received of one kind, `null` if it cannot be told (`readReceivedCounter` by default). */
   readCounter?: (pc: RTCPeerConnection, kind: MediaKind) => Promise<number | null>;
-  /** The clock of the phone in ms (`Date.now` by default). */
+  /** The clock in ms (`steadyNow` by default: the time of the device may be set back). */
   now?: () => number;
   /** Makes the stream the video element plays (the browser's `MediaStream` by default). */
   createStream?: () => MediaStream;
@@ -97,7 +97,7 @@ export function defaultLiveDeps(): Required<LiveDeps> {
       return { sdp: data.sdp, video: data.video };
     },
     readCounter: readReceivedCounter,
-    now: () => Date.now(),
+    now: steadyNow,
     // https://developer.mozilla.org/en-US/docs/Web/API/MediaStream/MediaStream
     createStream: () => new MediaStream(),
   };

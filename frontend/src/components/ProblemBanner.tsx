@@ -5,6 +5,7 @@ import {
   isLiveProblem,
   type LiveTrouble,
   problemMessage,
+  steadyNow,
 } from "../connection/diagnosis.ts";
 import { useBabyphoneSilent, useOnline } from "../connection/hooks.ts";
 import { useNow } from "../state/hooks.ts";
@@ -13,7 +14,7 @@ import styles from "./ProblemBanner.module.css";
 type ProblemBannerProps = {
   /** What is wrong with the live (`LiveSnapshot.trouble`): it does not come (`broken`), or the image stopped. */
   liveTrouble: LiveTrouble;
-  /** When the trouble of the live began (`LiveSnapshot.troubleSince`, ms), or `null`. */
+  /** When the trouble of the live began (`LiveSnapshot.troubleSince`, on `steadyNow`), or `null`. */
   troubleSince: number | null;
 };
 
@@ -28,7 +29,7 @@ type ProblemBannerProps = {
 export function ProblemBanner({ liveTrouble, troubleSince }: ProblemBannerProps) {
   const online = useOnline();
   const babyphoneSilent = useBabyphoneSilent();
-  const now = useNow();
+  const now = useNow(1000, steadyNow);
   const problem = diagnose({ online, babyphoneSilent, liveTrouble });
   if (problem === null) {
     return null;
