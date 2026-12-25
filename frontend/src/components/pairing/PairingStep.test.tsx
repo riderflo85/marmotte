@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Platform } from "../../device/platform.ts";
@@ -30,7 +30,7 @@ describe("PairingStep", () => {
 
     // THEN the form of the creation, its title focused
     const title = await screen.findByRole("heading", { name: "Créer le nid" });
-    expect(title).toHaveFocus();
+    await waitFor(() => expect(title).toHaveFocus());
     expect(screen.getByLabelText("Nom de l'appareil")).toHaveValue("PC");
   });
 
@@ -39,7 +39,7 @@ describe("PairingStep", () => {
     renderStep(DESKTOP, true);
 
     // THEN
-    expect(await screen.findByRole("heading", { name: "Rejoindre le nid" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Rejoindre le nid" })).toHaveFocus());
     expect(screen.getByRole("button", { name: RECOVER_LINK })).toBeInTheDocument();
   });
 
@@ -88,7 +88,7 @@ describe("PairingStep", () => {
     fireEvent.click(screen.getByRole("button", { name: "Créer" }));
 
     // THEN the form of joining, which says why, the name of the device kept
-    expect(await screen.findByRole("heading", { name: "Rejoindre le nid" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Rejoindre le nid" })).toHaveFocus());
     expect(screen.getByRole("alert")).toHaveTextContent("Le nid existe déjà : rejoins-le.");
     expect(screen.getByLabelText("Nom de l'appareil")).toHaveValue("Salon");
   });

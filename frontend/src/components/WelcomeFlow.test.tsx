@@ -220,7 +220,7 @@ describe("WelcomeFlow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Créer" }));
 
     // THEN the device is paired, and the reminder shows before the notifications
-    expect(await screen.findByRole("heading", { name: "Note le code de sécurité" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Note le code de sécurité" })).toHaveFocus());
     expect(store.snapshot()).toBe("paired");
     expect(screen.getByText(/deuxième appareil/)).toBeInTheDocument();
     expect(screen.queryByText("code secret")).not.toBeInTheDocument();

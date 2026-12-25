@@ -170,6 +170,9 @@ describe("followPairing", () => {
     expect(live.connections).toHaveLength(1);
     setSubscribed(localStorage);
     const paths = moves(router);
+    // The code of the screen of the removal loads in real time, which the fake timers do not wait for: load it first.
+    // https://tanstack.com/router/latest/docs/framework/react/guide/code-splitting
+    await router.loadRouteChunk(router.routesByPath["/unpaired"]);
 
     // WHEN the device is removed: the babyphone closes the stream and answers 401 `not_paired`; 2 min 30 pass
     await act(async () => {
