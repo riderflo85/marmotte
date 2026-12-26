@@ -1,0 +1,10 @@
+// Droits de l'utilisateur de Marmotte sans mot de passe, installés par system/prepare-pi.sh (qui remplace @USER@) :
+// démarrer, arrêter et relancer les trois services de Marmotte, et eux seuls, pour `just deploy`.
+polkit.addRule(function (action, subject) {
+    var units = ["marmotte-web.service", "marmotte-detection.service", "marmotte-notifications.service"];
+    var verbs = ["start", "stop", "restart"];
+    if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "@USER@" &&
+        units.indexOf(action.lookup("unit")) >= 0 && verbs.indexOf(action.lookup("verb")) >= 0) {
+        return polkit.Result.YES;
+    }
+});

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Prépare le Pi pour le live : ffmpeg, go2rtc (utilisateur et service), micro partagé (ALSA dsnoop), lignes de
 # /boot/firmware/config.txt ; puis pour le nom et le HTTPS (lot 7) : nginx, le pare-feu (nftables), un réglage du noyau,
-# le dossier de l'app, certbot et sa minuterie. Le reste (nos trois services, l'utilisateur de Marmotte, le GPIO,
-# NetworkManager, l'image) viendra au lot 11.
+# le dossier de l'app, certbot et sa minuterie ; puis nos trois services, leur dossier d'exécution et la règle polkit qui
+# laisse `just deploy` les arrêter et les relancer. Le reste (l'utilisateur de Marmotte, le GPIO, l'image) viendra au
+# lot 11.
 #
 # À lancer sur le Pi avec les droits de root, depuis le compte de l'utilisateur de Marmotte (celui de `just deploy`, pas
 # root : certbot et le dossier de l'app sont à lui) : `sudo bash system/prepare-pi.sh` (du PC : `just prepare-pi`).
@@ -40,6 +41,10 @@ CERTBOT_SERVICE="/etc/systemd/system/marmotte-certbot.service"
 CERTBOT_TIMER="/etc/systemd/system/marmotte-certbot.timer"
 CERTBOT_VERSION="5.10.0"
 CERTBOT_INFOMANIAK_VERSION="0.3.3"
+# Nos trois services, leur dossier d'exécution (/run/marmotte) et la règle polkit.
+SERVICES=(marmotte-web marmotte-detection marmotte-notifications)
+TMPFILES_CONF="/etc/tmpfiles.d/marmotte.conf"
+POLKIT_RULES="/etc/polkit-1/rules.d/50-marmotte.rules"
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_config="${script_dir}/go2rtc/go2rtc.yaml"
@@ -50,6 +55,8 @@ source_nftables="${script_dir}/nftables/nftables.conf"
 source_certbot_service="${script_dir}/certbot/marmotte-certbot.service"
 source_certbot_timer="${script_dir}/certbot/marmotte-certbot.timer"
 source_nginx="${script_dir}/nginx/nginx.conf"
+source_tmpfiles="${script_dir}/marmotte/marmotte.tmpfiles.conf"
+source_polkit="${script_dir}/polkit/50-marmotte.rules"
 
 # Étape en cours, écrite devant chaque message.
 step="démarrage"
@@ -77,6 +84,25 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Remplit les champs @…@ d'un fichier du dépôt et l'installe (root, 0644) s'il diffère ; met `installed` à 1 s'il l'a
+# copié. Se sert du fichier de travail `scratch`.
+install_filled() {
+    local source="$1" target="$2" text
+    text="$(<"$source")"
+    text="${text//@USER@/$marmotte_user}"
+    text="${text//@GROUP@/$marmotte_group}"
+    text="${text//@HOME@/$marmotte_home}"
+    printf '%s\n' "$text" >"$scratch"
+    if cmp -s -- "$scratch" "$target"; then
+        installed=0
+        say "${target} déjà identique à celui du dépôt (rempli pour ${marmotte_user})"
+    else
+        install -o root -g root -m 0644 -- "$scratch" "$target"
+        installed=1
+        say "${target} installé (utilisateur ${marmotte_user})"
+    fi
+}
+
 sha256_of() {
     sha256sum -- "$1" | cut -d ' ' -f 1
 }
@@ -87,7 +113,9 @@ say "machine préparée : $(hostname)"
 [ "$(id -u)" -eq 0 ] || die "droits de root requis : sudo bash ${BASH_SOURCE[0]}"
 [ "$(uname -m)" = "aarch64" ] || die "ce script prépare un Raspberry Pi en 64 bits (aarch64), pas $(uname -m)"
 for file in "$source_config" "$source_unit" "$source_asound" "$source_sysctl" "$source_nftables" \
-    "$source_certbot_service" "$source_certbot_timer" "$source_nginx"; do
+    "$source_certbot_service" "$source_certbot_timer" "$source_nginx" "$source_tmpfiles" "$source_polkit" \
+    "${script_dir}/marmotte/marmotte-web.service" "${script_dir}/marmotte/marmotte-detection.service" \
+    "${script_dir}/marmotte/marmotte-notifications.service"; do
     [ -f "$file" ] || die "fichier introuvable : ${file} (le dossier system/ est-il complet ?)"
 done
 [ -f "$BOOT_CONFIG" ] || die "${BOOT_CONFIG} est introuvable : ce n'est pas un Raspberry Pi OS récent ?"
@@ -438,7 +466,46 @@ else
     say "déjà active, rien à changer"
 fi
 
-# --- 14. nginx ---
+# --- 14. Nos trois services ---
+
+step="services"
+# Le dossier d'exécution d'abord : les services y écrivent dès leur lancement.
+install_filled "$source_tmpfiles" "$TMPFILES_CONF"
+systemd-tmpfiles --create "$TMPFILES_CONF" || die "systemd-tmpfiles refuse ${TMPFILES_CONF}"
+say "/run/marmotte est en place"
+[ -d "$(dirname -- "$POLKIT_RULES")" ] || die "polkit est absent : sudo apt-get install polkitd, puis relancer"
+install_filled "$source_polkit" "$POLKIT_RULES"
+changed_services=()
+for service in "${SERVICES[@]}"; do
+    install_filled "${script_dir}/marmotte/${service}.service" "/etc/systemd/system/${service}.service"
+    if [ "$installed" -eq 1 ]; then
+        changed_services+=("$service")
+    fi
+done
+if [ "${#changed_services[@]}" -gt 0 ]; then
+    systemctl daemon-reload
+    say "systemd relu"
+fi
+for service in "${SERVICES[@]}"; do
+    if systemctl is-enabled --quiet "${service}.service"; then was_enabled=1; else was_enabled=0; fi
+    if systemctl is-active --quiet "${service}.service"; then was_active=1; else was_active=0; fi
+    systemctl enable --now "${service}.service"
+    if [ "$was_enabled" -eq 0 ]; then
+        say "${service} activé au démarrage du Pi"
+    fi
+    if [ ! -x "${marmotte_home}/marmotte/backend/.venv/bin/python" ]; then
+        say "${service} pas encore démarré : le back n'est pas déployé (just deploy le lancera)"
+    elif [ "$was_active" -eq 0 ]; then
+        say "${service} démarré (s'il ne reste pas actif : journalctl -u ${service} -n 30 --no-pager)"
+    elif [[ " ${changed_services[*]-} " == *" ${service} "* ]]; then
+        systemctl restart "${service}.service"
+        say "${service} relancé (son unité a changé)"
+    else
+        say "${service} déjà actif, rien à changer"
+    fi
+done
+
+# --- 15. nginx ---
 
 step="nginx"
 # Le nom du site est celui de MARMOTTE_APP_URL, dans le .env du back que `just deploy` envoie sur le Pi : cette seule
