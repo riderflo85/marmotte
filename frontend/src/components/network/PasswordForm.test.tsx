@@ -60,17 +60,17 @@ describe("PasswordForm", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("counts the characters as the babyphone does, not in UTF-16 units", () => {
+  it("counts the UTF-8 bytes, as the babyphone does", () => {
     const { send, type, field } = renderForm();
-    type("😀".repeat(4));
+    type("é".repeat(3));
     expect(send).toBeDisabled();
-    type("😀".repeat(8));
+    type("é".repeat(4));
     expect(send).toBeEnabled();
-    type("😀".repeat(63));
+    type("é".repeat(31) + "a");
     expect(send).toBeEnabled();
-    type("😀".repeat(64));
+    type("é".repeat(32));
     expect(send).toBeDisabled();
-    // `maxlength` counts UTF-16 units: it would cut a password that the babyphone takes.
+    // `maxlength` counts UTF-16 units, not bytes.
     expect(field).not.toHaveAttribute("maxlength");
   });
 });

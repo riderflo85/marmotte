@@ -28,7 +28,8 @@ def _ssid(value: str) -> str:
 
 def _password(value: str) -> str:
     _without_controls(value)
-    if not (8 <= len(value) <= 63 or re.fullmatch(r"[0-9A-Fa-f]{64}", value)):
+    # Bytes, as NetworkManager counts them.
+    if not (8 <= len(value.encode()) <= 63 or re.fullmatch(r"[0-9A-Fa-f]{64}", value)):
         raise ValueError("a password takes 8 to 63 characters, or 64 hexadecimal signs")
     return value
 
