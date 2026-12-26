@@ -1,4 +1,6 @@
-"""The ``nginx.conf`` of the repository, run for real with a fake web behind it (one nginx for the whole file).
+"""The ``nginx.conf`` of the repository, run for real with a fake web behind it.
+
+One nginx for the whole file, and a second one for the setup Wi-Fi (``TestSetupWifi``).
 
 Skipped where nginx cannot run (not Linux, or not installed): the CI and the Pi run it. Every test talks from its own
 local address (``127.0.0.x``), since nginx counts by address: no test shares a limit with another.
@@ -19,7 +21,9 @@ from marmotte.naming.tests.nginx_site import INDEX_HTML
 from marmotte.naming.tests.nginx_site import NGINX_CONF
 from marmotte.naming.tests.nginx_site import OUTSIDE_TEXT
 from marmotte.naming.tests.nginx_site import SERVER_NAME
+from marmotte.naming.tests.nginx_site import SETUP_ADDRESS
 from marmotte.naming.tests.nginx_site import STREAM_PATH
+from marmotte.naming.tests.nginx_site import WIFI_HTML
 from marmotte.naming.tests.nginx_site import Site
 from marmotte.naming.tests.nginx_site import needs_nginx
 from marmotte.naming.tests.nginx_site import running_nginx
@@ -52,6 +56,21 @@ def address(site: Site) -> str:
 def client(site: Site, address: str) -> Generator[httpx.Client]:
     """A client of the site, talking from the address of the test."""
     with site.client(address) as opened:
+        yield opened
+
+
+@pytest.fixture(scope="module")
+def setup_site(tmp_path_factory: pytest.TempPathFactory) -> Generator[Site]:
+    """The same nginx, reached as through the setup Wi-Fi."""
+    with running_nginx(tmp_path_factory.mktemp("setup"), setup_wifi=True) as running:
+        yield running
+
+
+@pytest.fixture
+def phone(setup_site: Site) -> Generator[httpx.Client]:
+    """A phone on the setup Wi-Fi, asking for ``10.42.0.1`` over http, from an address of its own."""
+    with setup_site.client(setup_site.new_address(), https=False) as opened:
+        opened.headers["Host"] = SETUP_ADDRESS
         yield opened
 
 
@@ -383,6 +402,111 @@ class TestLimits:
         # THEN
         assert 429 in flood
         assert visits == [200, 200, 200]
+
+
+class TestSetupWifi:
+    @pytest.mark.parametrize(
+        ("host", "path"),
+        [
+            ("captive.apple.com", "/hotspot-detect.html"),
+            ("connectivitycheck.gstatic.com", "/generate_204"),
+            # Another name never gets a file, even at an address that serves one here.
+            ("captive.apple.com", "/assets/app-abc123.js"),
+            ("captive.apple.com", "/api/setup-wifi"),
+            (SETUP_ADDRESS, "/live"),
+            (SETUP_ADDRESS, "/wifi.html"),
+            (SETUP_ADDRESS, "/api/state"),
+            (SETUP_ADDRESS, "/api/pairing"),
+            (SETUP_ADDRESS, "/api/setup-wifixyz"),
+        ],
+    )
+    def test_anything_else_goes_to_the_setup_page(self, phone: httpx.Client, host: str, path: str) -> None:
+        """Another name or address (the captive tests, the rest of the API) is redirected, never kept, never relayed."""
+        # WHEN
+        response = phone.get(path, headers={"Host": host})
+        # THEN
+        assert response.status_code == 302
+        assert response.headers["Location"] == f"http://{SETUP_ADDRESS}/"
+        assert response.headers["Cache-Control"] == "no-store"
+        assert '"headers"' not in response.text  # the web was not asked
+
+    def test_root_gives_the_setup_page(self, phone: httpx.Client, client: httpx.Client) -> None:
+        """``/`` is the setup page, with the headers of the pages of the app."""
+        # WHEN
+        response = phone.get("/")
+        # THEN
+        assert response.status_code == 200
+        assert response.text == WIFI_HTML
+        assert response.headers["Content-Type"] == "text/html; charset=utf-8"
+        assert response.headers["Cache-Control"] == "no-cache"
+        assert response.headers["Content-Security-Policy"] == client.get("/").headers["Content-Security-Policy"]
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+
+    def test_asset_is_served(self, phone: httpx.Client) -> None:
+        """The built files of the setup page are read, and kept a year like those of the app."""
+        # WHEN
+        response = phone.get("/assets/app-abc123.js")
+        # THEN
+        assert response.status_code == 200
+        assert response.text == "console.log('app');"
+        assert response.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+
+    @pytest.mark.parametrize(
+        ("method", "path"),
+        [("GET", "/api/setup-wifi"), ("GET", "/api/setup-wifi?step=1"), ("POST", "/api/setup-wifi/join")],
+    )
+    def test_setup_api_reaches_the_web(self, phone: httpx.Client, method: str, path: str) -> None:
+        """The routes of the setup page reach the web with the name of the site and the reserved header of nginx."""
+        # WHEN
+        response = phone.request(method, path, headers={"X-Marmotte-Setup": "0", "X-Forwarded-For": "6.6.6.6"})
+        # THEN
+        assert response.status_code == 200
+        assert (response.json()["method"], response.json()["path"]) == (method, path)
+        seen = response.json()["headers"]
+        assert seen["x-marmotte-setup"] == ["1"]
+        assert seen["host"] == [SERVER_NAME]
+        assert seen["x-forwarded-proto"] == ["http"]
+        assert seen["x-forwarded-for"] != ["6.6.6.6"]
+
+    def test_web_gets_the_tidied_path(self, setup_site: Site) -> None:
+        """A path that nginx tidies to the setup API reaches the web tidied: it never names another route there."""
+        # WHEN
+        answer = setup_site.raw("/api/state/../setup-wifi", host=SETUP_ADDRESS, tls=False)
+        # THEN
+        assert b'"path": "/api/setup-wifi"' in answer
+
+    def test_writes_are_limited(self, phone: httpx.Client) -> None:
+        """The writes of the setup page have the limit of the writes, with the refusal body of the API."""
+        # WHEN
+        responses = [phone.post("/api/setup-wifi/touch") for _ in range(40)]
+        # THEN
+        refused = [response for response in responses if response.status_code == 429]
+        assert refused
+        assert refused[0].json() == TOO_MANY_REQUESTS
+
+    def test_delete_is_405(self, phone: httpx.Client) -> None:
+        """Only GET, HEAD, POST and PATCH are answered here too."""
+        # WHEN
+        response = phone.delete("/api/setup-wifi")
+        # THEN
+        assert response.status_code == 405
+
+    def test_header_cannot_be_forged_over_https(self, client: httpx.Client) -> None:
+        """The reserved header that a client writes on port 443 never reaches the web."""
+        # WHEN
+        response = client.get("/api/setup-wifi", headers={"X-Marmotte-Setup": "1"})
+        # THEN
+        assert response.status_code == 200
+        assert "x-marmotte-setup" not in response.json()["headers"]
+
+    @pytest.mark.parametrize("host", ["other.example", SETUP_ADDRESS])
+    def test_nothing_on_another_network(self, site: Site, host: str) -> None:
+        """A request that did not come to the address of the setup Wi-Fi gets no answer, whatever its ``Host``."""
+        # WHEN
+        answer = site.raw("/", host=host, tls=False)
+        # THEN
+        assert answer == b""
 
 
 class TestServedCertificate:
