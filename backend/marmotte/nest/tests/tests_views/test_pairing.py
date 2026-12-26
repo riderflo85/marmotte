@@ -8,12 +8,15 @@ from django.contrib.auth.hashers import make_password
 from django.test import Client
 from pytest_django import Settings
 
+from marmotte.common.enums import NetworkLink
 from marmotte.conftest import SAME_ORIGIN
 from marmotte.nest.models import Invitation
 from marmotte.nest.models import Nest
 from marmotte.nest.utils.codes import hash_token
 from marmotte.nest.utils.label import create_label_code
 from marmotte.phones.models import Phone
+from marmotte.status.tests.fakes import FakeProbe
+from marmotte.status.tests.fakes import install_runtime
 
 SECURITY_CODE = "test-security-code"
 
@@ -53,13 +56,23 @@ class TestPairingViews:
     def test_says_only_whether_a_nest_exists(self, client: Client) -> None:
         """The public read gives a boolean, never the name."""
         # GIVEN
+        install_runtime()
         before = client.get("/api/pairing")
         Nest.objects.create(name="Test burrow", security_code_hash="hash")
         # WHEN
         after = client.get("/api/pairing")
         # THEN
-        assert (before.status_code, before.json()) == (200, {"nest_exists": False})
-        assert (after.status_code, after.json()) == (200, {"nest_exists": True})
+        assert (before.status_code, before.json()) == (200, {"nest_exists": False, "setup_open": False})
+        assert (after.status_code, after.json()) == (200, {"nest_exists": True, "setup_open": False})
+
+    def test_says_that_the_setup_wifi_is_open(self, client: Client) -> None:
+        """A device that is not paired is told to choose the Wi-Fi first."""
+        # GIVEN
+        install_runtime(network=FakeProbe(link=NetworkLink.SETUP))
+        # WHEN
+        response = client.get("/api/pairing")
+        # THEN
+        assert response.json() == {"nest_exists": False, "setup_open": True}
 
     def test_create_join_and_recover_set_the_cookie_and_log_no_secret(
         self, label_code: str, settings: Settings, caplog: pytest.LogCaptureFixture

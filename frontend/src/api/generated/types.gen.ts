@@ -50,6 +50,34 @@ export type CertificateOut = {
 };
 
 /**
+ * ChooseNetworkIn
+ */
+export type ChooseNetworkIn = {
+    /**
+     * Hidden
+     */
+    hidden?: boolean;
+    /**
+     * Password
+     */
+    password?: string | null;
+    /**
+     * Ssid
+     */
+    ssid: string;
+};
+
+/**
+ * ChosenOut
+ */
+export type ChosenOut = {
+    /**
+     * Joining
+     */
+    joining: boolean;
+};
+
+/**
  * ComponentStatus
  *
  * State of a part of the babyphone that the web service cannot see for itself (camera, network).
@@ -186,6 +214,17 @@ export type InvitationOut = {
 };
 
 /**
+ * JoinFailureOut
+ */
+export type JoinFailureOut = {
+    reason: JoinReason;
+    /**
+     * Ssid
+     */
+    ssid: string;
+};
+
+/**
  * JoinNestIn
  */
 export type JoinNestIn = {
@@ -206,6 +245,26 @@ export type JoinNestIn = {
      */
     security_code: string;
 };
+
+/**
+ * JoinReason
+ *
+ * Why a network chosen by a parent could not be used.
+ */
+export const JoinReason = {
+    WRONG_PASSWORD: 'wrong_password',
+    NOT_FOUND: 'not_found',
+    NO_ADDRESS: 'no_address',
+    NO_INTERNET: 'no_internet',
+    FAILED: 'failed'
+} as const;
+
+/**
+ * JoinReason
+ *
+ * Why a network chosen by a parent could not be used.
+ */
+export type JoinReason = typeof JoinReason[keyof typeof JoinReason];
 
 /**
  * LiveOfferIn
@@ -314,6 +373,59 @@ export const Mode = {
 export type Mode = typeof Mode[keyof typeof Mode];
 
 /**
+ * NearbyNetworkOut
+ */
+export type NearbyNetworkOut = {
+    /**
+     * Channel
+     */
+    channel: number;
+    /**
+     * Has 5Ghz
+     */
+    has_5ghz: boolean;
+    /**
+     * Id
+     */
+    id: string;
+    kind: WifiKind;
+    /**
+     * Rate
+     */
+    rate: string;
+    /**
+     * Saved
+     */
+    saved: boolean;
+    /**
+     * Security
+     */
+    security: string;
+    /**
+     * Signal
+     */
+    signal: number;
+    /**
+     * Ssid
+     */
+    ssid: string;
+};
+
+/**
+ * NearbyOut
+ */
+export type NearbyOut = {
+    /**
+     * Networks
+     */
+    networks: Array<NearbyNetworkOut>;
+    /**
+     * Scanning
+     */
+    scanning: boolean;
+};
+
+/**
  * NestOut
  */
 export type NestOut = {
@@ -390,6 +502,25 @@ export type NetworkOut = {
 };
 
 /**
+ * NetworksOut
+ */
+export type NetworksOut = {
+    /**
+     * Joining
+     */
+    joining: string | null;
+    last_failure: JoinFailureOut | null;
+    /**
+     * Saved
+     */
+    saved: Array<SavedNetworkOut>;
+    /**
+     * Setup Open
+     */
+    setup_open: boolean;
+};
+
+/**
  * PairedOut
  */
 export type PairedOut = {
@@ -411,6 +542,10 @@ export type PairingOut = {
      * Nest Exists
      */
     nest_exists: boolean;
+    /**
+     * Setup Open
+     */
+    setup_open: boolean;
 };
 
 /**
@@ -598,6 +733,24 @@ export const RefusalCode = {
 export type RefusalCode = typeof RefusalCode[keyof typeof RefusalCode];
 
 /**
+ * SavedNetworkOut
+ */
+export type SavedNetworkOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * In Use
+     */
+    in_use: boolean;
+    /**
+     * Ssid
+     */
+    ssid: string;
+};
+
+/**
  * Sensitivity
  *
  * Detection sensitivity chosen in the app.
@@ -632,6 +785,33 @@ export const Service = {
  * What the parents launched, kept across a reboot (the mode is computed from it and from the boot).
  */
 export type Service = typeof Service[keyof typeof Service];
+
+/**
+ * SetupWifiOut
+ */
+export type SetupWifiOut = {
+    /**
+     * App Url
+     */
+    app_url: string;
+    /**
+     * Certificate Ends At
+     */
+    certificate_ends_at: string | null;
+    /**
+     * Joining
+     */
+    joining: string | null;
+    last_failure: JoinFailureOut | null;
+    /**
+     * Networks
+     */
+    networks: Array<NearbyNetworkOut>;
+    /**
+     * Scanning
+     */
+    scanning: boolean;
+};
 
 /**
  * SiesteIn
@@ -763,6 +943,24 @@ export const WifiBand = { '2_4': '2.4', 5: '5' } as const;
  * Radio band of a Wi-Fi network, in GHz.
  */
 export type WifiBand = typeof WifiBand[keyof typeof WifiBand];
+
+/**
+ * WifiKind
+ *
+ * What joining a network takes.
+ */
+export const WifiKind = {
+    OPEN: 'open',
+    PASSWORD: 'password',
+    UNSUPPORTED: 'unsupported'
+} as const;
+
+/**
+ * WifiKind
+ *
+ * What joining a network takes.
+ */
+export type WifiKind = typeof WifiKind[keyof typeof WifiKind];
 
 export type PostAcceptCameraFailureData = {
     body?: never;
@@ -1032,6 +1230,199 @@ export type PostInvitationResponses = {
 };
 
 export type PostInvitationResponse = PostInvitationResponses[keyof PostInvitationResponses];
+
+export type GetNetworksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/networks';
+};
+
+export type GetNetworksErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type GetNetworksError = GetNetworksErrors[keyof GetNetworksErrors];
+
+export type GetNetworksResponses = {
+    /**
+     * OK
+     */
+    200: NetworksOut;
+};
+
+export type GetNetworksResponse = GetNetworksResponses[keyof GetNetworksResponses];
+
+export type PostNetworkData = {
+    body: ChooseNetworkIn;
+    path?: never;
+    query?: never;
+    url: '/api/networks';
+};
+
+export type PostNetworkErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type PostNetworkError = PostNetworkErrors[keyof PostNetworkErrors];
+
+export type PostNetworkResponses = {
+    /**
+     * Accepted
+     */
+    202: ChosenOut;
+};
+
+export type PostNetworkResponse = PostNetworkResponses[keyof PostNetworkResponses];
+
+export type GetNearbyNetworksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/networks/nearby';
+};
+
+export type GetNearbyNetworksErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type GetNearbyNetworksError = GetNearbyNetworksErrors[keyof GetNearbyNetworksErrors];
+
+export type GetNearbyNetworksResponses = {
+    /**
+     * OK
+     */
+    200: NearbyOut;
+};
+
+export type GetNearbyNetworksResponse = GetNearbyNetworksResponses[keyof GetNearbyNetworksResponses];
+
+export type PostNetworkScanData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/networks/scan';
+};
+
+export type PostNetworkScanErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type PostNetworkScanError = PostNetworkScanErrors[keyof PostNetworkScanErrors];
+
+export type PostNetworkScanResponses = {
+    /**
+     * Accepted
+     */
+    202: unknown;
+};
+
+export type PostNetworkTouchData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/networks/touch';
+};
+
+export type PostNetworkTouchErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type PostNetworkTouchError = PostNetworkTouchErrors[keyof PostNetworkTouchErrors];
+
+export type PostNetworkTouchResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type PostNetworkTouchResponse = PostNetworkTouchResponses[keyof PostNetworkTouchResponses];
+
+export type PostNetworkRemovalData = {
+    body?: never;
+    path: {
+        /**
+         * Network Id
+         */
+        network_id: string;
+    };
+    query?: never;
+    url: '/api/networks/{network_id}/remove';
+};
+
+export type PostNetworkRemovalErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Not Found
+     */
+    404: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type PostNetworkRemovalError = PostNetworkRemovalErrors[keyof PostNetworkRemovalErrors];
+
+export type PostNetworkRemovalResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type PostNetworkRemovalResponse = PostNetworkRemovalResponses[keyof PostNetworkRemovalResponses];
 
 export type RegisterSubscriptionData = {
     body: SubscriptionIn;
@@ -1352,6 +1743,128 @@ export type PatchPreferencesResponses = {
 };
 
 export type PatchPreferencesResponse = PatchPreferencesResponses[keyof PatchPreferencesResponses];
+
+export type GetSetupWifiData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/setup-wifi';
+};
+
+export type GetSetupWifiErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type GetSetupWifiError = GetSetupWifiErrors[keyof GetSetupWifiErrors];
+
+export type GetSetupWifiResponses = {
+    /**
+     * OK
+     */
+    200: SetupWifiOut;
+};
+
+export type GetSetupWifiResponse = GetSetupWifiResponses[keyof GetSetupWifiResponses];
+
+export type PostSetupWifiJoinData = {
+    body: ChooseNetworkIn;
+    path?: never;
+    query?: never;
+    url: '/api/setup-wifi/join';
+};
+
+export type PostSetupWifiJoinErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type PostSetupWifiJoinError = PostSetupWifiJoinErrors[keyof PostSetupWifiJoinErrors];
+
+export type PostSetupWifiJoinResponses = {
+    /**
+     * Accepted
+     */
+    202: ChosenOut;
+};
+
+export type PostSetupWifiJoinResponse = PostSetupWifiJoinResponses[keyof PostSetupWifiJoinResponses];
+
+export type PostSetupWifiScanData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/setup-wifi/scan';
+};
+
+export type PostSetupWifiScanErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type PostSetupWifiScanError = PostSetupWifiScanErrors[keyof PostSetupWifiScanErrors];
+
+export type PostSetupWifiScanResponses = {
+    /**
+     * Accepted
+     */
+    202: unknown;
+};
+
+export type PostSetupWifiTouchData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/setup-wifi/touch';
+};
+
+export type PostSetupWifiTouchErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type PostSetupWifiTouchError = PostSetupWifiTouchErrors[keyof PostSetupWifiTouchErrors];
+
+export type PostSetupWifiTouchResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type PostSetupWifiTouchResponse = PostSetupWifiTouchResponses[keyof PostSetupWifiTouchResponses];
 
 export type GetStateData = {
     body?: never;

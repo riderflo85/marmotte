@@ -278,7 +278,7 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
 
       switch (key) {
         case "GET /api/pairing":
-          return reply<GetPairingResponse>(route, { nest_exists: nestExists });
+          return reply<GetPairingResponse>(route, { nest_exists: nestExists, setup_open: false });
         case "POST /api/pairing/nest":
           if (nestExists) {
             return reply<ErrorOut>(route, { code: "nest_exists", detail: "The nest already exists." }, 409);

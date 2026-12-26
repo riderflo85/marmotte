@@ -20,6 +20,8 @@ ETHERNET_INTERFACE = "eth0"
 """Name of the cable interface of the Pi."""
 WIFI_INTERFACE = "wlan0"
 """Name of the Wi-Fi interface of the Pi."""
+SETUP_ADDRESS = "10.42.0.1"
+"""Address of the Pi on its setup Wi-Fi, where the setup page is served."""
 NETWORK_POLL_S = 5.0
 """Time between two rounds of the network watcher."""
 INTERNET_POLL_S = 30.0

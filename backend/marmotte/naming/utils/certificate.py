@@ -173,6 +173,11 @@ class CertificateWatcher:
         self.every_s = every_s
         """Seconds between two rounds."""
         self._status = CertificateStatus()
+        self._not_after: datetime | None = None
+
+    def not_after(self) -> datetime | None:
+        """Return the end of the certificate of the last reading; ``None`` before the first, or if unreadable."""
+        return self._not_after
 
     def status(self) -> CertificateStatus:
         """Return what the last round saw; unknown before the first. No reading of the certificate."""
@@ -181,6 +186,7 @@ class CertificateWatcher:
     def forget(self) -> None:
         """Forget everything and fall back to unknown: for a web service that does not run the loop (any more)."""
         self._status = CertificateStatus()
+        self._not_after = None
 
     async def aclose(self) -> None:
         """Nothing to close: the connection of a reading is closed with it."""
@@ -191,6 +197,7 @@ class CertificateWatcher:
         A failure to write the notification comes out: the caller logs it and goes on.
         """
         certificate = await self._read()
+        self._not_after = None if certificate is None else certificate.not_after
         now = self._now()
         status = judge_certificate(certificate, now)
         if self._boot_clock.read().uptime_s < self._quiet_s:

@@ -37,6 +37,10 @@ PUBLIC_ROUTES = {
     ("post", "/api/pairing/nest"),
     ("post", "/api/pairing/join"),
     ("post", "/api/pairing/recover"),
+    ("get", "/api/setup-wifi"),
+    ("post", "/api/setup-wifi/scan"),
+    ("post", "/api/setup-wifi/touch"),
+    ("post", "/api/setup-wifi/join"),
 }
 """Every operation of the API that answers without a device key, written out: adding one is a decision."""
 CROSS_SITE_HEADERS = [{}, {"sec-fetch-site": "same-site"}, {"sec-fetch-site": "cross-site"}]
@@ -52,7 +56,7 @@ def _operations() -> list[tuple[str, str]]:
 
 def _url(path: str) -> str:
     """Return ``path`` of the schema with its parameters filled in."""
-    url = path.replace("{phone_id}", "1")
+    url = path.replace("{phone_id}", "1").replace("{network_id}", "00")
     assert "{" not in url, "give this path parameter a value"
     return url
 
@@ -182,7 +186,11 @@ class TestSameOrigin:
         assert response.json()["code"] == "cross_site"
         assert Phone.objects.get().receives_alerts is False
 
-    @pytest.mark.parametrize(("method", "path"), [op for op in _operations() if op[0] != "get"])
+    @pytest.mark.parametrize(
+        ("method", "path"),
+        # The writes of the setup page check ``Origin`` instead (``network/tests/tests_views/test_setup_wifi.py``).
+        [op for op in _operations() if op[0] != "get" and not op[1].startswith("/api/setup-wifi")],
+    )
     def test_every_write_needs_the_header(
         self, admin_phone: Phone, client: Client, settings: Settings, method: str, path: str
     ) -> None:

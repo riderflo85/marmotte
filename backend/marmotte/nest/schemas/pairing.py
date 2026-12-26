@@ -25,6 +25,8 @@ TypedCode = Annotated[str, StringConstraints(max_length=40)]
 class PairingOut(Schema):
     nest_exists: bool
     """Whether somebody has created the nest."""
+    setup_open: bool
+    """Whether the setup Wi-Fi is open: the network of the place is then to be chosen first."""
 
 
 class CreateNestIn(Schema):

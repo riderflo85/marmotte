@@ -70,7 +70,16 @@ export default defineConfig({
   server: {
     // The web service (`just web`) serves the API on port 8000: the dev server asks it, so the app calls `/api/...`
     // on its own origin, as in production.
-    proxy: { "/api": "http://localhost:8000" },
+    proxy: {
+      // The setup page, tried on the PC: nginx sets this header on the setup Wi-Fi of the Pi, and the browser would
+      // send this origin there. Before `/api`: the first entry that matches wins.
+      // https://vite.dev/config/server-options#server-proxy
+      "/api/setup-wifi": {
+        target: "http://localhost:8000",
+        headers: { "x-marmotte-setup": "1", origin: "http://10.42.0.1" },
+      },
+      "/api": "http://localhost:8000",
+    },
   },
   preview: {
     // `npm run preview` takes the proxy of `server` (`preview.proxy` defaults to `server.proxy`): by hand, it sends `/api` to
