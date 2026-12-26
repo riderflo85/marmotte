@@ -102,7 +102,7 @@ class FakeNmcli:
 
     def answer(self, verb: str, args: list[str]) -> CommandResult:
         if verb == "device show":
-            return CommandResult(0, self.devices, "")
+            return CommandResult(0, self.device_show(args), "")
         if verb == "device wifi":
             return CommandResult(0, self.wifi_list, "")
         if verb.startswith("iw"):
@@ -122,6 +122,16 @@ class FakeNmcli:
         if verb == "connection delete":
             self.profiles.pop(args[-1], None)
         return OK
+
+    def device_show(self, args: list[str]) -> str:
+        """The recorded output (``-f all``), cut as nmcli 1.52 does: the fields asked with ``-f``, else no CON-UUID."""
+        asked = args[args.index("-f") + 1].split(",") if "-f" in args else None
+        kept = []
+        for line in self.devices.split("\n"):
+            field = line.split(":", 1)[0].split("[")[0]
+            if not line or (field in asked if asked else field != "GENERAL.CON-UUID"):
+                kept.append(line)
+        return "\n".join(kept)
 
     def show(self, args: list[str]) -> str:
         # The outputs of "-g NAME" and of "UUID,TYPE" are written here from the profiles of the fake: "-g NAME" was not

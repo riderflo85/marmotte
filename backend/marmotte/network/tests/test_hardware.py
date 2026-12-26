@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from marmotte.network.utils.command import run_command
+from marmotte.network.utils.decide import WifiState
 from marmotte.network.utils.nmcli import NmcliControl
 
 pytestmark = pytest.mark.hardware
@@ -19,10 +20,13 @@ class TestRealNetwork:
 
         async def scenario() -> None:
             # WHEN
-            await control.read()
+            reading = await control.read()
             points = await control.scan(rescan=True)
             phones = await control.phones()
             # THEN
+            # Not the reading itself in the message: it holds the name of a real network.
+            named = bool(reading.ssid)
+            assert named or reading.wifi != WifiState.CONNECTED
             assert all(point.freq_mhz > 0 for point in points)
             assert phones >= 0
 

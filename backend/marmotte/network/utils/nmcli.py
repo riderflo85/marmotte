@@ -30,6 +30,7 @@ from marmotte.network.utils.control import SavedNetwork
 from marmotte.network.utils.decide import WifiState
 from marmotte.network.utils.nearby import AccessPoint
 from marmotte.network.utils.nearby import network_id
+from marmotte.network.utils.nmcli_output import DEVICE_FIELDS
 from marmotte.network.utils.nmcli_output import PROFILE_FIELDS
 from marmotte.network.utils.nmcli_output import SCAN_FIELDS
 from marmotte.network.utils.nmcli_output import Device
@@ -137,7 +138,7 @@ class NmcliControl:
         return result
 
     async def _devices(self) -> dict[str, Device]:
-        result = await self._checked(["nmcli", "-t", "device", "show"], "nmcli device show")
+        result = await self._checked(["nmcli", "-t", "-f", DEVICE_FIELDS, "device", "show"], "nmcli device show")
         return parse_devices(result.stdout)
 
     async def _setup_active(self) -> bool:

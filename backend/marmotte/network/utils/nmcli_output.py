@@ -14,6 +14,8 @@ PROFILE_FIELDS = (
     "802-11-wireless.ssid,802-11-wireless.hidden,802-11-wireless.mode"
 )
 """The fields of a profile, in the order ``parse_profiles`` reads them."""
+DEVICE_FIELDS = "GENERAL.DEVICE,GENERAL.STATE,GENERAL.CONNECTION,GENERAL.CON-UUID,IP4.ADDRESS,IP6.ADDRESS"
+"""The fields of an interface that ``parse_devices`` reads; without ``-f``, nmcli 1.52 leaves out ``CON-UUID``."""
 SCAN_FIELDS = "SSID-HEX,BSSID,CHAN,FREQ,RATE,SIGNAL,SECURITY"
 """The columns of the access points, in the order ``parse_access_points`` reads them."""
 
@@ -66,7 +68,7 @@ def _is_local(address: str) -> bool:
 
 
 def parse_devices(output: str) -> dict[str, Device]:
-    """Read ``nmcli -t device show``: the interfaces by name."""
+    """Read ``nmcli -t -f DEVICE_FIELDS device show``: the interfaces by name."""
     devices = {}
     for block in output.split("\n\n"):
         values = dict(line.split(":", 1) for line in block.splitlines() if ":" in line)
