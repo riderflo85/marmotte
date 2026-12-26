@@ -14,6 +14,7 @@ LOCAL_APPS = [
     "marmotte.status",
     "marmotte.live",
     "marmotte.naming",
+    "marmotte.network",
 ]
 
 # https://docs.djangoproject.com/en/6.0/ref/settings/#installed-apps

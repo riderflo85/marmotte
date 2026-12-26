@@ -80,6 +80,22 @@ class NotificationKind(StrEnum):
     DEVICE_ABSENT = "device_absent"
 
 
+class NetworkLink(StrEnum):
+    """How the babyphone is reached on the network."""
+
+    ETHERNET = "ethernet"
+    WIFI = "wifi"
+    SETUP = "setup"
+    NONE = "none"
+
+
+class WifiBand(StrEnum):
+    """Radio band of a Wi-Fi network, in GHz."""
+
+    GHZ_2_4 = "2.4"
+    GHZ_5 = "5"
+
+
 class ComponentStatus(StrEnum):
     """State of a part of the babyphone that the web service cannot see for itself (camera, network)."""
 
