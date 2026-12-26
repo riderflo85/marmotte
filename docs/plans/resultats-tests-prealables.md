@@ -21,6 +21,8 @@ La règle d'arrêt n'a jamais été déclenchée.
 
 *Ajouté le 2026-12-25 (lot 8)* : le livrable de l'appairage est réussi sur le Pi, avec deux réserves : la limite des essais n'est pas prouvée depuis une seconde adresse, et l'alarme n'a pas été entendue avec un mode Concentration (un seul essai). La durée de l'appairage reste à observer. Détail : section « Lot 8 : appairage et sécurité (essais sur le Pi) ».
 
+*Ajouté le 2026-12-26 (lot 9)* : les essais à la main du réseau sont faits : NetworkManager se pilote sans mot de passe depuis un service, une page s'ouvre seule sur l'iPhone et l'app marche par le Wi-Fi du babyphone. Reste à voir le passage du 5 GHz au 2,4 GHz sur une box. Détail : « Lot 9 » plus bas.
+
 ## Tâche 1 : achats
 
 - **Micro** : 3 INMP441, broches à souder.
@@ -611,3 +613,43 @@ Fait par l'auteur le 25 décembre 2026, d'après la tâche 12 du plan `docs/plan
 - Le **bouton silencieux** de l'iPhone ne coupe pas l'alarme : la question laissée ouverte au lot 6 est tranchée.
 - Avec un mode **Concentration**, ne pas compter sur le son de l'alarme tant que l'essai n'est pas refait (`docs/features/app.md`, « Points d'attention »).
 - À refaire : la limite des essais avec un appareil à une autre adresse, et l'alarme avec un mode Concentration.
+
+## Lot 9 : réseau autonome (essais à la main sur le Pi)
+
+Faits avec l'auteur le 26 décembre 2026, d'après la tâche 1 du plan `docs/plans/2026-12-26-lot-9-reseau.md`. Matériel : le Pi 4 de dev (Debian 13, NetworkManager 1.52.1, dnsmasq 2.91), branché par câble à un réseau local en IPv4 seul, un iPhone (iOS 18.7) et un Mac. Le code du lot n'était pas installé : tout a été fait avec `nmcli`, une page jetable à la place de nginx, puis la version du lot 8 de l'app.
+
+Quelques mots : **polkit** décide qui peut donner des ordres à NetworkManager ; **`managed no`** demande à NetworkManager de lâcher une interface, donc d'éteindre la radio ; **`route-metric`** est la priorité d'un chemin vers internet, la plus petite gagne ; un **profil** est un réseau enregistré, « 5 GHz » s'il n'accepte que cette bande, « toutes bandes » sinon.
+
+| # | Question | Réponse |
+|---|---|---|
+| 1 | Un service pilote-t-il NetworkManager sans mot de passe ? | **Oui**, avec les quatre droits polkit prévus : `up`, `down`, `add`, `edit`, `delete`, `rescan`, `device modify`, `device set managed`. Droits lus depuis un service du système ; ordres donnés depuis un service de l'utilisateur, sans session ni `sudo` |
+| 2 | Compter les téléphones sans root ? | **Oui**, `iw dev wlan0 station dump`, depuis un service |
+| 3 | Mot de passe par l'entrée standard ? | **Oui**, intact : espaces au bord, guillemets, `#`, `\` (même à la fin), accents, 64 chiffres hexadécimaux. Voir les pièges plus bas |
+| 4 | Socket lié à une interface sans root ? | **Oui**, par l'option `SO_BINDTODEVICE` (le socket ne sort que par l'interface nommée), sur `eth0` et `wlan0` |
+| 5 | La page s'ouvre-t-elle seule sur l'iPhone ? | **Oui**. Au journal : 70 s après la connexion avec le réglage DNS du plan, 4 s avec le réglage corrigé (environ 10 s vues par l'auteur, connexion comprise). Un seul essai de chaque, et le premier a peut-être été fait par QR code, le second en tapant le mot de passe |
+| 6 | L'app par ce Wi-Fi, 4G allumée ? | **Oui** : app installée, par son nom, en HTTPS, live compris |
+| 7 | Une recherche garde-t-elle l'iPhone connecté ? | **Oui** : trois recherches de 3,7 s, 0,5 s de silence au plus, 5 à 9 points d'accès en 5 GHz vus |
+| 8 | L'iPhone revient-il tout seul ? | **Non concluant** : pas revenu 45 s après la réouverture, mais il connaissait un autre Wi-Fi sur place, et le Wi-Fi n'a été fermé que 61 s (2 min prévues). Rien n'en dépend |
+| 9 | `managed no` arrête-t-il l'émission, et la caméra reste-t-elle fluide ? | **Oui** : 0 paquet émis en 10 min, plus long silence de la vidéo 0,5 s, aucun gel |
+| 10 | Câble sans internet : les alertes passent-elles par le Wi-Fi ? | **Oui pour joindre les serveurs** d'Infomaniak et d'Apple (aucune alerte envoyée). En IPv4, rien en 6 s avant `route-metric 700`, réponse en 0,3 à 0,6 s après. En IPv6, que seul le partage de l'iPhone avait, tout passait déjà. Coupure imitée par une règle nftables sur le Pi |
+| 11 | Deux profils d'un même nom se relaient-ils ? | **Relais non vu**. Partage en 2,4 GHz, les deux profils présents : le profil toutes bandes se connecte en 3 s. Le profil 5 GHz ne s'est jamais connecté (le partage de l'iPhone en 5 GHz n'était pas capté) |
+| 12 | La remise à l'heure relance-t-elle certbot ? | **Oui** : 0,03 s après la correction de l'heure |
+| 13 | Un réseau bloqué se débloque-t-il ? | **Pas seul** (5 min après l'échec), ni par une simple recherche. **`nmcli connection up` le ramène en 3 s** : c'est ce que fera la recherche du babyphone, toutes les 2 min (code écrit, pas encore essayé sur le Pi) |
+| 14 | Un téléphone sur ce Wi-Fi atteint-il le réseau de la maison ? | **Oui sans la règle** du pare-feu, **non avec elle** ; la page reste joignable |
+
+**Corrections au plan**
+
+- **DNS** : `address=/#/10.42.0.1` seul ne détourne que les adresses IPv4 ; les autres demandes (`AAAA`, l'adresse IPv6 d'un nom, et `HTTPS`, ses réglages de connexion) partent vers internet par le câble et reviennent avec les vraies réponses (mesuré). C'est la cause probable, pas prouvée, des 70 s de la question 5. Le fichier devient `address=/#/10.42.0.1`, `local=/#/`, `no-resolv`.
+- **`nmcli connection edit` rend 0 même quand l'enregistrement échoue** : il faut lire « Error: » dans sa sortie. Cette sortie répète le mot de passe, donc elle n'est jamais journalisée.
+- **Longueur du mot de passe** : NetworkManager compte des octets, pas des caractères (63 « é » sont refusés).
+- **Échecs de connexion** : `nmcli connection up` rend 4 dans tous les cas vus ; la raison est sur la sortie d'erreur (celle que gardent les deux fichiers `activate_*.txt`), et un mauvais mot de passe écrit en plus une ligne sur la sortie standard.
+- **Langue** : avec `LC_ALL=C.UTF-8`, les raisons d'échec de `nmcli` sont en anglais, mais les détails venus de NetworkManager restent dans la langue du Pi.
+- **Liste des réseaux** : pendant l'émission, le Pi y voit son propre Wi-Fi ; il faut l'en retirer.
+- **Test d'internet** : essayer toutes les adresses d'un serveur, car une box sans IPv6 refuse la première.
+- **Canal** : le Pi a choisi seul le canal 13, que des téléphones achetés hors d'Europe ne voient pas. Prévoir un canal fixe (1, 6 ou 11).
+
+**Conséquences**
+
+- **Partage d'un iPhone** : sans « Maximiser la compatibilité », il n'a pas été capté (il l'avait été plus tôt dans la soirée, sur le canal 44) ; avec, le Pi le rejoint seul en quelques secondes, mais en 2,4 GHz, où la caméra peut se figer (entrée 39 du backlog). F-51 reste à prouver.
+- **À refaire sur une box** (tâche 14) : la question 11 en entier.
+- Les sorties réelles de `nmcli` et `iw`, noms et adresses remplacés, sont dans `backend/marmotte/network/tests/fixtures/`.

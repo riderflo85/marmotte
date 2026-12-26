@@ -1,0 +1,2 @@
+Error: Connection activation failed: The Wi-Fi network could not be found
+Hint: use 'journalctl -xe NM_CONNECTION=00000007-0000-4000-8000-000000000000 + NM_DEVICE=wlan0' to get more details.

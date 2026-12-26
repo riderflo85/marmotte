@@ -160,7 +160,7 @@ Un module `marmotte/network/` porte la tâche, l'interface vers NetworkManager (
 
 - Nom **`Marmotte`**, WPA2, 2,4 GHz (portée et compatibilité ; le live n'y est pas un but), adresse fixe `10.42.0.1/24`, mode « partagé » de NetworkManager, qui distribue les adresses.
 - Son profil n'est jamais lancé par NetworkManager lui-même (`autoconnect no`), et n'apparaît jamais dans la liste des réseaux.
-- **Tous les noms répondent `10.42.0.1`** : un fichier dans `/etc/NetworkManager/dnsmasq-shared.d/`, avec une seule ligne `address=/#/10.42.0.1`. C'est ce qui ouvre la page seule sur le téléphone, et ce qui fait marcher l'app par son nom (P50).
+- **Tous les noms répondent `10.42.0.1`** : un fichier dans `/etc/NetworkManager/dnsmasq-shared.d/`, avec une seule ligne `address=/#/10.42.0.1` (*amendé le 2026-12-26, essais sur le Pi* : trois lignes, `address=/#/10.42.0.1`, `local=/#/` et `no-resolv`). C'est ce qui ouvre la page seule sur le téléphone, et ce qui fait marcher l'app par son nom (P50).
 - **Mot de passe** : 12 caractères tirés de l'alphabet des codes de l'étiquette. Une commande provisoire, `manage.py create_setup_wifi`, crée le profil et affiche une seule fois le nom, le mot de passe et l'adresse `http://10.42.0.1` ; `--replace` en fait un neuf. Du PC, `just setup-wifi` la lance sur le Pi et dessine en plus le **QR code** dans le terminal, avec `uqr` (le Pi n'a pas Node). Le mot de passe passe de l'une à l'autre par l'entrée standard. L'outil du lot 11 prendra la suite.
 - Sans ce profil, le Pi n'ouvre rien et le journalise ; il cherche les réseaux connus, comme aujourd'hui. Il ne change alors rien d'autre au réseau : ni règle du câble, ni ajout, ni suppression, ni effacement par le bouton. Un Pi mal préparé reste joignable, et un PC sous Linux garde ses réseaux.
 
@@ -411,3 +411,5 @@ Les décisions de l'auteur restent, avec deux exceptions : le bouton n'efface pa
 - la recherche répond tout de suite, et l'app relit la liste ;
 - pendant une panne d'internet par le câble, la route passe une fois derrière celle du Wi-Fi et y reste, au lieu de basculer à chaque test : chaque bascule relancerait go2rtc ;
 - juste avant d'ouvrir son Wi-Fi, le Pi relit l'état : il n'ouvre pas s'il vient de rejoindre un réseau connu, sauf si le câble est branché et que ni lui ni ce réseau n'ont internet.
+
+*Amendé le 2026-12-26 (essais sur le Pi)* : le fichier de `dnsmasq-shared.d` a trois lignes, pas une : `address=/#/10.42.0.1`, `local=/#/`, `no-resolv`. Détail et autres corrections : `docs/plans/resultats-tests-prealables.md`, « Lot 9 ».

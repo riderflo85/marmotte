@@ -1,0 +1,19 @@
+Station 02:00:00:00:00:18 (on wlan0)
+	inactive time:	0 ms
+	rx bytes:	1068696
+	rx packets:	1981
+	tx bytes:	197808
+	tx packets:	980
+	tx failed:	4
+	tx bitrate:	72.2 MBit/s
+	rx bitrate:	6.0 MBit/s
+	authorized:	yes
+	authenticated:	yes
+	associated:	yes
+	WMM/WME:	yes
+	TDLS peer:	no
+	DTIM period:	2
+	beacon interval:100
+	short slot time:yes
+	connected time:	307 seconds
+	current time:	1798318436698 ms
