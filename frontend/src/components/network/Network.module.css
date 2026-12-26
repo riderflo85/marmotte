@@ -1,0 +1,258 @@
+/* The list of the networks, its forms, and the setup page around them. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: var(--space-4);
+  /* A long name breaks rather than leave a narrow phone. */
+  overflow-wrap: anywhere;
+}
+
+.page p,
+.page h1,
+.page h2 {
+  margin: 0;
+}
+
+/* It takes the focus when it appears, for a screen reader: no ring on a text that is not a control. */
+.notice:focus {
+  outline: none;
+}
+
+.address {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* To be copied into Safari or Chrome. */
+.url {
+  display: block;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  user-select: all;
+}
+
+.list,
+.form,
+.networks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.networks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search,
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.search {
+  justify-content: space-between;
+}
+
+.network {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.choose {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: var(--tap-size);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.bars {
+  flex: none;
+  width: 1.25rem;
+  height: 1rem;
+  fill: currentcolor;
+}
+
+.meta,
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.reason {
+  color: var(--color-warning);
+  font-size: var(--text-sm);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.details dt {
+  color: var(--color-text-muted);
+}
+
+.details dd {
+  margin: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.control {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap-size);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-background);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.security {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.security legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.security label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-size);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.primary,
+.secondary,
+.info {
+  min-height: var(--tap-size);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.primary,
+.secondary {
+  padding: 0 var(--space-6);
+}
+
+.primary {
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  font-weight: 600;
+}
+
+.secondary,
+.info {
+  background: transparent;
+  color: var(--color-primary);
+}
+
+.secondary[aria-pressed="true"] {
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+}
+
+.info {
+  flex: none;
+  min-width: var(--tap-size);
+  font-size: var(--text-lg);
+}
+
+.primary:disabled,
+.info:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.choose:disabled {
+  cursor: not-allowed;
+}
+
+/* The name, the bars and the band fade; the reason stays readable. */
+.choose:disabled .head,
+.choose:disabled .meta {
+  opacity: 0.6;
+}
+
+.primary:focus-visible,
+.secondary:focus-visible,
+.info:focus-visible,
+.choose:focus-visible,
+.field input:focus-visible,
+.security input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.error {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-danger);
+  color: var(--color-danger-text);
+}
