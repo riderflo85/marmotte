@@ -3,13 +3,19 @@
 from marmotte.common.enums import RefusalCode
 
 UNAVAILABLE_CODES = frozenset(
-    {RefusalCode.DETECTION_UNAVAILABLE, RefusalCode.DETECTION_STARTING, RefusalCode.LIVE_UNAVAILABLE}
+    {
+        RefusalCode.DETECTION_UNAVAILABLE,
+        RefusalCode.DETECTION_STARTING,
+        RefusalCode.LIVE_UNAVAILABLE,
+        RefusalCode.NETWORK_UNAVAILABLE,
+    }
 )
 """The refusals that the API answers with 503: a service the action needs does not answer (yet)."""
 CALLER_STATUSES = {
     RefusalCode.NOT_PAIRED: 401,
     RefusalCode.CROSS_SITE: 403,
     RefusalCode.ADMIN_ONLY: 403,
+    RefusalCode.SETUP_WIFI_CLOSED: 403,
     RefusalCode.TOO_MANY_ATTEMPTS: 429,
 }
 """The statuses of the refusals about who calls, or how often."""

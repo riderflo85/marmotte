@@ -18,3 +18,17 @@ RETRY_KNOWN_S = 120.0
 """Once connected, time between two searches for a known Wi-Fi while it is missing."""
 ETHERNET_INTERFACE = "eth0"
 """Name of the cable interface of the Pi."""
+WIFI_INTERFACE = "wlan0"
+"""Name of the Wi-Fi interface of the Pi."""
+NETWORK_POLL_S = 5.0
+"""Time between two rounds of the network watcher."""
+INTERNET_POLL_S = 30.0
+"""Time between two internet tests of an interface."""
+JOIN_DELAY_S = 2.0
+"""Time left to the answer to reach the phone before the setup Wi-Fi closes under it."""
+JOIN_TIMEOUT_S = 60.0
+"""Longest try of a network chosen by a parent."""
+KNOWN_TRY_S = 30.0
+"""Longest try of one known network during a search."""
+KNOWN_TRIES_S = 120.0
+"""Longest time a search spends trying the known networks."""

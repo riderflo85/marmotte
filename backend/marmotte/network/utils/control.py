@@ -130,7 +130,8 @@ class NetworkControl(Protocol):
     async def set_wifi(self, on: bool, *, join_known: bool = True) -> None:
         """Turn the Wi-Fi on or off, and set whether it joins the known networks by itself.
 
-        Off also closes the setup Wi-Fi. Both are set at each call, so ``join_known=False`` lasts until the next one.
+        Off also closes the setup Wi-Fi; on leaves an open one open (a web service that restarts must not cut a parent
+        who is typing). Both are set at each call, so ``join_known=False`` lasts until the next one.
         With ``on``, return once the interface is ready to search, after 10 s at most.
         """
         ...

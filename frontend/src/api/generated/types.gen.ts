@@ -556,7 +556,13 @@ export const RefusalCode = {
     NEST_FULL: 'nest_full',
     NAME_TAKEN: 'name_taken',
     LAST_ADMIN_DEVICE: 'last_admin_device',
-    WRONG_SECURITY_CODE: 'wrong_security_code'
+    WRONG_SECURITY_CODE: 'wrong_security_code',
+    SETUP_NETWORK: 'setup_network',
+    NETWORK_IN_USE: 'network_in_use',
+    NETWORK_KNOWN: 'network_known',
+    NETWORK_BUSY: 'network_busy',
+    NETWORK_UNAVAILABLE: 'network_unavailable',
+    SETUP_WIFI_CLOSED: 'setup_wifi_closed'
 } as const;
 
 /**

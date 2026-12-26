@@ -814,7 +814,13 @@
           "nest_full",
           "name_taken",
           "last_admin_device",
-          "wrong_security_code"
+          "wrong_security_code",
+          "setup_network",
+          "network_in_use",
+          "network_known",
+          "network_busy",
+          "network_unavailable",
+          "setup_wifi_closed"
         ],
         "title": "RefusalCode",
         "type": "string"

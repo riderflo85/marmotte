@@ -1,0 +1,1504 @@
+import asyncio
+import logging
+from collections.abc import Callable
+from collections.abc import Coroutine
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from marmotte.base.utils.errors import ActionRefused
+from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import NetworkLink
+from marmotte.common.enums import RefusalCode
+from marmotte.common.enums import WifiBand
+from marmotte.network.tests.fakes import FakeClock
+from marmotte.network.tests.fakes import FakeInternetProbe
+from marmotte.network.tests.fakes import FakeNetworkControl
+from marmotte.network.tests.fakes import FakeProfile
+from marmotte.network.utils.control import JoinReason
+from marmotte.network.utils.decide import NetworkMemory
+from marmotte.network.utils.memory import read_memory
+from marmotte.network.utils.memory import write_memory
+from marmotte.network.utils.nearby import network_id
+from marmotte.network.utils.watcher import JoinFailure
+from marmotte.network.utils.watcher import NetworkStatus
+from marmotte.network.utils.watcher import NetworkWatcher
+
+HOME = "Maison"
+BOX = "Livebox-1234"
+OTHERS = "Voisins"
+PASSWORD = ' s3cr"et #\\ '  # noqa: S105 (a fictitious password)
+
+
+class Rig:
+    """A watcher on the fake network."""
+
+    def __init__(self, run_dir: Path) -> None:
+        self.run_dir = run_dir
+        self.clock = FakeClock()
+        self.control = FakeNetworkControl()
+        self.probe = FakeInternetProbe(self.control)
+        self.in_service = False
+        self.watcher = self.new_watcher()
+
+    def new_watcher(self) -> NetworkWatcher:
+        """A watcher as a restarted web service makes it."""
+
+        async def in_service() -> bool:
+            return self.in_service
+
+        self.watcher = NetworkWatcher(self.control, self.probe, self.clock, self.run_dir, in_service, self.clock.sleep)
+        return self.watcher
+
+    async def idle(self) -> None:
+        """Wait for the running operation."""
+        while (operation := self.watcher._operation) is not None:
+            await asyncio.wait({operation})
+
+    async def round(self) -> None:
+        await self.watcher.tick()
+        await self.idle()
+
+    async def rounds(self, seconds: float) -> None:
+        """One round every 5 seconds for ``seconds``."""
+        end = self.clock.uptime_s + seconds
+        while self.clock.uptime_s < end:
+            await self.round()
+            self.clock.uptime_s += 5
+
+    async def until(self, done: Callable[[], object], limit_s: float = 3000) -> float:
+        """Run rounds until ``done``; return the instant."""
+        end = self.clock.uptime_s + limit_s
+        while not done():
+            assert self.clock.uptime_s < end, self.control.names()
+            await self.rounds(5)
+        return self.clock.uptime_s
+
+    async def open_setup(self) -> None:
+        """A Pi that has nothing to join opens its Wi-Fi."""
+        await self.until(lambda: self.control.setup)
+        self.control.calls.clear()
+
+    async def start(self) -> None:
+        """The preparation, then a first round that decides."""
+        await self.round()
+        await self.round()
+        self.control.calls.clear()
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> Rig:
+    return Rig(tmp_path)
+
+
+def run(scenario: Callable[[], Coroutine[Any, Any, None]]) -> None:
+    async def limited() -> None:
+        await asyncio.wait_for(scenario(), 5)
+
+    asyncio.run(limited())
+
+
+def refusal_of(error: pytest.ExceptionInfo[ActionRefused]) -> RefusalCode:
+    return error.value.code
+
+
+def last_set_wifi(control: FakeNetworkControl) -> tuple[object, ...]:
+    return [call for call in control.calls if call[0] == "set_wifi"][-1]
+
+
+class TestNetworkWatcherState:
+    def test_unknown_before_the_first_reading(self, rig: Rig) -> None:
+        """Nothing is known, and nothing is accepted, before a first round."""
+
+        async def scenario() -> None:
+            # WHEN
+            status = rig.watcher.status()
+            with pytest.raises(ActionRefused) as choice:
+                await rig.watcher.choose(BOX, None)
+            with pytest.raises(ActionRefused) as removal:
+                await rig.watcher.remove(network_id(BOX))
+            with pytest.raises(ActionRefused) as search:
+                rig.watcher.scan()
+            await rig.watcher.wipe()
+            # THEN
+            assert status == NetworkStatus(ComponentStatus.UNKNOWN, NetworkLink.NONE, None, None)
+            assert {refusal_of(choice), refusal_of(removal), refusal_of(search)} == {RefusalCode.NETWORK_UNAVAILABLE}
+            assert rig.control.calls == []
+
+        run(scenario)
+
+    @pytest.mark.parametrize(
+        ("cable", "cable_online", "wifi", "wifi_online", "link", "status"),
+        [
+            (True, True, False, False, NetworkLink.ETHERNET, ComponentStatus.OK),
+            (True, True, True, True, NetworkLink.ETHERNET, ComponentStatus.OK),
+            (True, False, True, True, NetworkLink.WIFI, ComponentStatus.OK),
+            (True, False, True, False, NetworkLink.ETHERNET, ComponentStatus.OK),
+            (False, False, True, False, NetworkLink.WIFI, ComponentStatus.OK),
+            (False, False, False, False, NetworkLink.NONE, ComponentStatus.FAILED),
+        ],
+    )
+    def test_status_and_link(
+        self,
+        rig: Rig,
+        cable: bool,
+        cable_online: bool,
+        wifi: bool,
+        wifi_online: bool,
+        link: NetworkLink,
+        status: ComponentStatus,
+    ) -> None:
+        """The link says how the Pi is reached; the Wi-Fi joined is named whatever the link."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = cable, cable_online
+        if wifi:
+            rig.control.add(HOME, saved=True)
+        if wifi_online:
+            rig.probe.online.add(HOME)
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.start()
+            seen = rig.watcher.status()
+            # THEN
+            band = WifiBand.GHZ_5 if wifi else None
+            assert seen == NetworkStatus(status, link, HOME if wifi else None, band)
+
+        run(scenario)
+
+    def test_the_setup_wifi_wins_over_the_cable(self, rig: Rig) -> None:
+        """With the setup Wi-Fi open the link is ``setup`` and the status failed, even with a cable."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.open_setup()
+            # THEN
+            status = rig.watcher.status()
+            assert (status.link, status.status, rig.watcher.setup_open) == (
+                NetworkLink.SETUP,
+                ComponentStatus.FAILED,
+                True,
+            )
+
+        run(scenario)
+
+    def test_forget_cancels_and_falls_back_to_unknown(self, rig: Rig) -> None:
+        """A web service that loses its lock stops its operation without cleaning, and knows nothing."""
+        # GIVEN
+        rig.control.add(BOX)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            held = rig.control.hold("activate")
+            await rig.watcher.choose(BOX, PASSWORD)
+            await held.entered.wait()
+            rig.control.calls.clear()
+            # WHEN
+            rig.watcher.forget()
+            await rig.idle()
+            # THEN
+            assert rig.watcher.status().status == ComponentStatus.UNKNOWN
+            assert rig.watcher.joining is None
+            assert rig.control.calls == []
+            with pytest.raises(ActionRefused):
+                rig.watcher.scan()
+
+        run(scenario)
+
+    def test_unavailable_network_is_unknown_and_logged_once_a_minute(
+        self, rig: Rig, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A NetworkManager that does not answer: unknown, one line a minute, and the next round tries again."""
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.failing.add("read")
+            # WHEN
+            await rig.rounds(60)
+            unknown = rig.watcher.status().status
+            first_minute = len(caplog.records)
+            await rig.rounds(5)
+            rig.control.failing.clear()
+            await rig.rounds(5)
+            # THEN
+            assert unknown == ComponentStatus.UNKNOWN
+            assert (first_minute, len(caplog.records)) == (1, 2)
+            assert rig.watcher.status().status == ComponentStatus.FAILED
+
+        run(scenario)
+
+    def test_an_unexpected_error_is_logged_and_frees_the_place(
+        self, rig: Rig, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A bug in an operation is logged with its traceback, and another operation may start."""
+
+        async def broken(*, rescan: bool) -> list[Any]:
+            raise RuntimeError("bug")
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.scan = broken
+            # WHEN
+            rig.watcher.scan()
+            await rig.idle()
+            # THEN
+            assert [record.exc_info is not None for record in caplog.records] == [True]
+            assert not rig.watcher.scanning
+
+        run(scenario)
+
+
+class TestNetworkWatcherRound:
+    def test_without_the_setup_profile_nothing_changes(self, rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+        """A PC under Linux, or a Pi badly prepared, keeps its network, cable included."""
+        # GIVEN
+        rig.control.setup_ready = False
+        rig.control.cable = True
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.rounds(1200)
+            await rig.watcher.wipe()
+            # THEN
+            assert rig.control.names() == []
+            assert len(caplog.records) == 1
+            assert rig.watcher.status().status == ComponentStatus.OK
+            for action in (
+                lambda: rig.watcher.choose(BOX, None),
+                lambda: rig.watcher.remove(network_id(HOME)),
+            ):
+                with pytest.raises(ActionRefused) as error:
+                    await action()
+                assert refusal_of(error) == RefusalCode.NETWORK_UNAVAILABLE
+            with pytest.raises(ActionRefused):
+                rig.watcher.scan()
+
+        run(scenario)
+
+    def test_start_removes_unproven_profiles(self, rig: Rig) -> None:
+        """What a web service stopped during a try left is deleted, then the Wi-Fi is given back."""
+        # GIVEN
+        rig.control.save(HOME)
+        rig.control.profiles["marmotte Voisins"] = FakeProfile(OTHERS, "x", proven=False)
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.round()
+            # THEN
+            assert rig.control.names() == ["delete", "set_wifi"]
+            assert list(rig.control.profiles) == [f"marmotte {HOME}"]
+            assert last_set_wifi(rig.control) == ("set_wifi", True, True)
+
+        run(scenario)
+
+    def test_failed_preparation_is_done_again_and_blocks_a_choice(self, rig: Rig) -> None:
+        """The preparation is an operation: busy meanwhile, redone at the next round if it failed."""
+
+        async def scenario() -> None:
+            held = rig.control.hold("delete")
+            rig.control.failing.add("set_wifi")
+            await rig.watcher.tick()
+            await held.entered.wait()
+            with pytest.raises(ActionRefused) as error:
+                await rig.watcher.choose(BOX, None)
+            assert refusal_of(error) == RefusalCode.NETWORK_BUSY
+            held.release.set()
+            await rig.idle()
+            rig.control.failing.clear()
+            rig.control.holds.clear()
+            rig.control.calls.clear()
+            # WHEN
+            await rig.round()
+            # THEN
+            assert rig.control.names() == ["delete", "set_wifi"]
+
+        run(scenario)
+
+    def test_a_delete_that_always_fails_does_not_stop_the_preparation(
+        self, rig: Rig, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Leftovers that cannot be deleted are logged, and the setup Wi-Fi still opens."""
+        # GIVEN
+        rig.control.failing.add("delete")
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.until(lambda: rig.control.setup, limit_s=100)
+            # THEN
+            assert rig.control.names().count("delete") == 1
+            assert "delete refused" in caplog.text
+
+        run(scenario)
+
+    def test_a_refused_route_is_a_failed_test_in_a_round(self, rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+        """The state stays known, decisions go on, and the refusal is logged once a minute."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(HOME, saved=True)
+        rig.probe.online.add(HOME)
+        rig.control.failing.add("prefer_wifi")
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.rounds(60)
+            # THEN
+            assert rig.watcher.status().link == NetworkLink.ETHERNET
+            assert ("test", "wlan0") not in rig.control.calls
+            assert caplog.text.count("prefer_wifi refused") == 1
+            await rig.until(lambda: rig.control.setup)
+
+        run(scenario)
+
+    def test_a_reading_older_than_an_operation_is_not_the_state(self, rig: Rig) -> None:
+        """A round reads, an operation starts and ends, the reading comes back: the state is the operation's."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            await rig.start()
+            held = rig.control.hold("read")
+            stale = asyncio.create_task(rig.watcher.tick())
+            await held.entered.wait()
+            rig.control.holds.clear()
+            await rig.watcher.wipe()
+            # WHEN
+            held.release.set()
+            await stale
+            # THEN
+            assert rig.watcher.status().link == NetworkLink.SETUP
+
+        run(scenario)
+
+    def test_a_test_across_an_operation_is_thrown_away(self, rig: Rig) -> None:
+        """A choice during the test through the Wi-Fi: its answer is not noted."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.add(HOME, saved=True)
+            rig.probe.online.add(HOME)
+            held = rig.control.hold("test")
+            round_ = asyncio.create_task(rig.watcher.tick())
+            await held.entered.wait()
+            assert rig.control.calls[-1] == ("test", "wlan0")
+            await rig.watcher.choose(BOX, PASSWORD)
+            # WHEN
+            held.release.set()
+            await round_
+            # THEN
+            assert rig.watcher.status().link == NetworkLink.ETHERNET
+
+        run(scenario)
+
+    @pytest.mark.parametrize("first_online", [False, True])
+    def test_another_network_is_tested_again_at_once(self, rig: Rig, first_online: bool) -> None:
+        """The answer of the network left behind says nothing about the one joined now."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(HOME, saved=True)
+        rig.probe.online.add(HOME if first_online else BOX)
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.calls.clear()
+            # WHEN
+            rig.control.add(BOX, saved=True)
+            rig.control.joined = BOX
+            await rig.round()
+            # THEN
+            assert ("test", "wlan0") in rig.control.calls
+            expected = NetworkLink.ETHERNET if first_online else NetworkLink.WIFI
+            assert rig.watcher.status().link == expected
+
+        run(scenario)
+
+    def test_a_restart_does_not_cut_a_parent_who_types(self, rig: Rig) -> None:
+        """The restart counts as a gesture: in service, the setup Wi-Fi stays 10 more minutes."""
+        # GIVEN
+        rig.in_service = True
+        rig.control.phone_count = 1
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.clock.uptime_s += 500
+            rig.new_watcher()
+            restart = rig.clock.uptime_s
+            # WHEN
+            closed_at = await rig.until(lambda: not rig.control.setup)
+            # THEN
+            assert 600 <= closed_at - restart <= 610
+
+        run(scenario)
+
+    def test_a_touch_keeps_the_setup_wifi_open(self, rig: Rig) -> None:
+        """In service, only a gesture of a parent keeps the setup Wi-Fi open past 10 minutes."""
+        # GIVEN
+        rig.in_service = True
+        rig.control.phone_count = 1
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await rig.rounds(400)
+            rig.watcher.touch()
+            touched = rig.clock.uptime_s
+            # WHEN
+            closed_at = await rig.until(lambda: not rig.control.setup)
+            # THEN
+            assert 600 <= closed_at - touched <= 610
+
+        run(scenario)
+
+    def test_a_phone_keeps_the_setup_wifi_open(self, rig: Rig) -> None:
+        """Nothing in service, a connected phone keeps the setup Wi-Fi open; 5 minutes after it left, it closes."""
+        # GIVEN
+        rig.control.phone_count = 1
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await rig.rounds(1200)
+            assert rig.control.setup
+            rig.control.phone_count = 0
+            left = rig.clock.uptime_s
+            # WHEN
+            closed_at = await rig.until(lambda: not rig.control.setup)
+            # THEN
+            assert 295 <= closed_at - left <= 305
+
+        run(scenario)
+
+    def test_memory_is_written_only_when_it_changes(self, rig: Rig) -> None:
+        """A round that learns nothing leaves the file alone."""
+        # GIVEN
+        rig.control.cable = True
+
+        async def scenario() -> None:
+            await rig.rounds(100)
+            path = rig.run_dir / "network.json"
+            before = path.stat().st_mtime_ns
+            # WHEN
+            await rig.rounds(100)
+            # THEN
+            assert path.stat().st_mtime_ns == before
+            assert read_memory(rig.run_dir, "boot").connected_once
+
+        run(scenario)
+
+    def test_cable_online_turns_the_wifi_off(self, rig: Rig) -> None:
+        """After a minute of internet by the cable: the route back to the cable, then the radio off."""
+        # GIVEN
+        rig.control.cable = True
+
+        async def scenario() -> None:
+            await rig.start()
+            # WHEN
+            await rig.until(lambda: not rig.control.on)
+            # THEN
+            changes = [call for call in rig.control.calls if call[0] != "test"]
+            changes = [call for call in changes if call[0] in ("prefer_wifi", "set_wifi")]
+            assert changes == [("prefer_wifi", False), ("set_wifi", False, True)]
+
+        run(scenario)
+
+    def test_internet_is_tested_every_30_seconds(self, rig: Rig) -> None:
+        """The cable and the Wi-Fi are tested at once, then every 30 s, the route put by the Wi-Fi each time."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(HOME, saved=True)
+        rig.probe.online.add(HOME)
+
+        async def scenario() -> None:
+            await rig.round()
+            assert [call for call in rig.control.calls if call[0] == "test"] == [("test", "eth0"), ("test", "wlan0")]
+            await rig.round()
+            rig.control.calls.clear()
+            # WHEN
+            await rig.rounds(95)
+            # THEN
+            names = [call for call in rig.control.calls if call[0] in ("test", "prefer_wifi")]
+            assert names.count(("test", "eth0")) == 3
+            assert names.count(("test", "wlan0")) == 3
+            assert names.index(("prefer_wifi", True)) < names.index(("test", "wlan0"))
+            assert names.count(("prefer_wifi", True)) == 3
+
+        run(scenario)
+
+    def test_failed_test_keeps_the_route(self, rig: Rig) -> None:
+        """A Wi-Fi without internet does not give the route back to the cable."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.rounds(900)
+            # THEN
+            assert ("test", "wlan0") in rig.control.calls
+            assert ("prefer_wifi", False) not in rig.control.calls
+
+        run(scenario)
+
+    def test_box_without_internet_does_not_prevent_the_opening(self, rig: Rig) -> None:
+        """Cable and known Wi-Fi without internet: the page is open less than 7 minutes after the loss."""
+        # GIVEN
+        rig.control.cable = True
+        rig.control.add(HOME, saved=True)
+        rig.probe.online.add(HOME)
+
+        async def scenario() -> None:
+            await rig.rounds(600)
+            rig.probe.cable_online = False
+            rig.probe.online.clear()
+            lost = rig.clock.uptime_s
+            # WHEN
+            opened_at = await rig.until(lambda: rig.control.setup)
+            # THEN
+            assert opened_at - lost <= 420
+
+        run(scenario)
+
+    def test_round_with_a_stale_reading_decides_nothing(self, rig: Rig) -> None:
+        """A choice that starts and ends during the test of a round: the round throws its decision away."""
+        # GIVEN
+        rig.control.add(BOX)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await rig.watcher._stop(rig.watcher._start(rig.control.close_setup))
+            rig.control.setup = False
+            rig.control.cable, rig.probe.cable_online = True, False
+            rig.clock.uptime_s += 3000
+            held = rig.control.hold("test")
+            stale = asyncio.create_task(rig.watcher.tick())
+            await held.entered.wait()
+            rig.control.holds.clear()
+            await rig.watcher.choose(HOME, None)
+            await rig.idle()
+            rig.control.calls.clear()
+            # WHEN
+            held.release.set()
+            await stale
+            # THEN
+            assert rig.watcher._operation is None
+            assert rig.control.names() == []
+
+        run(scenario)
+
+    def test_box_seen_while_opening(self, rig: Rig) -> None:
+        """A known Wi-Fi joined during the search that precedes the opening: nothing opens."""
+
+        async def scenario() -> None:
+            await rig.start()
+            held = rig.control.hold("scan")
+            rig.clock.uptime_s = 50
+            await rig.watcher.tick()
+            await held.entered.wait()
+            # WHEN
+            rig.control.add(HOME, saved=True)
+            held.release.set()
+            await rig.idle()
+            # THEN
+            assert "open_setup" not in rig.control.names()
+            assert rig.watcher.status().ssid == HOME
+
+        run(scenario)
+
+    def test_restart_with_the_wifi_off(self, rig: Rig) -> None:
+        """Web restarted, cable unplugged meanwhile: the Wi-Fi comes back, then the rule of the cable goes on."""
+        # GIVEN
+        rig.control.cable = True
+
+        async def scenario() -> None:
+            await rig.until(lambda: not rig.control.on)
+            rig.control.cable = False
+            rig.new_watcher()
+            # WHEN
+            await rig.round()
+            back = rig.control.on
+            lost = rig.clock.uptime_s
+            opened_at = await rig.until(lambda: rig.control.setup)
+            # THEN
+            assert back
+            assert 300 <= opened_at - lost <= 315
+
+        run(scenario)
+
+    def test_a_simulated_reboot_starts_over(self, rig: Rig) -> None:
+        """Another boot: new memory, preparation again."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.watcher.touch()
+            rig.clock.boot_id, rig.clock.uptime_s = "other", 0
+            # WHEN
+            await rig.round()
+            # THEN
+            assert rig.control.names() == ["delete", "set_wifi"]
+            assert rig.watcher._memory == NetworkMemory("other")
+
+        run(scenario)
+
+    def test_a_lost_known_wifi_is_searched_again(self, rig: Rig) -> None:
+        """Once connected, a missing Wi-Fi is searched every 2 minutes, without opening the setup Wi-Fi."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            await rig.start()
+            del rig.control.around[HOME]
+            rig.control.joined = None
+            # WHEN
+            await rig.rounds(300)
+            # THEN
+            assert rig.control.names().count("scan") == 2
+            assert "open_setup" not in rig.control.names()
+
+        run(scenario)
+
+
+class TestNetworkWatcherOpening:
+    def test_the_steps_follow_each_other(self, rig: Rig) -> None:
+        """Wi-Fi on, a search, then the setup Wi-Fi; its time counts from the real opening."""
+
+        async def scenario() -> None:
+            await rig.start()
+            held = rig.control.hold("scan")
+            rig.clock.uptime_s = 50
+            # WHEN
+            await rig.watcher.tick()
+            await held.entered.wait()
+            noted = read_memory(rig.run_dir, "boot").phase_since_s
+            rig.clock.uptime_s = 62
+            held.release.set()
+            await rig.idle()
+            # THEN
+            assert rig.control.names() == ["set_wifi", "scan", "open_setup"]
+            assert (noted, read_memory(rig.run_dir, "boot").phase_since_s) == (50, 62)
+            assert rig.watcher.setup_open
+
+        run(scenario)
+
+    def test_a_connection_being_made_is_waited_for_45_seconds(self, rig: Rig) -> None:
+        """An opening waits for the outcome of a connection, 45 s at most."""
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.connecting = True
+            rig.clock.uptime_s = 90
+            # WHEN
+            await rig.round()
+            # THEN
+            assert rig.control.setup
+            assert rig.clock.uptime_s == 135
+
+        run(scenario)
+
+    def test_failed_opening_is_tried_again_60_seconds_later(self, rig: Rig) -> None:
+        """The opening is noted first: the alternation redoes it."""
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.failing.add("open_setup")
+            rig.clock.uptime_s = 50
+            await rig.round()
+            rig.control.failing.clear()
+            # WHEN
+            opened_at = await rig.until(lambda: rig.control.setup)
+            # THEN
+            assert 110 <= opened_at <= 120
+
+        run(scenario)
+
+    @pytest.mark.parametrize("box_online", [False, True])
+    def test_a_box_joined_while_opening_is_tested_before_deciding(self, rig: Rig, box_online: bool) -> None:
+        """Cable without internet: the Wi-Fi just joined is tested first; only one without internet lets it open."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        if box_online:
+            rig.probe.online.add(HOME)
+
+        async def scenario() -> None:
+            await rig.start()
+            held = rig.control.hold("scan")
+            rig.watcher._start(rig.watcher._open)
+            await held.entered.wait()
+            rig.control.add(HOME, saved=True)
+            # WHEN
+            held.release.set()
+            await rig.idle()
+            # THEN
+            assert ("test", "wlan0") in rig.control.calls
+            assert rig.control.setup is not box_online
+
+        run(scenario)
+
+    def test_a_reopening_is_noted_before_it_is_tried(self, rig: Rig) -> None:
+        """After a failed choice, a reopening that fails too is redone 60 s after it, not after the first opening."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.failing.add("scan")
+            rig.clock.uptime_s += 100
+            # WHEN
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            # THEN
+            assert read_memory(rig.run_dir, "boot").phase_since_s == rig.clock.uptime_s
+
+        run(scenario)
+
+
+class TestNetworkWatcherSearch:
+    def test_search_goes_on_to_the_network_with_internet(self, rig: Rig) -> None:
+        """Two known networks, the strongest without internet: the other one is kept."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(HOME, signal=90, saved=True)
+        rig.control.add(BOX, signal=40, saved=True)
+        rig.probe.online.add(BOX)
+
+        async def scenario() -> None:
+            await rig.start()
+            # WHEN
+            await rig.until(lambda: rig.control.joined == BOX)
+            await rig.rounds(900)
+            # THEN
+            assert rig.control.joined == BOX
+            assert [call for call in rig.control.calls if call[0] == "activate"] == [
+                ("activate", (f"marmotte {BOX}",), 30.0)
+            ]
+            assert not rig.control.setup
+
+        run(scenario)
+
+    def test_tries_stop_after_two_minutes(self, rig: Rig) -> None:
+        """Each known network has 30 s, all of them 2 minutes at most."""
+        # GIVEN
+        for index in range(6):
+            rig.control.add(f"{HOME} {index}", signal=90 - index, saved=True)
+        rig.control.passwords = dict.fromkeys(rig.control.passwords, "changed")
+        activate = rig.control.activate
+
+        async def slow(profiles: Sequence[str], timeout_s: float) -> JoinReason | None:
+            rig.clock.uptime_s += 28
+            return await activate(profiles, timeout_s)
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.activate = slow
+            # WHEN
+            rig.watcher._start(rig.watcher._search)
+            await rig.idle()
+            # THEN
+            timeouts = [call[2] for call in rig.control.calls if call[0] == "activate"]
+            assert timeouts == [30.0, 30.0, 30.0, 30.0, 8.0]
+
+        run(scenario)
+
+    def test_search_closes_the_setup_wifi_and_does_not_reopen(self, rig: Rig) -> None:
+        """A search closes the setup Wi-Fi, and leaves the reopening to the decision."""
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.clock.uptime_s += 300
+            # WHEN
+            await rig.round()
+            # THEN
+            assert rig.control.names() == ["close_setup", "set_wifi", "scan"]
+
+        run(scenario)
+
+    def test_choice_during_a_search_is_busy(self, rig: Rig) -> None:
+        """A search of the alternation is not interrupted."""
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            held = rig.control.hold("scan")
+            rig.clock.uptime_s += 300
+            await rig.watcher.tick()
+            await held.entered.wait()
+            # WHEN
+            with pytest.raises(ActionRefused) as choice:
+                await rig.watcher.choose(BOX, None)
+            with pytest.raises(ActionRefused) as search:
+                rig.watcher.scan()
+            # THEN
+            assert refusal_of(choice) == refusal_of(search) == RefusalCode.NETWORK_BUSY
+            assert not rig.watcher.scanning
+            held.release.set()
+            await rig.idle()
+
+        run(scenario)
+
+
+class TestNetworkWatcherChoice:
+    def test_the_answer_comes_before_the_try(self, rig: Rig) -> None:
+        """On the setup Wi-Fi: answered at once, then 2 s, close, search, create, try, prove."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            start = rig.clock.uptime_s
+            # WHEN
+            joining = await rig.watcher.choose(BOX, PASSWORD)
+            answered = (rig.watcher.joining, list(rig.control.calls))
+            await rig.idle()
+            # THEN
+            assert joining is True
+            assert answered == (BOX, [])
+            assert rig.control.names() == ["close_setup", "scan", "create", "activate", "prove", "delete"]
+            assert rig.control.calls[[call[0] for call in rig.control.calls].index("activate")][2] == 60.0
+            assert rig.clock.uptime_s == start + 2
+            assert (rig.watcher.joining, rig.watcher.last_failure, rig.watcher.status().ssid) == (None, None, BOX)
+            assert [network.saved for network in rig.watcher.nearby()] == [True]
+
+        run(scenario)
+
+    def test_wrong_password_keeps_the_saved_network(self, rig: Rig) -> None:
+        """The new profiles go, the old one stays, and the setup Wi-Fi opens again with the reason."""
+        # GIVEN
+        rig.control.add(BOX, "right")
+        rig.control.save(BOX, "older")
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            # WHEN
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            # THEN
+            assert list(rig.control.profiles) == [f"marmotte {BOX}"]
+            assert rig.watcher.last_failure == JoinFailure(BOX, JoinReason.WRONG_PASSWORD)
+            assert rig.control.setup
+            assert rig.control.names().count("scan") == 1
+
+        run(scenario)
+
+    def test_right_password_replaces_every_old_profile(self, rig: Rig) -> None:
+        """Once the new profiles work, every old one of this name is deleted."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+        rig.control.save(BOX, "old")
+        rig.control.profiles["by hand"] = FakeProfile(BOX, "older", proven=True)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            # WHEN
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            # THEN
+            assert list(rig.control.profiles) == [f"marmotte {BOX} 5 GHz #1", f"marmotte {BOX} #1"]
+            assert all(profile.proven for profile in rig.control.profiles.values())
+
+        run(scenario)
+
+    def test_a_saved_network_is_tried_with_its_profiles(self, rig: Rig) -> None:
+        """Without a password, a known network is not created again."""
+        # GIVEN
+        rig.control.add(BOX)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.save(BOX)
+            # WHEN
+            await rig.watcher.choose(BOX, None)
+            await rig.idle()
+            # THEN
+            assert "create" not in rig.control.names()
+            assert rig.control.joined == BOX
+
+        run(scenario)
+
+    def test_a_second_choice_is_refused_while_one_runs(self, rig: Rig) -> None:
+        """Two phones, or a double tap: one try only."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            # WHEN
+            results = await asyncio.gather(
+                rig.watcher.choose(BOX, PASSWORD), rig.watcher.choose(OTHERS, None), return_exceptions=True
+            )
+            await rig.idle()
+            # THEN
+            assert results[0] is True
+            assert isinstance(results[1], ActionRefused)
+            assert results[1].code == RefusalCode.NETWORK_BUSY
+            assert rig.control.names().count("activate") == 1
+
+        run(scenario)
+
+    def test_two_choices_during_a_scan_start_one_try(self, rig: Rig) -> None:
+        """Both cancel the search; one joins, the other is told the network is busy."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            held = rig.control.hold("scan")
+            rig.watcher.scan()
+            await held.entered.wait()
+            rig.control.holds.clear()
+            # WHEN
+            results = await asyncio.gather(
+                rig.watcher.choose(BOX, PASSWORD), rig.watcher.choose(OTHERS, None), return_exceptions=True
+            )
+            await rig.idle()
+            # THEN
+            assert results[0] is True
+            assert isinstance(results[1], ActionRefused)
+            assert results[1].code == RefusalCode.NETWORK_BUSY
+            assert rig.control.names().count("activate") == 1
+
+        run(scenario)
+
+    def test_a_refused_route_is_no_internet_for_a_choice(self, rig: Rig) -> None:
+        """In an operation too: the network is kept, and the page says it has no internet."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(BOX, PASSWORD)
+        rig.probe.online.add(BOX)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.failing.add("prefer_wifi")
+            # WHEN
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            # THEN
+            assert rig.watcher.last_failure == JoinFailure(BOX, JoinReason.NO_INTERNET)
+            assert rig.control.setup
+
+        run(scenario)
+
+    def test_cable_plugged_during_a_try_is_not_a_success(self, rig: Rig) -> None:
+        """Only the answer of the try counts."""
+        # GIVEN
+        rig.control.add(BOX, "right")
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            held = rig.control.hold("activate")
+            await rig.watcher.choose(BOX, PASSWORD)
+            await held.entered.wait()
+            # WHEN
+            rig.control.cable = True
+            held.release.set()
+            await rig.idle()
+            # THEN
+            assert rig.watcher.last_failure == JoinFailure(BOX, JoinReason.WRONG_PASSWORD)
+            assert rig.control.profiles == {}
+
+        run(scenario)
+
+    def test_without_internet_and_cable_offline_the_network_is_kept_and_setup_reopens(self, rig: Rig) -> None:
+        """The cable has no internet either: the network is saved, the page says why and comes back."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            # WHEN
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            # THEN
+            assert rig.watcher.last_failure == JoinFailure(BOX, JoinReason.NO_INTERNET)
+            assert rig.control.setup
+            assert len(rig.control.profiles) == 2
+
+        run(scenario)
+
+    def test_old_answer_does_not_reopen_after_a_good_choice(self, rig: Rig) -> None:
+        """The old Wi-Fi had no internet, the one just chosen has: the setup Wi-Fi stays closed."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(HOME, saved=True)
+        rig.control.add(BOX, PASSWORD, signal=10)
+        rig.probe.online.add(BOX)
+
+        async def scenario() -> None:
+            await rig.until(lambda: rig.control.setup)
+            # WHEN
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            rig.control.calls.clear()
+            await rig.rounds(900)
+            # THEN
+            assert rig.watcher.last_failure is None
+            assert "open_setup" not in rig.control.names()
+            assert rig.watcher.status().link == NetworkLink.WIFI
+
+        run(scenario)
+
+    def test_unavailable_during_a_try_is_a_failure(self, rig: Rig) -> None:
+        """What was created is deleted, and the setup Wi-Fi opens again."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.failing.add("activate")
+            # WHEN
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            # THEN
+            assert rig.watcher.last_failure == JoinFailure(BOX, JoinReason.FAILED)
+            assert rig.control.profiles == {}
+            assert rig.control.setup
+
+        run(scenario)
+
+    def test_last_failure_goes_at_the_next_choice_or_connection(self, rig: Rig) -> None:
+        """The reason stays until another choice, or until the Pi is connected."""
+        # GIVEN
+        rig.control.add(BOX, "right")
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            await rig.rounds(30)
+            assert rig.watcher.last_failure is not None
+            await rig.watcher.choose(BOX, PASSWORD)
+            cleared = rig.watcher.last_failure
+            await rig.idle()
+            # WHEN
+            rig.control.cable = True
+            await rig.rounds(120)
+            # THEN
+            assert cleared is None
+            assert rig.watcher.last_failure is None
+
+        run(scenario)
+
+    def test_setup_closed_only_saves(self, rig: Rig) -> None:
+        """Off the setup Wi-Fi, a choice saves the network and nothing else."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            await rig.start()
+            # WHEN
+            joining = await rig.watcher.choose(BOX, PASSWORD)
+            # THEN
+            assert joining is False
+            assert rig.control.names() == ["create"]
+            assert ("create", BOX, True) in rig.control.calls
+            with pytest.raises(ActionRefused) as known:
+                await rig.watcher.choose(HOME, PASSWORD)
+            assert refusal_of(known) == RefusalCode.NETWORK_KNOWN
+            rig.control.failing.add("create")
+            with pytest.raises(ActionRefused) as broken:
+                await rig.watcher.choose(OTHERS, PASSWORD)
+            assert refusal_of(broken) == RefusalCode.NETWORK_UNAVAILABLE
+
+        run(scenario)
+
+    def test_a_phone_that_leaves_does_not_interrupt(self, rig: Rig) -> None:
+        """The caller is cancelled, the operation goes on."""
+
+        async def scenario() -> None:
+            rig.control.add(HOME, saved=True)
+            await rig.start()
+            held = rig.control.hold("create")
+            caller = asyncio.create_task(rig.watcher.choose(BOX, PASSWORD))
+            await held.entered.wait()
+            # WHEN
+            caller.cancel()
+            await asyncio.wait({caller})
+            held.release.set()
+            await rig.idle()
+            # THEN
+            assert caller.cancelled()
+            assert len(rig.control.profiles) == 3
+
+        run(scenario)
+
+    def test_stop_cancels_the_attempt(self, rig: Rig) -> None:
+        """The web service stops in the middle of a try: no wait of 60 s, and nothing is cleaned."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            held = rig.control.hold("activate")
+            await rig.watcher.choose(BOX, PASSWORD)
+            await held.entered.wait()
+            rig.control.calls.clear()
+            # WHEN
+            await rig.watcher.aclose()
+            # THEN
+            assert rig.watcher._operation is None
+            assert rig.control.calls == []
+            assert len(rig.control.profiles) == 2
+
+        run(scenario)
+
+    def test_no_password_in_the_log(self, rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+        """A success, a refusal and an error: the password appears nowhere."""
+        # GIVEN
+        caplog.set_level(logging.DEBUG)
+        rig.control.add(BOX, PASSWORD)
+        rig.control.add(OTHERS, "other")
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await rig.watcher.choose(OTHERS, PASSWORD)
+            await rig.idle()
+            rig.control.failing.add("activate")
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            rig.control.failing.clear()
+            # WHEN
+            await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            # THEN
+            assert rig.control.joined == BOX
+            assert caplog.records
+            assert "s3cr" not in caplog.text
+
+        run(scenario)
+
+
+class TestNetworkWatcherScan:
+    def test_scan_on_the_cable_is_not_cut_by_the_round(self, rig: Rig) -> None:
+        """Wi-Fi off: on without joining, search, off; the rounds meanwhile do nothing."""
+        # GIVEN
+        rig.control.cable = True
+        rig.control.add(HOME)
+
+        async def scenario() -> None:
+            await rig.until(lambda: not rig.control.on)
+            rig.control.calls.clear()
+            held = rig.control.hold("scan")
+            # WHEN
+            rig.watcher.scan()
+            rig.watcher.scan()
+            await held.entered.wait()
+            for _ in range(5):
+                rig.clock.uptime_s += 5
+                await rig.watcher.tick()
+            during = (rig.watcher.scanning, [call for call in rig.control.calls if call[0] == "set_wifi"])
+            held.release.set()
+            await rig.idle()
+            # THEN
+            assert during == (True, [("set_wifi", True, False)])
+            assert last_set_wifi(rig.control) == ("set_wifi", False, True)
+            assert rig.control.names().count("scan") == 1
+            assert [network.ssid for network in rig.watcher.nearby()] == [HOME]
+            assert not rig.watcher.scanning
+
+        run(scenario)
+
+    def test_a_choice_does_not_cut_the_restore_of_the_radio(self, rig: Rig) -> None:
+        """The search is over and the Wi-Fi is being turned off again: the choice waits for it."""
+        # GIVEN
+        rig.control.cable = True
+
+        async def scenario() -> None:
+            await rig.until(lambda: not rig.control.on)
+            scan = rig.control.hold("scan")
+            rig.watcher.scan()
+            await scan.entered.wait()
+            restore = rig.control.hold("set_wifi")
+            scan.release.set()
+            await restore.entered.wait()
+            # WHEN
+            choice = asyncio.create_task(rig.watcher.choose(BOX, PASSWORD))
+            await asyncio.sleep(0)
+            restore.release.set()
+            joining = await choice
+            # THEN
+            assert joining is False
+            assert (rig.control.on, rig.control.join_known) == (False, True)
+
+        run(scenario)
+
+    def test_a_second_cancel_does_not_cut_the_restore_either(self, rig: Rig) -> None:
+        """A search cancelled by a choice restores the radio, whoever else cancels meanwhile."""
+        # GIVEN
+        rig.control.cable = True
+
+        async def scenario() -> None:
+            await rig.until(lambda: not rig.control.on)
+            scan = rig.control.hold("scan")
+            rig.watcher.scan()
+            await scan.entered.wait()
+            restore = rig.control.hold("set_wifi")
+            # The restore is the only ``set_wifi`` from here: the choice cancels the search, which starts it.
+            choice = asyncio.create_task(rig.watcher.choose(BOX, PASSWORD))
+            await restore.entered.wait()
+            # WHEN
+            stop = asyncio.create_task(rig.watcher.aclose())
+            await asyncio.sleep(0)
+            restore.release.set()
+            await stop
+            await asyncio.wait({choice})
+            # THEN
+            assert (rig.control.on, rig.control.join_known) == (False, True)
+
+        run(scenario)
+
+    def test_scan_on_the_setup_wifi_reopens_it(self, rig: Rig) -> None:
+        """2 s, close, search, open again, without restarting its time."""
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            phase = read_memory(rig.run_dir, "boot").phase_since_s
+            rig.clock.uptime_s += 100
+            start = rig.clock.uptime_s
+            # WHEN
+            rig.watcher.scan()
+            await rig.idle()
+            # THEN
+            assert rig.control.names() == ["close_setup", "scan", "open_setup"]
+            assert rig.clock.uptime_s == start + 2
+            assert read_memory(rig.run_dir, "boot").phase_since_s == phase
+
+        run(scenario)
+
+    def test_failed_scan_reopens_the_setup_wifi(self, rig: Rig) -> None:
+        """A search that fails does not leave the page closed."""
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.failing.add("scan")
+            # WHEN
+            rig.watcher.scan()
+            await rig.idle()
+            # THEN
+            assert rig.control.setup
+
+        run(scenario)
+
+    @pytest.mark.parametrize("held_call", ["close_setup", "scan"])
+    def test_choice_during_a_scan_is_accepted(self, rig: Rig, held_call: str) -> None:
+        """The choice cancels the search, keeps the branch of the setup Wi-Fi, and nothing reopens before the try."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            held = rig.control.hold(held_call)
+            rig.watcher.scan()
+            await held.entered.wait()
+            await rig.watcher.tick()
+            rig.control.holds.clear()
+            rig.control.calls.clear()
+            # WHEN
+            joining = await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            # THEN
+            assert joining is True
+            assert rig.control.names() == ["close_setup", "scan", "create", "activate", "prove", "delete"]
+            assert rig.control.joined == BOX
+
+        run(scenario)
+
+
+class TestNetworkWatcherRemove:
+    def test_removes_a_saved_network(self, rig: Rig) -> None:
+        """The profiles of the network go; the one in use and an unknown one are not touched."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+        rig.control.save(BOX)
+
+        async def scenario() -> None:
+            await rig.start()
+            held = rig.control.hold("scan")
+            rig.watcher.scan()
+            await held.entered.wait()
+            # WHEN
+            unknown = await rig.watcher.remove(network_id(OTHERS))
+            with pytest.raises(ActionRefused) as used:
+                await rig.watcher.remove(network_id(HOME))
+            still_scanning = rig.watcher.scanning
+            removed = await rig.watcher.remove(network_id(BOX))
+            # THEN
+            assert (unknown, still_scanning, removed) == (False, True, True)
+            assert refusal_of(used) == RefusalCode.NETWORK_IN_USE
+            assert list(rig.control.profiles) == [f"marmotte {HOME}"]
+            assert [network.ssid for network in await rig.watcher.saved()] == [HOME]
+
+        run(scenario)
+
+
+class TestNetworkWatcherWipe:
+    def test_wipe_with_the_wifi_off(self, rig: Rig) -> None:
+        """Cable without internet, Wi-Fi off: it comes back and opens."""
+        # GIVEN
+        rig.control.cable = True
+
+        async def scenario() -> None:
+            await rig.until(lambda: not rig.control.on)
+            rig.probe.cable_online = False
+            await rig.rounds(35)
+            assert not rig.control.on
+            # WHEN
+            await rig.watcher.wipe()
+            # THEN
+            assert rig.control.on
+            assert rig.control.setup
+
+        run(scenario)
+
+    def test_wipe_after_a_failed_round_still_deletes(self, rig: Rig) -> None:
+        """A network unknown for a moment: the passwords go all the same."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.failing.add("read")
+            await rig.round()
+            rig.control.failing.clear()
+            # WHEN
+            await rig.watcher.wipe()
+            # THEN
+            assert rig.control.profiles == {}
+
+        run(scenario)
+
+    def test_wipe_that_cannot_read_is_logged(self, rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+        """The button does not fail, and the log says the networks stay."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.failing.add("read")
+            await rig.round()
+            # WHEN
+            await rig.watcher.wipe()
+            # THEN
+            assert "could not be wiped" in caplog.text
+            assert rig.control.profiles
+
+        run(scenario)
+
+    def test_wipe_with_an_online_cable_does_not_open(self, rig: Rig) -> None:
+        """Every saved and unproven profile is deleted, and that is all."""
+        # GIVEN
+        rig.control.cable = True
+        rig.control.save(HOME)
+
+        async def scenario() -> None:
+            await rig.start()
+            rig.control.profiles["left"] = FakeProfile(BOX, "x", proven=False)
+            # WHEN
+            await rig.watcher.wipe()
+            # THEN
+            assert rig.control.profiles == {}
+            assert rig.control.names() == ["delete"]
+
+        run(scenario)
+
+    def test_wipe_during_an_attempt_leaves_no_profile(self, rig: Rig) -> None:
+        """The try is cancelled, and what it had created is deleted too."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            held = rig.control.hold("activate")
+            await rig.watcher.choose(BOX, PASSWORD)
+            await held.entered.wait()
+            # WHEN
+            await rig.watcher.wipe()
+            # THEN
+            assert rig.control.profiles == {}
+            assert rig.control.setup
+
+        run(scenario)
+
+    @pytest.mark.parametrize(
+        ("failing", "cable", "wifi_off"),
+        [("scan", False, False), ("open_setup", False, False), ("delete", True, True), ("delete", True, False)],
+    )
+    def test_failed_opening_after_the_wipe_is_tried_again(
+        self, rig: Rig, failing: str, cable: bool, wifi_off: bool
+    ) -> None:
+        """The opening is noted before the deletion: a failure does not lose it, and the button does not fail."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            rig.control.cable = cable
+            await rig.start()
+            if wifi_off:
+                await rig.until(lambda: not rig.control.on)
+            rig.probe.cable_online = False
+            await rig.rounds(35)
+            rig.control.failing.add(failing)
+            await rig.watcher.wipe()
+            assert not rig.control.setup
+            rig.control.failing.clear()
+            wiped = rig.clock.uptime_s
+            # WHEN
+            opened_at = await rig.until(lambda: rig.control.setup)
+            # THEN
+            assert opened_at - wiped <= 200
+
+        run(scenario)
+
+
+class TestNetworkWatcherWifiAlone:
+    @pytest.mark.parametrize(
+        ("failing", "cancelled"),
+        [(None, False), ("activate", False), ("scan", False), (None, True)],
+    )
+    def test_wifi_may_join_alone_after_every_operation(self, rig: Rig, failing: str | None, cancelled: bool) -> None:
+        """Success, failure or cancellation: a Wi-Fi left on may join the known networks."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+        rig.control.cable = True
+
+        async def scenario() -> None:
+            await rig.until(lambda: not rig.control.on)
+            if failing:
+                rig.control.failing.add(failing)
+            held = rig.control.hold("scan") if cancelled else None
+            # WHEN: a scan with the radio off, then an opening after the wipe without the cable
+            rig.watcher.scan()
+            if held:
+                await held.entered.wait()
+                await rig.watcher.aclose()
+                rig.control.holds.clear()
+            await rig.idle()
+            assert last_set_wifi(rig.control)[2] is True
+            rig.control.cable = False
+            await rig.rounds(10)
+            await rig.watcher.wipe()
+            if rig.control.setup:
+                await rig.watcher.choose(BOX, PASSWORD)
+                await rig.idle()
+            # THEN
+            assert rig.control.on
+            assert last_set_wifi(rig.control) == ("set_wifi", True, True)
+            assert rig.control.join_known
+
+        run(scenario)
+
+    def test_memory_of_a_restart_is_kept(self, rig: Rig) -> None:
+        """A web service restarted after a connection does not open the setup Wi-Fi."""
+        # GIVEN
+        write_memory(rig.run_dir, NetworkMemory("boot", connected_once=True))
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.rounds(600)
+            # THEN
+            assert "open_setup" not in rig.control.names()
+
+        run(scenario)
