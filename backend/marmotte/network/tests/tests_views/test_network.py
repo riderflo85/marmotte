@@ -19,6 +19,7 @@ from marmotte.network.utils.nearby import network_id
 from marmotte.network.utils.simulated import SimulatedInternetProbe
 from marmotte.network.utils.simulated import SimulatedNetworkControl
 from marmotte.network.utils.watcher import NetworkWatcher
+from marmotte.status.runtime import make_network_watcher
 from marmotte.status.tests.fakes import install_runtime
 
 JSON = "application/json"
@@ -55,6 +56,24 @@ async def at_home(rig: Rig) -> None:
 
 @pytest.mark.django_db(transaction=True)
 class TestGetNetworks:
+    def test_is_refused_while_the_network_of_the_pi_is_not_read(
+        self, tmp_path: Path, async_phone_client: AsyncClient
+    ) -> None:
+        """Without the ``nmcli`` version the saved networks cannot be listed: a refusal, not a crash."""
+        # GIVEN
+        watcher = make_network_watcher(False, tmp_path, FakeClock())
+        plug(watcher)
+
+        async def scenario() -> None:
+            await watcher.tick()
+            # WHEN
+            response: Any = await async_phone_client.get("/api/networks")
+            # THEN
+            assert response.status_code == 503
+            assert response.json()["code"] == "network_unavailable"
+
+        run(scenario)
+
     def test_lists_the_one_in_use_first_then_by_name(self, rig: Rig, async_phone_client: AsyncClient) -> None:
         """The saved networks, the one the Pi is on first, then by name."""
         # GIVEN
