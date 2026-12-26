@@ -358,9 +358,34 @@ export type NestPatchIn = {
 };
 
 /**
+ * NetworkLink
+ *
+ * How the babyphone is reached on the network.
+ */
+export const NetworkLink = {
+    ETHERNET: 'ethernet',
+    WIFI: 'wifi',
+    SETUP: 'setup',
+    NONE: 'none'
+} as const;
+
+/**
+ * NetworkLink
+ *
+ * How the babyphone is reached on the network.
+ */
+export type NetworkLink = typeof NetworkLink[keyof typeof NetworkLink];
+
+/**
  * NetworkOut
  */
 export type NetworkOut = {
+    band: WifiBand | null;
+    link: NetworkLink;
+    /**
+     * Ssid
+     */
+    ssid: string | null;
     status: ComponentStatus;
 };
 
@@ -724,6 +749,20 @@ export type VapidKeyOut = {
      */
     public_key: string;
 };
+
+/**
+ * WifiBand
+ *
+ * Radio band of a Wi-Fi network, in GHz.
+ */
+export const WifiBand = { '2_4': '2.4', 5: '5' } as const;
+
+/**
+ * WifiBand
+ *
+ * Radio band of a Wi-Fi network, in GHz.
+ */
+export type WifiBand = typeof WifiBand[keyof typeof WifiBand];
 
 export type PostAcceptCameraFailureData = {
     body?: never;

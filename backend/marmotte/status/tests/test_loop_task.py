@@ -6,8 +6,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from django.conf import settings
 from pytest_django import Settings
 
+from marmotte.common.enums import NetworkLink
 from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
@@ -18,6 +20,7 @@ from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.name_watch import NameWatcher
 from marmotte.nest.utils.button_watch import ResetButtonWatcher
 from marmotte.status.runtime import WebRuntime
+from marmotte.status.runtime import make_network_watcher
 from marmotte.status.schemas import StateOut
 from marmotte.status.tests.fakes import FakeBootClock
 from marmotte.status.tests.fakes import install_runtime
@@ -455,6 +458,27 @@ class TestStartAndStopWebLoop:
         assert {"web-loop", "camera-watcher", "certificate-watcher"} <= running
         assert certificate_watcher.closed is True
         assert [record.message for record in caplog.records] == ["The camera watcher could not be closed"]
+
+    def test_network_watcher_runs(self) -> None:
+        """The network watcher of the runtime runs as a task of its own."""
+        # GIVEN
+        runtime = install_runtime()
+        runtime.network_watcher = make_network_watcher(True, settings.RUN_DIR, runtime.boot_clock)
+        watcher = runtime.network_watcher
+
+        async def scenario() -> tuple[bool, set[str]]:
+            await start_web_loop()
+            try:
+                read = await _wait_until(lambda: watcher.status().link == NetworkLink.ETHERNET)
+                return read, {task.get_name() for task in asyncio.all_tasks()}
+            finally:
+                await stop_web_loop()
+
+        # WHEN
+        read, running = asyncio.run(scenario())
+        # THEN
+        assert read
+        assert "network-watcher" in running
 
     def test_name_watcher_runs_and_is_closed(self) -> None:
         """A name watcher runs as a task of its own, and is closed with the others when the web service stops."""

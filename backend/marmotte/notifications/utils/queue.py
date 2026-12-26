@@ -11,6 +11,7 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from marmotte.common.enums import NotificationKind
+from marmotte.notifications.models import UNFINISHED_STATUSES
 from marmotte.notifications.models import Delivery
 from marmotte.notifications.models import Notification
 from marmotte.notifications.models import PushSubscription
@@ -41,6 +42,11 @@ def valid_subscriptions(phones: Sequence[Phone]) -> QuerySet[PushSubscription]:
     give the same subscriptions, in the same order.
     """
     return PushSubscription.objects.filter(phone__in=phones, invalid_at__isnull=True).order_by("phone_id")
+
+
+def is_sending(kind: NotificationKind) -> bool:
+    """Whether a delivery of a notification of ``kind`` is not over yet."""
+    return Delivery.objects.filter(notification__kind=kind, status__in=UNFINISHED_STATUSES).exists()
 
 
 def enqueue(

@@ -1,14 +1,24 @@
 import asyncio
 import logging
 import time
+from collections.abc import Iterable
 from dataclasses import replace
+from itertools import chain
+from itertools import repeat
+from pathlib import Path
 
 import pytest
+from asgiref.sync import sync_to_async
+from django.db import OperationalError
 from pytest_django import Settings
 
 from marmotte.base.tests.linux_only import needs_linux
 from marmotte.common.boot import SimulatedBootClock
 from marmotte.common.boot import SystemBootClock
+from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import NetworkLink
+from marmotte.common.enums import NotificationKind
+from marmotte.common.enums import Service
 from marmotte.common.simulation import read_simulation
 from marmotte.common.simulation import write_simulation
 from marmotte.live.tests.fakes import FakeGo2rtc
@@ -21,20 +31,26 @@ from marmotte.modes.tests.factories import set_mode_state
 from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.name_watch import NameWatcher
 from marmotte.nest.models import Nest
+from marmotte.nest.utils.button_watch import RESET_HOLD_READINGS
+from marmotte.network.utils.simulated import SimulatedInternetProbe
+from marmotte.network.utils.simulated import SimulatedNetworkControl
+from marmotte.network.utils.watcher import NetworkWatcher
+from marmotte.notifications.models import Delivery
+from marmotte.notifications.models import DeliveryStatus
 from marmotte.notifications.tests.factories import make_person
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.status import runtime as runtime_module
 from marmotte.status.runtime import get_runtime
 from marmotte.status.runtime import make_name_watcher
+from marmotte.status.runtime import make_network_watcher
 from marmotte.status.runtime import make_reset_button
+from marmotte.status.runtime import read_in_service
 from marmotte.status.runtime import read_live
 from marmotte.status.runtime import set_runtime
 from marmotte.status.tests.fakes import FakeBootClock
 from marmotte.status.tests.fakes import make_live
 from marmotte.status.tests.fakes import make_runtime
 from marmotte.status.tests.fakes import write_live
-from marmotte.status.utils.probes import AssumedNetworkProbe
-from marmotte.status.utils.probes import SimulatedNetworkProbe
 
 
 class TestRuntime:
@@ -65,7 +81,7 @@ class TestRuntime:
 
     @needs_linux
     def test_real_parts_outside_simulation(self, settings: Settings) -> None:
-        """On the Pi, the clock, the IR-cut filter and the certificate are real ones, and the network is taken as ok."""
+        """On the Pi, the clock, the IR-cut filter and the certificate are real ones, and the network is watched."""
         # GIVEN
         settings.SIMULATION = False
         set_runtime(None)
@@ -73,7 +89,8 @@ class TestRuntime:
         runtime = get_runtime()
         # THEN
         assert isinstance(runtime.boot_clock, SystemBootClock)
-        assert isinstance(runtime.network, AssumedNetworkProbe)
+        assert isinstance(runtime.network_watcher, NetworkWatcher)
+        assert runtime.network is runtime.network_watcher
         assert isinstance(runtime.ircut, PinctrlIrCutFilter)
         assert isinstance(runtime.certificate_watcher, CertificateWatcher)
         assert runtime.name_watcher is None
@@ -90,7 +107,8 @@ class TestRuntime:
         runtime = get_runtime()
         # THEN
         assert isinstance(runtime.boot_clock, SimulatedBootClock)
-        assert isinstance(runtime.network, SimulatedNetworkProbe)
+        assert isinstance(runtime.network_watcher, NetworkWatcher)
+        assert runtime.network is runtime.network_watcher
         assert isinstance(runtime.ircut, SimulatedIrCutFilter)
         assert isinstance(runtime.certificate_watcher, CertificateWatcher)
         assert runtime.name_watcher is None
@@ -233,6 +251,164 @@ class TestMakeResetButton:
         asyncio.run(scenario())
         # THEN
         assert go2rtc.restarts == 0
+
+
+class TestMakeNetworkWatcher:
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.parametrize(("simulation", "link"), [(True, NetworkLink.ETHERNET), (False, NetworkLink.NONE)])
+    def test_reads_the_simulation_or_nothing_yet(self, tmp_path: Path, simulation: bool, link: NetworkLink) -> None:
+        """In simulation the network follows the file; outside, nothing reads it yet and it stays ``unknown``."""
+        # GIVEN
+        watcher = make_network_watcher(simulation, tmp_path, FakeBootClock())
+        # WHEN
+        asyncio.run(watcher.tick())
+        # THEN
+        assert watcher.status().link == link
+        assert (watcher.status().status == ComponentStatus.UNKNOWN) is not simulation
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.parametrize(
+        ("service", "expected"), [(Service.NONE, False), (Service.SIESTE, True), (Service.SILENT, True)]
+    )
+    def test_in_service_follows_what_was_launched(self, service: Service, expected: bool) -> None:
+        """The watcher is in service during a Sieste, its countdown included, and a silent watch."""
+        # GIVEN
+        set_mode_state(service, countdown_ends_at_s=500.0 if service == Service.SIESTE else None)
+        # WHEN / THEN
+        assert asyncio.run(read_in_service()) is expected
+
+
+class RecordingSessions(LiveSessions):
+    """Live sessions that note the cut in the journal of the test."""
+
+    def __init__(self, journal: list[str]) -> None:
+        super().__init__(FakeGo2rtc())
+        self._journal = journal
+
+    def cut(self, phone_ids: Iterable[int]) -> None:
+        self._journal.append("cut")
+
+
+class RecordingNetworkWatcher(NetworkWatcher):
+    """A network watcher that only notes the wipe in the journal of the test."""
+
+    def __init__(self, journal: list[str], clock: FakeBootClock) -> None:
+        control = SimulatedNetworkControl(Path("unused"))
+        super().__init__(control, SimulatedInternetProbe(Path("unused")), clock, Path("unused"), read_in_service)
+        self._journal = journal
+
+    async def wipe(self) -> None:
+        self._journal.append("wipe")
+
+
+@pytest.mark.django_db(transaction=True)
+class TestReset:
+    """What the held button does to the nest, the lives and the networks, in order."""
+
+    @pytest.fixture(autouse=True)
+    def _button(self, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A button released at its first reading, held afterwards."""
+        settings.SIMULATION = False
+        readings = chain([False], repeat(True))
+        monkeypatch.setattr(runtime_module.shutil, "which", lambda name: f"/usr/bin/{name}")
+        monkeypatch.setattr(runtime_module, "read_reset_button", lambda: next(readings))
+        self.journal: list[str] = []
+        self.clock = FakeBootClock(uptime_s=1000.0)
+        self.sent_after_s: float | None = None
+        """Seconds of waiting after which the farewells have left; ``None`` when they never do."""
+
+    async def _sleep(self, seconds: float) -> None:
+        self.clock.uptime_s += seconds
+        self.journal.append("sleep")
+        if self.sent_after_s is not None and self.clock.uptime_s - 1000.0 >= self.sent_after_s:
+            await sync_to_async(Delivery.objects.update)(status=DeliveryStatus.SENT)
+
+    def _hold(self) -> None:
+        watcher = make_reset_button(
+            self.clock,
+            RecordingSessions(self.journal),
+            RecordingNetworkWatcher(self.journal, self.clock),
+            self._sleep,
+        )
+        assert watcher is not None
+
+        async def scenario() -> None:
+            for _ in range(RESET_HOLD_READINGS + 1):
+                await watcher.tick()
+
+        asyncio.run(scenario())
+
+    def _nest(self) -> None:
+        Nest.objects.create(name="Test burrow", security_code_hash="hash")
+        make_phone(person=make_person(is_admin=True))
+
+    def test_lives_are_cut_before_the_wait(self) -> None:
+        """A removed device loses its live at once, not after the farewells."""
+        # GIVEN
+        self._nest()
+        self.sent_after_s = 2.0
+        # WHEN
+        self._hold()
+        # THEN
+        assert self.journal[:2] == ["cut", "sleep"]
+
+    def test_farewells_leave_before_the_wipe(self) -> None:
+        """The networks are wiped only once the goodbyes are sent."""
+        # GIVEN
+        self._nest()
+        self.sent_after_s = 3.0
+        # WHEN
+        self._hold()
+        # THEN
+        assert self.journal == ["cut", "sleep", "sleep", "sleep", "wipe"]
+
+    def test_wipe_does_not_wait_more_than_twenty_seconds(self) -> None:
+        """Goodbyes that never leave do not keep the networks."""
+        # GIVEN
+        self._nest()
+        # WHEN
+        self._hold()
+        # THEN
+        assert self.clock.uptime_s == 1020.0
+        assert self.journal[-1] == "wipe"
+
+    def test_a_database_error_during_the_wait_does_not_skip_the_wipe(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Goodbyes that cannot be looked at are waited for as long as ever, logged once, and the networks go."""
+        # GIVEN
+        self._nest()
+
+        def locked(kind: NotificationKind) -> bool:
+            raise OperationalError("database is locked")
+
+        monkeypatch.setattr(runtime_module, "is_sending", locked)
+        # WHEN
+        self._hold()
+        # THEN
+        assert self.clock.uptime_s == 1020.0
+        assert self.journal[-1] == "wipe"
+        assert [record.levelno for record in caplog.records if "goodbyes" in record.message] == [logging.ERROR]
+
+    def test_without_a_nest_the_networks_are_wiped(self) -> None:
+        """With no nest there is nobody to tell and no live to cut, but the networks are still erased."""
+        # WHEN
+        self._hold()
+        # THEN
+        assert self.journal == ["wipe"]
+
+    @pytest.mark.parametrize("nest", [False, True])
+    def test_nothing_happens_during_a_maintenance(self, nest: bool) -> None:
+        """During an update the button does nothing, with a nest or without."""
+        # GIVEN
+        if nest:
+            self._nest()
+        set_mode_state(maintenance=True)
+        # WHEN
+        self._hold()
+        # THEN
+        assert self.journal == []
+        assert Nest.objects.exists() is nest
 
 
 class TestReadLive:

@@ -12,6 +12,7 @@ from marmotte.notifications.models import Notification
 from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.notifications.utils.queue import enqueue
+from marmotte.notifications.utils.queue import is_sending
 from marmotte.notifications.utils.queue import recipients
 from marmotte.notifications.utils.queue import remove_recipient
 from marmotte.notifications.utils.queue import valid_subscriptions
@@ -185,3 +186,25 @@ class TestRemoveRecipient:
         assert notification.kind == NotificationKind.RECIPIENT_REMOVED
         assert _phone_ids_of(notification) == [removed.pk]
         assert recipients() == [staying]
+
+
+@pytest.mark.django_db
+class TestIsSending:
+    @pytest.mark.parametrize(
+        ("status", "expected"),
+        [
+            (DeliveryStatus.PENDING, True),
+            (DeliveryStatus.SENDING, True),
+            (DeliveryStatus.SENT, False),
+            (DeliveryStatus.FAILED, False),
+        ],
+    )
+    def test_follows_the_deliveries_of_the_kind(self, status: DeliveryStatus, expected: bool) -> None:
+        """A kind is being sent while one of its deliveries is not over; the other kinds do not count."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.NEST_ERASED, timezone.now())
+        Delivery.objects.update(status=status)
+        enqueue(NotificationKind.SILENT_STARTED, timezone.now())
+        # WHEN / THEN
+        assert is_sending(NotificationKind.NEST_ERASED) is expected

@@ -155,8 +155,9 @@ export const postEndMutation = (options?: Partial<Options<PostEndData>>): UseMut
  *
  * Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.
  *
- * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not
- * working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).
+ * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the setup Wi-Fi
+ * is open, when the micro is not working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds
+ * is refused (422).
  */
 export const postSiesteMutation = (options?: Partial<Options<PostSiesteData>>): UseMutationOptions<PostSiesteResponse, PostSiesteError, Options<PostSiesteData>> => {
     const mutationOptions: UseMutationOptions<PostSiesteResponse, PostSiesteError, Options<PostSiesteData>> = {

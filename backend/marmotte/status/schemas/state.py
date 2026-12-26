@@ -6,8 +6,10 @@ from marmotte.common.enums import DayNight
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
 from marmotte.common.enums import Mode
+from marmotte.common.enums import NetworkLink
 from marmotte.common.enums import RefusalCode
 from marmotte.common.enums import Service
+from marmotte.common.enums import WifiBand
 from marmotte.phones.schemas import PhoneOut
 
 
@@ -36,7 +38,13 @@ class CameraOut(Schema):
 
 class NetworkOut(Schema):
     status: ComponentStatus
-    """State of the network."""
+    """State of the network: ``ok`` when connected with the setup Wi-Fi closed."""
+    link: NetworkLink
+    """How the babyphone is reached; ``setup`` as soon as the setup Wi-Fi is open, even with the cable plugged."""
+    ssid: str | None
+    """Name of the Wi-Fi the Pi has joined, whatever the link; ``null`` without one."""
+    band: WifiBand | None
+    """Band of that Wi-Fi, in GHz; ``null`` without one."""
 
 
 class CertificateOut(Schema):

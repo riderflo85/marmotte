@@ -68,20 +68,24 @@ def launch_sieste(
     countdown_s: int | None = None,
     now: datetime | None = None,
     launched_by: Phone | None = None,
+    setup_open: bool = False,
 ) -> ModeState:
     """Launch the Sieste: a countdown, then the alerts; return the row as written.
 
     ``countdown_s`` is the length of the countdown, the setting of the parents without it (the caller checks the
     range of a given one). « Sieste lancée » is queued with the end of the countdown as its time. Refused, in this
-    order: ``MAINTENANCE``, ``ALREADY_RUNNING`` (``countdown`` or ``sieste``), ``MIC_NOT_OK`` (``mic`` is not ``ok``),
-    then ``NO_RECIPIENT`` or ``NO_VALID_RECIPIENT``. Launching while the mode is ``starting`` is allowed: it does the
-    start-up of this boot (``boot_id``, and a new micro incident count). With ``launched_by``, the device that asks,
-    the recipients that give no sign of life are told (``tell_absent_recipients``); they refuse nothing.
+    order: ``MAINTENANCE``, ``ALREADY_RUNNING`` (``countdown`` or ``sieste``), ``SETUP_NETWORK`` (``setup_open``: no
+    alert would leave the setup Wi-Fi), ``MIC_NOT_OK`` (``mic`` is not ``ok``), then ``NO_RECIPIENT`` or
+    ``NO_VALID_RECIPIENT``. Launching while the mode is ``starting`` is allowed: it does the start-up of this boot
+    (``boot_id``, and a new micro incident count). With ``launched_by``, the device that asks, the recipients that
+    give no sign of life are told (``tell_absent_recipients``); they refuse nothing.
     """
     now = timezone.now() if now is None else now
     with transaction.atomic():
         state = ModeState.load()
         _refuse_launch(effective_mode(state.snapshot(), boot), (Mode.COUNTDOWN, Mode.SIESTE))
+        if setup_open:
+            raise ActionRefused(RefusalCode.SETUP_NETWORK, "No alert can leave while the setup Wi-Fi is open.")
         if mic != MicStatus.OK:
             raise ActionRefused(RefusalCode.MIC_NOT_OK, f"The micro is not working ({mic.value}).")
         _refuse_without_recipient()

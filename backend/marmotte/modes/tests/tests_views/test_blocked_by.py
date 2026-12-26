@@ -5,12 +5,14 @@ import pytest
 from django.test import Client
 from pytest_django import Settings
 
+from marmotte.common.enums import NetworkLink
 from marmotte.common.enums import RefusalCode
 from marmotte.common.enums import Service
 from marmotte.modes.tests.factories import set_mode_state
 from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.status.tests.fakes import UPTIME_S
+from marmotte.status.tests.fakes import FakeProbe
 from marmotte.status.tests.fakes import install_runtime
 from marmotte.status.tests.fakes import make_live
 from marmotte.status.tests.fakes import write_live
@@ -26,6 +28,7 @@ SITUATIONS = [
     pytest.param({"maintenance": True}, [RefusalCode.MAINTENANCE], [RefusalCode.MAINTENANCE], id="maintenance"),
     pytest.param(SIESTE_RUNNING, [RefusalCode.ALREADY_RUNNING], [], id="sieste_running"),
     pytest.param({"service": Service.SILENT}, [], [RefusalCode.ALREADY_RUNNING], id="silent_running"),
+    pytest.param({"setup_wifi": True}, [RefusalCode.SETUP_NETWORK], [], id="setup_wifi"),
     pytest.param({"micro_works": False}, [RefusalCode.MIC_NOT_OK], [], id="dead_micro"),
     pytest.param({"recipient": "none"}, [RefusalCode.NO_RECIPIENT], [RefusalCode.NO_RECIPIENT], id="no_recipient"),
     pytest.param(
@@ -70,9 +73,10 @@ def _arrange(
     maintenance: bool = False,
     micro_works: bool = True,
     recipient: Literal["valid", "invalid", "none"] = "valid",
+    setup_wifi: bool = False,
 ) -> None:
     """Put the babyphone in a situation: what was launched, an update or not, a micro that hears or not, a recipient."""
-    install_runtime()
+    install_runtime(network=FakeProbe(link=NetworkLink.SETUP) if setup_wifi else None)
     set_mode_state(service, countdown_ends_at_s=countdown_ends_at_s, maintenance=maintenance)
     write_live(settings.RUN_DIR, make_live(UPTIME_S, mic_silent=not micro_works))
     if recipient != "none":

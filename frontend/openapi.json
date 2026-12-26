@@ -492,14 +492,52 @@
         "title": "NestPatchIn",
         "type": "object"
       },
+      "NetworkLink": {
+        "description": "How the babyphone is reached on the network.",
+        "enum": [
+          "ethernet",
+          "wifi",
+          "setup",
+          "none"
+        ],
+        "title": "NetworkLink",
+        "type": "string"
+      },
       "NetworkOut": {
         "properties": {
+          "band": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WifiBand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link": {
+            "$ref": "#/components/schemas/NetworkLink"
+          },
+          "ssid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssid"
+          },
           "status": {
             "$ref": "#/components/schemas/ComponentStatus"
           }
         },
         "required": [
-          "status"
+          "status",
+          "link",
+          "ssid",
+          "band"
         ],
         "title": "NetworkOut",
         "type": "object"
@@ -1042,6 +1080,15 @@
         ],
         "title": "VapidKeyOut",
         "type": "object"
+      },
+      "WifiBand": {
+        "description": "Radio band of a Wi-Fi network, in GHz.",
+        "enum": [
+          "2.4",
+          "5"
+        ],
+        "title": "WifiBand",
+        "type": "string"
       }
     },
     "securitySchemes": {
@@ -1266,7 +1313,7 @@
     },
     "/api/modes/sieste": {
       "post": {
-        "description": "Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not\nworking, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).",
+        "description": "Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the setup Wi-Fi\nis open, when the micro is not working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds\nis refused (422).",
         "operationId": "post_sieste",
         "parameters": [],
         "requestBody": {

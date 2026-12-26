@@ -20,7 +20,7 @@ function setupState(): StateOut {
     camera: { status: "ok", day_night: "day", failure_accepted: false },
     mic: { status: "ok", level_db: -50 },
     mic_test: { state: "idle", remaining_s: null },
-    network: { status: "ok" },
+    network: { status: "ok", link: "ethernet", ssid: null, band: null },
     certificate: { expires_in_days: 60, renewal_late: false },
     recipients: [],
     sieste_blocked_by: [],

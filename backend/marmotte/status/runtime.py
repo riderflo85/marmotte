@@ -1,15 +1,20 @@
-"""What the web service holds in memory between two requests: its clocks, its probes, go2rtc and the last state.
+"""What the web service holds in memory between two requests: its clocks, its watchers, go2rtc and the last state.
 
 One ``WebRuntime`` serves the whole process. The requests and the loop of the web (a thread of the same process) share
 it: the noise test is started by a request and followed by the loop, the camera watcher and the certificate watcher
-(tasks of the same process) keep the state of the camera and of the certificate that the requests and the loop read, and
+(tasks of the same process) keep the state of the camera and of the certificate that the requests and the loop read, the
+network watcher does the same for the network and changes it for the requests and the reset button, and
 the state built by the loop is read by the requests and by the event stream.
 """
 
+import asyncio
 import logging
 import shutil
 import threading
+from collections.abc import Awaitable
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from asgiref.sync import sync_to_async
@@ -35,18 +40,28 @@ from marmotte.live.utils.go2rtc import Go2rtcClient
 from marmotte.live.utils.ircut import IrCutFilter
 from marmotte.live.utils.ircut import make_ircut_filter
 from marmotte.live.utils.live_sessions import LiveSessions
+from marmotte.modes.models import ModeState
+from marmotte.modes.utils.machine import in_service
 from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.certificate import make_certificate_watcher
 from marmotte.naming.utils.infomaniak import InfomaniakClient
 from marmotte.naming.utils.name_watch import NameWatcher
 from marmotte.nest.utils.button_watch import ResetButtonWatcher
 from marmotte.nest.utils.reset import reset_nest
+from marmotte.network.constants import FAREWELL_POLL_S
+from marmotte.network.constants import FAREWELL_S
+from marmotte.network.utils.control import InternetProbe
+from marmotte.network.utils.control import NetworkControl
+from marmotte.network.utils.pending import PendingNetworkControl
+from marmotte.network.utils.simulated import SimulatedInternetProbe
+from marmotte.network.utils.simulated import SimulatedNetworkControl
+from marmotte.network.utils.watcher import NetworkWatcher
 from marmotte.notifications.utils.queue import enqueue
+from marmotte.notifications.utils.queue import is_sending
 from marmotte.status.schemas import StateOut
 from marmotte.status.utils.mic_test import MicTester
 from marmotte.status.utils.probes import CameraProbe
 from marmotte.status.utils.probes import NetworkProbe
-from marmotte.status.utils.probes import make_network_probe
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +75,7 @@ class WebRuntime:
     camera: CameraProbe
     """Way to know whether the camera works: the camera watcher, which reads go2rtc."""
     network: NetworkProbe
-    """Way to know whether the network works."""
+    """Way to know whether the network works: the network watcher."""
     tester: MicTester
     """The noise test of the micro."""
     go2rtc: Go2rtcApi
@@ -71,6 +86,9 @@ class WebRuntime:
     """Which devices may have a live open, and the restart of go2rtc that cuts one of them."""
     reset_button: ResetButtonWatcher | None = None
     """The watcher of the hidden reset button; ``None`` when there is none to read (no simulation, no ``pinctrl``)."""
+    network_watcher: NetworkWatcher | None = None
+    """The watcher of the network, the same object as ``network``, for the routes and the task; ``None`` in some
+    tests."""
     camera_watcher: CameraWatcher | None = None
     """The watcher that the task of the web service runs; ``None`` when nothing watches the camera (some tests)."""
     certificate_watcher: CertificateWatcher | None = None
@@ -114,10 +132,32 @@ def make_name_watcher(go2rtc: Go2rtcApi) -> NameWatcher | None:
     )
 
 
-def make_reset_button(boot_clock: BootClock, live_sessions: LiveSessions) -> ResetButtonWatcher | None:
+async def read_in_service() -> bool:
+    """Whether the parents have launched the Sieste (its countdown included) or the silent watch."""
+    return await sync_to_async(lambda: in_service(ModeState.load().snapshot()))()
+
+
+def make_network_watcher(simulation: bool, run_dir: Path, boot_clock: BootClock) -> NetworkWatcher:
+    """Return the watcher of the network: on the simulated one in simulation, else one that reads nothing yet."""
+    control: NetworkControl
+    internet: InternetProbe
+    if simulation:
+        control, internet = SimulatedNetworkControl(run_dir), SimulatedInternetProbe(run_dir)
+    else:
+        control = internet = PendingNetworkControl()  # pyright: ignore[reportAbstractUsage]
+    return NetworkWatcher(control, internet, boot_clock, run_dir, read_in_service)
+
+
+def make_reset_button(
+    boot_clock: BootClock,
+    live_sessions: LiveSessions,
+    network_watcher: NetworkWatcher | None = None,
+    sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
+) -> ResetButtonWatcher | None:
     """Return the watcher of the hidden button: the simulated one in simulation, the one of the Pi where ``pinctrl`` is.
 
-    ``None`` elsewhere. A wipe cuts the live of the removed devices; during a maintenance it is ignored, and logged.
+    ``None`` elsewhere. A wipe cuts the live of the removed devices, then erases the Wi-Fi networks, with a nest or
+    without, once the goodbyes have left or after ``FAREWELL_S``. During a maintenance it is ignored, and logged.
     """
     if settings.SIMULATION:
         read = simulated_reset_button(settings.RUN_DIR)
@@ -133,15 +173,34 @@ def make_reset_button(boot_clock: BootClock, live_sessions: LiveSessions) -> Res
         except ActionRefused:
             logger.warning("Reset button held during a maintenance: nothing is erased")
             return
-        # Once the wipe is committed. Without a nest nothing was removed, and there is no live to cut.
+        # Once the wipe is committed. Without a nest nothing was removed: no live to cut, nobody to tell.
         if removed:
             live_sessions.cut(removed)
+        if network_watcher is None:
+            return
+        if removed:
+            # The goodbyes leave through the networks about to be erased.
+            deadline_s = boot_clock.read().uptime_s + FAREWELL_S
+            failure_logged = False
+            while boot_clock.read().uptime_s < deadline_s:
+                try:
+                    if not await sync_to_async(is_sending)(NotificationKind.NEST_ERASED):
+                        break
+                except Exception:
+                    # A locked database must not keep the Wi-Fi networks of an erased nest.
+                    if not failure_logged:
+                        failure_logged = True
+                        logger.exception("The goodbyes could not be looked at before the networks are wiped")
+                await sleep(FAREWELL_POLL_S)
+        await network_watcher.wipe()
 
     return ResetButtonWatcher(read, reset)
 
 
 def _create_runtime() -> WebRuntime:
     """Build the runtime of the settings: simulated clock and network on the PC in simulation, real ones otherwise.
+
+    Until the ``nmcli`` version, the network outside simulation is not read: it stays ``unknown``.
 
     The camera is the same watcher of go2rtc in both cases: on the PC go2rtc runs a fake camera that follows the
     simulation file. The IR-cut filter is simulated in simulation, and the one of the board otherwise. The certificate
@@ -152,15 +211,17 @@ def _create_runtime() -> WebRuntime:
     live_sessions = LiveSessions(go2rtc)
     watcher = CameraWatcher(go2rtc, read_camera_on_demand)
     boot_clock = make_boot_clock(settings.SIMULATION, settings.RUN_DIR)
+    network_watcher = make_network_watcher(settings.SIMULATION, settings.RUN_DIR, boot_clock)
     return WebRuntime(
         boot_clock=boot_clock,
         camera=watcher,
-        network=make_network_probe(settings.SIMULATION, settings.RUN_DIR),
+        network=network_watcher,
+        network_watcher=network_watcher,
         tester=MicTester(),
         go2rtc=go2rtc,
         ircut=make_ircut_filter(settings.SIMULATION),
         live_sessions=live_sessions,
-        reset_button=make_reset_button(boot_clock, live_sessions),
+        reset_button=make_reset_button(boot_clock, live_sessions, network_watcher),
         camera_watcher=watcher,
         certificate_watcher=make_certificate_watcher(
             settings.SIMULATION, settings.RUN_DIR, settings.APP_URL, boot_clock

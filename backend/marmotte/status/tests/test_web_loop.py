@@ -20,6 +20,7 @@ from marmotte.modes.models import ModeState
 from marmotte.modes.tests.factories import queued_kinds
 from marmotte.modes.tests.factories import set_mode_state
 from marmotte.modes.utils.actions import launch_silent
+from marmotte.modes.utils.machine import STARTUP_MAX_S
 from marmotte.notifications.models import Notification
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.preferences.models import Preferences
@@ -138,6 +139,17 @@ class TestStartUp:
         # THEN
         assert state.mode == "setup"
         assert ModeState.load().boot_id == "b"
+
+    def test_waits_for_network_then_gives_up(self, settings: Settings) -> None:
+        """A failed network is waited for, but not beyond ``STARTUP_MAX_S``."""
+        # GIVEN
+        set_mode_state(boot_id="")
+        rounds = Round(settings, network=FakeProbe(ComponentStatus.FAILED))
+        # WHEN
+        waiting = rounds.run_healthy(60.0)
+        over = rounds.run_healthy(STARTUP_MAX_S)
+        # THEN
+        assert (waiting.mode, over.mode) == ("starting", "setup")
 
     def test_two_minutes_without_camera(self, settings: Settings) -> None:
         """After two minutes the babyphone stops waiting for the camera, which is shown as failed or unknown."""

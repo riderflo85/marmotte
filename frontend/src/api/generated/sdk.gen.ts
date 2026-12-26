@@ -109,8 +109,9 @@ export const postEnd = <ThrowOnError extends boolean = false>(options?: Options<
  *
  * Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.
  *
- * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not
- * working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).
+ * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the setup Wi-Fi
+ * is open, when the micro is not working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds
+ * is refused (422).
  */
 export const postSieste = <ThrowOnError extends boolean = false>(options: Options<PostSiesteData, ThrowOnError>): RequestResult<PostSiesteResponses, PostSiesteErrors, ThrowOnError> => (options.client ?? client).post<PostSiesteResponses, PostSiesteErrors, ThrowOnError>({
     security: [{

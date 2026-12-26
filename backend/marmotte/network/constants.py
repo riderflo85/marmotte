@@ -32,3 +32,7 @@ KNOWN_TRY_S = 30.0
 """Longest try of one known network during a search."""
 KNOWN_TRIES_S = 120.0
 """Longest time a search spends trying the known networks."""
+FAREWELL_S = 20.0
+"""Longest wait of the reset button for the goodbyes to leave before the networks are wiped."""
+FAREWELL_POLL_S = 1.0
+"""Time between two looks at the goodbyes during that wait."""

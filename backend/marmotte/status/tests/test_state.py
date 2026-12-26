@@ -15,8 +15,10 @@ from marmotte.common.enums import DayNight
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
 from marmotte.common.enums import Mode
+from marmotte.common.enums import NetworkLink
 from marmotte.common.enums import RefusalCode
 from marmotte.common.enums import Service
+from marmotte.common.enums import WifiBand
 from marmotte.modes.models import ModeState
 from marmotte.modes.tests.factories import set_mode_state
 from marmotte.naming.utils import certificate as certificate_module
@@ -146,6 +148,29 @@ class TestBuildState:
         # THEN
         assert (state.camera.status, state.camera.failure_accepted) == ("failed", True)
         assert state.network.status == "unknown"
+
+    @pytest.mark.parametrize(
+        ("link", "ssid", "band"),
+        [
+            (NetworkLink.ETHERNET, None, None),
+            (NetworkLink.WIFI, "Maison", WifiBand.GHZ_5),
+            (NetworkLink.SETUP, None, None),
+            (NetworkLink.NONE, None, None),
+        ],
+    )
+    def test_gives_the_link_of_the_network(
+        self, clock: FakeBootClock, link: NetworkLink, ssid: str | None, band: WifiBand | None
+    ) -> None:
+        """The state says how the babyphone is reached, with the name and the band of the joined Wi-Fi."""
+        # GIVEN
+        set_mode_state()
+        network = FakeProbe(link=link, ssid=ssid, band=band)
+        # WHEN
+        state = build_state(make_runtime(clock, network=network))
+        # THEN
+        assert (state.network.link, state.network.ssid, state.network.band) == (link, ssid, band)
+        assert (RefusalCode.SETUP_NETWORK in state.sieste_blocked_by) is (link == NetworkLink.SETUP)
+        assert RefusalCode.SETUP_NETWORK not in state.silent_blocked_by
 
     def test_certificate_unknown_without_watcher(self, clock: FakeBootClock) -> None:
         """Without a watcher of the certificate (the PC, an address in http) nothing is known about it."""
@@ -317,7 +342,14 @@ class TestSiesteBlockedBy:
     ) -> None:
         """Every reason the launch of the Sieste would be refused is listed, in the order the launch checks them."""
         # WHEN / THEN
-        assert sieste_blocked_by(mode, mic, recipient_refusal) == expected
+        assert sieste_blocked_by(mode, mic, recipient_refusal, setup_open=False) == expected
+
+    def test_setup_network_comes_after_already_running_and_before_the_micro(self) -> None:
+        """The setup Wi-Fi is listed where the launch checks it."""
+        # WHEN
+        reasons = sieste_blocked_by(Mode.SIESTE, MicStatus.SILENT, None, setup_open=True)
+        # THEN
+        assert reasons == [RefusalCode.ALREADY_RUNNING, RefusalCode.SETUP_NETWORK, RefusalCode.MIC_NOT_OK]
 
 
 class TestSilentBlockedBy:
