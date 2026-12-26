@@ -147,6 +147,7 @@ Tout bug, problème d'architecture ou remarque repéré en passant et **hors du 
 - Brave a besoin de « Utiliser les services Google pour la messagerie Push » (`brave://settings/privacy`) pour le Web Push ; sans lui, l'abonnement échoue (entrée 26 du backlog).
 - Aucune mutation de l'app n'écrit l'état du babyphone dans le cache de TanStack Query (ni mise à jour optimiste, ni nouvelle lecture HTTP de l'état) : seul le flux SSE et la lecture de l'ouverture l'écrivent, et l'alarme lit « l'état à la dernière nouvelle » dans ce cache.
 - Playwright (`npm run e2e`) lance lui-même `npm run preview` sur le port 4173 et ne réutilise jamais un serveur déjà lancé : un port occupé arrête le run ; WebKit demande ses bibliothèques système (`sudo npx playwright install-deps webkit`, une fois).
+- Playwright : `boundingBox()` ne réessaie pas, contrairement aux `expect`, et rend `null` si l'élément est redessiné pendant la mesure : attendre d'abord l'écran final (« Appareils » redessine sa liste quand `GET /api/nest` répond).
 - Le Wi-Fi du Pi en 2,4 GHz (connecté ou en recherche) fige la caméra : essayer le live en 5 GHz, ou couper la radio quand le câble porte le Pi (`sudo nmcli radio wifi off`) ; entrée 39 du backlog.
 - `certbot renew` lancé hors d'un terminal attend au hasard jusqu'à 8 min avant d'agir : `--no-random-sleep-on-renew` pour s'en passer.
 - Un service lancé par SSH avec `cd … && setsid nohup … &` laisse un sous-shell tenir la session : `setsid nohup sh -c 'cd … && exec …' >> log 2>&1 < /dev/null &`.

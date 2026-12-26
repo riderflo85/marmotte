@@ -9,6 +9,9 @@ test("a long name without spaces stays in its card on a narrow phone", async ({ 
   await installFakeBabyphone(page, { state: makeState({ recipients: [makePhone({ name })] }) });
   await page.goto("/phones");
 
+  // The list comes with the state, then is drawn again by person once the nest is read: a card measured before that may
+  // leave the page in the middle of the measure, and has no box.
+  await expect(page.getByRole("heading", { name: "Parent A" })).toBeVisible();
   const shown = page.getByText(name, { exact: true });
   await expect(shown).toBeVisible();
   const card = await page.getByRole("listitem").filter({ has: shown }).boundingBox();
