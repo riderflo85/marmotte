@@ -28,16 +28,16 @@ def reset_nest(boot: BootReading, *, now: datetime | None = None) -> list[int]:
     """Erase the nest in one transaction and return the devices removed, whose live the caller then cuts.
 
     The service ends first, as usual, then each device is told and removed, then the invitations, the persons and the
-    nest go. The settings and the code of the label stay. Without a nest, nothing is done. Refused (``MAINTENANCE``)
-    during an update.
+    nest go. The settings and the code of the label stay. Refused (``MAINTENANCE``) during an update, with a nest or
+    without. Without a nest, nothing is done.
     """
     now = now or timezone.now()
     with transaction.atomic():
-        if Nest.current() is None:
-            return []
         snapshot = ModeState.load().snapshot()
         if effective_mode(snapshot, boot) == Mode.MAINTENANCE:
             raise ActionRefused(RefusalCode.MAINTENANCE, "An update is running.")
+        if Nest.current() is None:
+            return []
         if in_service(snapshot):
             # Before the removals: the recipients are still there to be told.
             end_service(boot, now=now)
