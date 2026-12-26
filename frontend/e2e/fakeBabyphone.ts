@@ -1,11 +1,14 @@
 import { expect, type Locator, type Page, type Route, test } from "@playwright/test";
 
 import type {
+  ChooseNetworkIn,
   ErrorOut,
+  GetNearbyNetworksResponse,
   GetNestResponse,
   GetNetworksResponse,
   GetPairingResponse,
   GetPreferencesResponse,
+  GetSetupWifiResponse,
   GetStateResponse,
   GetVapidKeyResponse,
   JoinNestIn,
@@ -17,15 +20,18 @@ import type {
   PostJoinResponse,
   PostMicTestResponse,
   PostNestResponse,
+  PostNetworkResponse,
   PostOfferResponse,
   PostPhoneRemovalResponse,
+  PostSetupWifiJoinResponse,
   PostSiesteResponse,
   PostSilentResponse,
   SiesteIn,
   StateOut,
 } from "../src/api/generated";
 import { WELCOME_DONE_KEY } from "../src/device/identity.ts";
-import { makeNest, makePreferences } from "../src/test/stateFixture.ts";
+import { makeNearby } from "../src/test/nearbyFixture.ts";
+import { makeNest, makeNetworks, makePreferences } from "../src/test/stateFixture.ts";
 
 /** The invitation code that the fake babyphone gives, and the only one it lets in. */
 export const INVITATION_CODE = "ABC234";
@@ -33,6 +39,16 @@ export const INVITATION_CODE = "ABC234";
 /** Wrong codes the babyphone takes before the caller has to wait, and that wait (`nest/utils/attempts.py`). */
 const MAX_ATTEMPTS = 5;
 const ATTEMPTS_WAIT_S = 300;
+
+/** What the setup page reads on a babyphone that just opened its setup Wi-Fi. */
+export const SETUP_WIFI: GetSetupWifiResponse = {
+  networks: [makeNearby({ ssid: "Maison", saved: true }), makeNearby()],
+  scanning: false,
+  joining: null,
+  last_failure: null,
+  app_url: "https://marmotte.example",
+  certificate_ends_at: null,
+};
 
 /** What a journey starts from. */
 export type Scenario = {
@@ -51,12 +67,20 @@ export type Scenario = {
   nestExists?: boolean;
   /** The nest as this device reads it (`makeNest()` by default). */
   nest?: NestOut;
+  /** The saved networks as the app reads them (`makeNetworks()` by default): an addition or a removal changes them. */
+  networks?: Omit<GetNetworksResponse, "setup_open">;
+  /** What the setup page reads. Given, the babyphone is on its setup Wi-Fi: the pairing and the networks say so. */
+  setupWifi?: GetSetupWifiResponse;
 };
 
 /** What a journey holds of the faked babyphone. */
 export type FakeBabyphone = {
   /** Changes the state that the babyphone gives: the app has it at its next read, within a second for the stream. */
   setState(state: StateOut): void;
+  /** Changes the saved networks, as when the babyphone ends an attempt. */
+  setNetworks(networks: Omit<GetNetworksResponse, "setup_open">): void;
+  /** Changes what the setup page reads; `undefined` closes the setup Wi-Fi. */
+  setSetupWifi(setupWifi: GetSetupWifiResponse | undefined): void;
   /** Makes the babyphone stop answering (`true`: the requests that come stay open), or answer again (`false`). */
   setSilent(silent: boolean): void;
   /** Another device removes this one from the nest: from now on, its key is refused. */
@@ -212,6 +236,8 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
   let paired = scenario.paired ?? true;
   let nestExists = scenario.nestExists ?? true;
   let wrongCodes = 0;
+  let networks = scenario.networks ?? makeNetworks();
+  let setupWifi = scenario.setupWifi;
   const requests: string[] = [];
   const offers = new Set<string>();
 
@@ -265,8 +291,8 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
         return;
       }
 
-      // Only the ways into the nest answer a device that is not paired.
-      if (!paired && !new URL(request.url()).pathname.startsWith("/api/pairing")) {
+      // Only the ways into the nest and the setup page answer a device that is not paired.
+      if (!paired && !/^\/api\/(pairing|setup-wifi)/.test(new URL(request.url()).pathname)) {
         return reply<ErrorOut>(route, { code: "not_paired", detail: "This device is not paired." }, 401);
       }
 
@@ -277,9 +303,16 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
         return reply<PostPhoneRemovalResponse>(route, undefined, 204);
       }
 
+      const networkRemoval = /^POST \/api\/networks\/([^/]+)\/remove$/.exec(key);
+      if (networkRemoval !== null) {
+        const id = decodeURIComponent(networkRemoval[1]);
+        networks = { ...networks, saved: networks.saved.filter((network) => network.id !== id) };
+        return route.fulfill({ status: 204 });
+      }
+
       switch (key) {
         case "GET /api/pairing":
-          return reply<GetPairingResponse>(route, { nest_exists: nestExists, setup_open: false });
+          return reply<GetPairingResponse>(route, { nest_exists: nestExists, setup_open: setupWifi !== undefined });
         case "POST /api/pairing/nest":
           if (nestExists) {
             return reply<ErrorOut>(route, { code: "nest_exists", detail: "The nest already exists." }, 409);
@@ -329,7 +362,42 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
         case "GET /api/preferences":
           return reply<GetPreferencesResponse>(route, makePreferences());
         case "GET /api/networks":
-          return reply<GetNetworksResponse>(route, { saved: [], setup_open: false, joining: null, last_failure: null });
+          return reply<GetNetworksResponse>(route, { ...networks, setup_open: setupWifi !== undefined });
+        case "GET /api/networks/nearby": {
+          const nearby = ["Maison", "Livebox-1234"].map((ssid) =>
+            makeNearby({ ssid, saved: networks.saved.some((network) => network.ssid === ssid) }),
+          );
+          return reply<GetNearbyNetworksResponse>(route, { networks: nearby, scanning: false });
+        }
+        // On the setup Wi-Fi the network is joined now, and saved once that works; elsewhere it is only saved.
+        case "POST /api/networks": {
+          const { ssid } = JSON.parse(body ?? "{}") as ChooseNetworkIn;
+          const joining = setupWifi !== undefined;
+          networks = joining
+            ? { ...networks, joining: ssid, last_failure: null }
+            : { ...networks, saved: [...networks.saved, { id: ssid, ssid, in_use: false }] };
+          return reply<PostNetworkResponse>(route, { joining }, 202);
+        }
+        case "GET /api/setup-wifi":
+          if (setupWifi === undefined) {
+            return reply<ErrorOut>(route, { code: "setup_wifi_closed", detail: "The setup Wi-Fi is closed." }, 403);
+          }
+          return reply<GetSetupWifiResponse>(route, setupWifi);
+        // As the babyphone: every reading says the attempt until it ends, and the failure of the one before is gone.
+        case "POST /api/setup-wifi/join": {
+          const { ssid } = JSON.parse(body ?? "{}") as ChooseNetworkIn;
+          if (setupWifi !== undefined) {
+            setupWifi = { ...setupWifi, joining: ssid, last_failure: null };
+          }
+          return reply<PostSetupWifiJoinResponse>(route, { joining: true }, 202);
+        }
+        // The searches and the reports of a gesture: taken, with nothing to answer.
+        case "POST /api/networks/scan":
+        case "POST /api/setup-wifi/scan":
+          return route.fulfill({ status: 202 });
+        case "POST /api/networks/touch":
+        case "POST /api/setup-wifi/touch":
+          return route.fulfill({ status: 204 });
         case "GET /api/nest":
           return reply<GetNestResponse>(route, scenario.nest ?? makeNest());
         case "GET /api/phones":
@@ -375,6 +443,12 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
   return {
     setState(next) {
       state = next;
+    },
+    setNetworks(next) {
+      networks = next;
+    },
+    setSetupWifi(next) {
+      setupWifi = next;
     },
     setSilent(next) {
       silent = next;
