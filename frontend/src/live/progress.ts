@@ -54,9 +54,10 @@ export async function readReceivedCounter(pc: RTCPeerConnection, kind: MediaKind
  *
  * `onFrozen` is called once for a freeze: if the counter moves again and stops once more, it is called again.
  *
- * A read that gives `null` (the counter cannot be read: no statistics, a field the browser leaves out, a connection
- * that is closed) tells nothing: it is never a freeze, and the count starts again at the next number. A read that
- * answers after `stop()` is dropped.
+ * Before the first number, a read that gives `null` (the counter cannot be read: no statistics, a field the browser
+ * leaves out, a connection that is closed) or that does not answer tells nothing: it is never a freeze, and the count
+ * starts at the first number. After the first number, such a read is not a change: the count goes on, otherwise the image
+ * could stay still with no word. A read that answers after `stop()` is dropped.
  */
 export class ProgressWatch {
   readonly #read: () => Promise<number | null>;
@@ -68,9 +69,9 @@ export class ProgressWatch {
   #run = 0;
   /** Whether a read is waiting for its answer: a slow one is not doubled by the next tick. */
   #reading = false;
-  /** The last value read, or `null` before the first read. The first one only sets the point to compare with. */
+  /** The last number read, or `null` before the first one, which only sets the point to compare with. */
   #last: number | null = null;
-  /** The instant of the last change of the counter, or of the start; `null` after a read with no number. */
+  /** The instant of the last change of the counter, or of the start; `null` after a read with no number yet. */
   #changedAt: number | null = 0;
   /** Whether `onFrozen` was called for the freeze under way. */
   #called = false;
@@ -107,39 +108,36 @@ export class ProgressWatch {
   }
 
   async #tick(run: number): Promise<void> {
-    if (this.#reading) {
-      return;
+    // A read that does not answer is not doubled, and does not stop the count either.
+    if (!this.#reading) {
+      this.#reading = true;
+      let value: number | null;
+      try {
+        value = await this.#read();
+      } catch {
+        // The connection cannot be read (it is closed).
+        value = null;
+      }
+      if (run !== this.#run) {
+        return;
+      }
+      this.#reading = false;
+      if (value !== null && value !== this.#last) {
+        // The first number, if it comes at the first read, counts from the start.
+        this.#changedAt = this.#last === null ? (this.#changedAt ?? this.#now()) : this.#now();
+        this.#last = value;
+        this.#called = false;
+      } else if (this.#last === null) {
+        // No number yet: the count starts at the first one.
+        this.#changedAt = null;
+      }
     }
-    this.#reading = true;
-    let value: number | null;
-    try {
-      value = await this.#read();
-    } catch {
-      // The connection cannot be read (it is closed): that tells nothing.
-      value = null;
-    }
-    if (run !== this.#run) {
-      return;
-    }
-    this.#reading = false;
-    const now = this.#now();
-    if (value === null) {
-      // Nothing to compare: the next number is a new point to start from.
-      this.#last = null;
-      this.#changedAt = null;
-      this.#called = false;
-      return;
-    }
-    if (this.#last === null) {
-      this.#last = value;
-      this.#changedAt ??= now;
-    } else if (value !== this.#last) {
-      this.#last = value;
-      this.#changedAt = now;
-      this.#called = false;
-      return;
-    }
-    if (!this.#called && this.#changedAt !== null && now - this.#changedAt >= FROZEN_MS) {
+    if (
+      !this.#called &&
+      this.#last !== null &&
+      this.#changedAt !== null &&
+      this.#now() - this.#changedAt >= FROZEN_MS
+    ) {
       this.#called = true;
       this.#onFrozen();
     }

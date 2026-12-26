@@ -352,7 +352,8 @@ export class LiveSession {
    * Before the first data the watch reads all the same, to see it come, but it judges nothing: the reads give it
    * `null`. A connection that received nothing is not a frozen image (none ever came, and a camera that starts cold
    * may be slow): only `FIRST_DATA_TIMEOUT_MS` decides, with `broken`. A counter that cannot be read (`null`) is
-   * neither the first data nor a freeze.
+   * not the first data; once the first data came, a counter that can no longer be read, or a read that never answers,
+   * is a freeze like a counter that stops.
    */
   #watchProgress(generation: number, pc: RTCPeerConnection): void {
     const kind = this.#media;

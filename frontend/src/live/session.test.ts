@@ -606,7 +606,7 @@ describe("LiveSession", () => {
     expect(env.webrtc.connections).toHaveLength(2);
   });
 
-  it("a counter that cannot be read is neither the first data nor a freeze", async () => {
+  it("a counter that could never be read is neither the first data nor a freeze", async () => {
     // GIVEN a browser that gives no number for what it received
     const env = setup();
     env.readCounter.mockResolvedValue(null);
@@ -624,18 +624,25 @@ describe("LiveSession", () => {
     expect(env.session.snapshot()).toMatchObject({ status: "retrying", trouble: "broken" });
   });
 
-  it("a counter that can no longer be read after the image came is not a freeze", async () => {
-    // GIVEN a live that plays, and a browser that then gives no number
+  it.each([
+    { name: "gives no number any more", stuck: () => Promise.resolve(null) },
+    { name: "never answers any more", stuck: () => new Promise<null>(() => {}) },
+  ])("a counter that $name after the image came is a frozen live, with a new connection", async ({ stuck }) => {
+    // GIVEN a live that plays, and a browser whose statistics then stop telling anything
     const env = setup();
     await playing(env);
-    env.readCounter.mockResolvedValue(null);
+    await flow(env, 1);
+    env.readCounter.mockImplementation(stuck);
 
-    // WHEN a long time goes by
-    await wait(60_000);
-
-    // THEN nothing was replaced and it still plays
-    expect(env.webrtc.connections).toHaveLength(1);
+    // WHEN 2.9 s go by, THEN it still plays
+    await wait(FROZEN_MS - 100);
     expect(env.session.snapshot().status).toBe("playing");
+
+    // WHEN 3 s have gone by, THEN the live is frozen, and tries again at once
+    await wait(100);
+    expect(env.session.snapshot()).toMatchObject({ status: "retrying", trouble: "frozen" });
+    expect(env.webrtc.connections).toHaveLength(2);
+    expect(connectionAt(env, 0).closed).toBe(true);
   });
 
   it("a connection stuck before any data is a broken live after 10 s", async () => {
