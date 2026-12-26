@@ -10,7 +10,7 @@ Le live montre et fait entendre le bébé sur le réseau local, avec un délai s
 
 Les parents doivent voir et entendre le bébé tout de suite, au cadrage de la mise en place comme après une alerte (F-27, F-28). Le web doit aussi savoir si la caméra marche : le démarrage l'attend (D100) et l'app avertit d'une caméra en panne (F-60). Les décisions viennent de la conception du lot 5 : D59 à D61 (go2rtc, caméra permanente ou à la demande), D109 (Jour / Nuit à la main, bascule automatique en V2), D110 (le noir et blanc est fait par l'app, pas par la caméra), D111 (caméra en panne et micro qui marche : son seul). Le détail de la conception est dans `docs/plans/2026-12-02-lot-5-live-design.md`.
 
-Ce que le lot 5 ne fait pas : l'écran du live de l'app, le zoom, la reconnexion automatique et l'interrupteur Jour / Nuit de l'app (lot 6), le nom et le HTTPS durable (lot 7), la protection du relais par la clé d'appareil (lot 8, faite depuis : `docs/features/appairage.md`), la relance de go2rtc ou de `rpicam-vid` en panne et la notification de la panne (lot 10), les services systemd de Marmotte et l'image (lot 11). Une panne du live (go2rtc, caméra, relais) ne touche jamais la détection ni les alertes (P34, D23).
+Ce que le lot 5 ne fait pas : l'écran du live de l'app, le zoom, la reconnexion automatique et l'interrupteur Jour / Nuit de l'app (lot 6), le nom et le HTTPS durable (lot 7), la protection du relais par la clé d'appareil (lot 8, faite depuis : `docs/features/appairage.md`), la relance de go2rtc ou de `rpicam-vid` en panne et la notification de la panne (lot 10), les services systemd de Marmotte (faits au lot 9) et l'image (lot 11). Une panne du live (go2rtc, caméra, relais) ne touche jamais la détection ni les alertes (P34, D23).
 
 Le relais n'envoie chaque offre à go2rtc qu'une seule fois et la nouvelle tentative est l'affaire du client : décision de l'auteur du 2026-12-04, après un essai en navigateur, qui amende le design du lot 5 par une mention datée (voir « Le relais »).
 
@@ -234,7 +234,7 @@ Elle est servie par le même serveur que l'API : sur le Pi, derrière nginx, en 
 
 *Amendé le 2026-12-20 (lot 7)* : le script a sept étapes de plus, pour nginx, le pare-feu, certbot et sa minuterie (`docs/features/nom-et-https.md`, « Préparation du Pi »), et l'unité de go2rtc attend `network-online.target` (go2rtc n'ouvre ses sockets que sur les adresses présentes à son démarrage).
 
-Le reste du script (nos trois services, l'utilisateur de Marmotte, les droits sur le GPIO, NetworkManager, l'image) vient au lot 11 : le web, la détection et les notifications restent lancés à la main sur le Pi de dev.
+Depuis le lot 9, `prepare-pi.sh` installe aussi nos trois services (web, détection, notifications), lancés par systemd. Le reste (l'utilisateur dédié de Marmotte, les droits sur le GPIO, l'image) vient au lot 11 ; NetworkManager, au lot 9 (à venir).
 
 ### Le journal
 

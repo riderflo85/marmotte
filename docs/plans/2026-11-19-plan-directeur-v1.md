@@ -71,6 +71,8 @@ Les cinq situations que la spec implique sans qu'aucun lot ne les teste naturell
 
 *Amendé le 2026-12-24 (lot 8)* : un lot « **Administration** » s'ajoute au plan, hors de la numérotation ci-dessus : admin Django réservé au super admin, journaux (entrée 38 du backlog), statistiques, entrées 41 et 42. Confirmation par **WebAuthn** (YubiKey, Face ID, empreinte ou Windows Hello) avec un code de secours, le même code pour l'app installée et le navigateur. Première tâche : essayer WebAuthn dans l'app installée de l'iPhone, où des échecs sont signalés sous iOS 18. Son issue reste à créer, avec l'accord de l'auteur.
 
+*Amendé le 2026-12-26 (lot 9)* : le **démarrage automatique** des trois programmes (unités systemd) passe du lot 11 au lot 9, dans une forme simple ; le durcissement des services (utilisateur dédié, droits réduits), l'image et l'outil de l'étiquette restent au lot 11. Voir `docs/plans/2026-12-26-lot-9-reseau-design.md`.
+
 ```mermaid
 flowchart LR
     L0["0. Préparation"] --> L5["5. Live"]
@@ -129,6 +131,8 @@ Le délai de la V1 est serré (§ 18.1 des specs techniques). Le calendrier suit
 | 6 | `docs/plans/2026-12-08-lot-6-app-socle.md` (design : `docs/plans/2026-12-08-lot-6-app-socle-design.md`) | Écrit |
 | 7 | `docs/plans/2026-12-15-lot-7-nom-https.md` (design : `docs/plans/2026-12-15-lot-7-nom-https-design.md`) | Écrit |
 | 8 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
+
+*Amendé le 2026-12-26 (lot 9)* : lot 8 : `docs/plans/2026-12-23-lot-8-appairage.md` ; lot 9 : `docs/plans/2026-12-26-lot-9-reseau.md` (design : `docs/plans/2026-12-26-lot-9-reseau-design.md`).
 
 ---
 

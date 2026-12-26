@@ -32,6 +32,8 @@ npm run dev
 
 L'app s'ouvre sur <http://localhost:5173> et se recharge à chaque modification. Le serveur de Vite relaie `/api` vers `just web` (port 8000) : l'app appelle `/api/…` sur sa propre origine, comme en production.
 
+La page de configuration du Wi-Fi s'essaie à <http://localhost:5173/wifi.html>, avec `just web` en simulation : Vite ajoute à `/api/setup-wifi` l'en-tête et l'origine que nginx et le navigateur donnent sur le Pi (`docs/runbooks/tester-le-reseau.md`).
+
 `npm run dev` n'a **pas de service worker** (un cache cacherait les changements) : ni notifications, ni ouverture hors réseau. Pour essayer l'app construite, avec son service worker :
 
 ```bash
@@ -87,6 +89,7 @@ npm run preview   # sert dist/ en local, pour vérifier
 ```
 frontend/
   index.html            page d'entrée (lang="fr")
+  wifi.html             page d'entrée de la configuration du Wi-Fi (seconde entrée de Vite)
   openapi.json          schéma exporté du back (versionné ; just api)
   openapi-ts.config.ts  configuration de hey-api
   playwright.config.ts  parcours Playwright
@@ -103,6 +106,8 @@ frontend/
     connection/         diagnostic des coupures, alarme, écran gardé allumé
     device/             identité de l'appareil, installation, notifications, partage
     pwa/                mise à jour du service worker, lecture d'un push
+    network/            signal, mot de passe, textes, gestes signalés (réseaux)
+    wifi/               la page de configuration du Wi-Fi
     components/         les écrans et leurs pièces
     routes/             une route par fichier ; routeTree.gen.ts est généré
     test/               les faux (API, EventSource, RTCPeerConnection…) des tests

@@ -10,7 +10,7 @@ L'app Marmotte est une PWA (React 19, TypeScript, Vite) que les parents installe
 
 Les lots 3, 4 et 5 ont construit ce qui se passe sur le babyphone (notifications, modes, état et flux SSE, live) ; le lot 6 écrit l'app qui s'en sert : F-04, F-07, F-25, F-29, F-30, F-32 à F-37, F-43 et F-56 à F-60 pour les écrans. Les décisions D112 à D120 (ouverture, navigation, tablette et PC, son du live, coupure, premier lancement, écrans, notification de test, construction) sont dans le journal ; la conception est dans `docs/plans/2026-12-08-lot-6-app-socle-design.md`. L'app vise trois sortes d'appareils : le **téléphone** de chaque parent (un coup d'œil de 30 secondes à 1 minute), et une **tablette** (iPad Pro) ou un **PC**, posés écran allumé, où le live peut tourner longtemps.
 
-Ce que le lot 6 ne fait pas : l'appairage, la clé d'appareil et « Ce téléphone n'est plus appairé » (lot 8), le nom du babyphone et le HTTPS durable (lot 7), la température, l'âge de la dernière image et « IA active » (lot 10), la notification que le babyphone envoie quand son live tombe en panne (F-44, lot 10), les réseaux Wi-Fi (lot 9), les mises à jour (lot 11), le design, les textes et les icônes définitifs (lot 12 : tous ceux de l'app sont provisoires), le veilleur qui verrait une coupure sans app ouverte (V2, F-45). Les alertes ne dépendent jamais de l'app : elles partent du babyphone, qu'elle soit ouverte ou non.
+Ce que le lot 6 ne fait pas : l'appairage, la clé d'appareil et « Ce téléphone n'est plus appairé » (lot 8), le nom du babyphone et le HTTPS durable (lot 7), la température, l'âge de la dernière image et « IA active » (lot 10), la notification que le babyphone envoie quand son live tombe en panne (F-44, lot 10), les réseaux Wi-Fi (faits au lot 9 : « Les réseaux » ci-dessous), les mises à jour (lot 11), le design, les textes et les icônes définitifs (lot 12 : tous ceux de l'app sont provisoires), le veilleur qui verrait une coupure sans app ouverte (V2, F-45). Les alertes ne dépendent jamais de l'app : elles partent du babyphone, qu'elle soit ouverte ou non.
 
 *Amendé le 2026-12-24 (lot 8)* : l'appairage, la clé d'appareil et l'écran « Cet appareil n'est plus appairé » sont faits, et l'API n'est plus ouverte à tous. L'app ne s'utilise plus sans être dans le nid : `docs/features/appairage.md`.
 
@@ -265,6 +265,17 @@ Trois étapes, avec le paramètre `?step=` : chaque pas ajoute une entrée à l'
 - **Confirmation de « Terminer »** : une fenêtre `<dialog>` modale, « Terminer la sieste ? » avec « Plus aucune alerte ne partira. » (« Terminer la surveillance ? » seul pour la Surveillance), « Annuler » en premier et au focus. Une fenêtre ouverte alors que le service a fini ailleurs se ferme d'elle-même : on ne confirme pas la fin d'autre chose. Elle se ferme aussi quand l'alarme se met à sonner (rien n'est envoyé) : une fenêtre modale rend le reste de la page inerte, « Arrêter l'alarme » compris ; le parent arrête l'alarme, puis redemande.
 - **Changement venu d'ailleurs** (D113) : un bandeau « Sieste lancée », « Surveillance lancée », « Sieste terminée » ou « Surveillance terminée », avec « Fermer », **sans changer d'écran**. Il suit le `service`, pas le `mode` : la fin d'un compte à rebours ou un redémarrage en pleine Sieste ne sont pas des nouvelles pour un parent. Un changement est celui de l'appareil quand il suit de moins de `OWN_ACTION_MS` (5 s) une requête qu'il a envoyée ; la requête est notée à son départ, pas à sa réponse, et le changement est daté de la réception de l'état (le flux peut apporter le nouvel état avant la réponse). Le premier état de l'app n'est pas un changement.
 - Sans aucun état : « Connexion au babyphone… », ou « L'état du babyphone n'est pas connu. » si rien n'est venu.
+
+### Les réseaux (lot 9)
+
+Sur le Pi, tout ceci est **à venir avec `nmcli`** : en attendant, le réseau n'y est pas lu.
+
+- **Réglages, « Réseaux du babyphone »**, pour tous les appareils : la liste enregistrée (le réseau utilisé, sa bande, sans bouton « Supprimer »), la suppression après confirmation, « Ajouter un réseau ».
+- **« Ajouter un réseau »** : la liste de la page de configuration. Hors du Wi-Fi de configuration, l'app cherche à l'ouverture et **enregistre** sans essayer. Sur ce Wi-Fi, elle montre la dernière liste **sans chercher** (chercher couperait le Wi-Fi du téléphone), ↻ cherche, et le réseau choisi est rejoint.
+- **Ce qui est arrivé** à un choix n'est dit que tant que les Réglages restent ouverts ; la page de `10.42.0.1` le dit dans tous les cas. L'app attend 10 s de lectures identiques (`SETTLE_MS`), en supposant que le test d'internet du babyphone finit bien avant.
+- **Sur le Wi-Fi de configuration** : un bandeau (« Choisir un réseau »), la Sieste grisée, et, pour un appareil non appairé, « Choisis d'abord le Wi-Fi du lieu » avec un lien vers la page. Chaque geste est signalé au plus une fois toutes les 30 s.
+- **Limite** : le live d'un téléphone en paysage cache le bandeau.
+- **La page de configuration** (`frontend/wifi.html`, `src/wifi/`) partage la liste avec l'app : ni routeur, ni flux d'état, ni service worker. Détail : `docs/features/reseau.md`.
 
 ### Appareils (`/phones`)
 

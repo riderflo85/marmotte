@@ -85,6 +85,8 @@ flowchart TD
 
 2. **Arrêter ce qui tient le micro ou les ports, sur le Pi.** Avant le premier `just prepare-pi` : la détection, le web, le service des notifications et tout go2rtc lancé à la main (les essais du lot 0 en ont laissé un). Ctrl+C dans leurs sessions, puis :
 
+   *Amendé le 2026-12-26 (lot 9)* : sur un Pi déjà préparé, les programmes sont des services : `systemctl stop marmotte-web marmotte-detection marmotte-notifications` (sans `sudo`). `just prepare-pi` les relance.
+
    ```bash
    pgrep -a go2rtc
    pgrep -af marmotte.detection
@@ -127,6 +129,8 @@ flowchart TD
 6. **Ajouter la page d'essai au `.env` du Pi.** Ne **pas** remplacer le fichier (la commande de création du lot 3 l'écraserait) : `nano ~/marmotte/backend/.env`, y ajouter `MARMOTTE_LIVE_TEST_PAGE=true`. `MARMOTTE_GO2RTC_URL` reste absent (la valeur par défaut est la bonne) et `MARMOTTE_SIMULATION` aussi : le Pi lit son vrai matériel. Vérifier sans montrer la clé : `cut -d= -f1 ~/marmotte/backend/.env` donne les noms, dont `MARMOTTE_LIVE_TEST_PAGE`. Le `.env` n'est lu qu'au démarrage de chaque programme : à relancer s'ils tournent déjà.
 
 7. **Lancer le web, la détection et le service des notifications, sur le Pi, dans trois sessions SSH** (nginx est déjà devant : `docs/runbooks/tester-le-nom-et-le-https.md`).
+
+   *Amendé le 2026-12-26 (lot 9)* : `just prepare-pi` et `just deploy` lancent maintenant les trois programmes comme **services** (démarrage avec le Pi, relance seule). Pour en lancer un à la main, arrêter d'abord son service (`systemctl stop marmotte-web`, `marmotte-detection` ou `marmotte-notifications`, sans `sudo`), et le relancer après (`systemctl start …`). Sinon, leur journal se lit avec `journalctl -u marmotte-<nom> -f`. Ici, arrêter les trois avant les trois sessions, et les relancer à la fin de l'essai.
 
    Session A, le web (`--timeout-graceful-shutdown 3` : la page d'essai garde une connexion SSE ouverte, que l'arrêt attendrait sinon) :
 
@@ -237,7 +241,7 @@ La procédure est réussie quand :
 
 - **Ce qui a été rejoué.** Le 2026-12-04, avec l'auteur sur le Pi de dev : `just prepare-pi` (premier passage complet sans redémarrage, second passage sans changement), le service `go2rtc`, les ports (1984 et 8554 sur `127.0.0.1`, 8555 en TCP et UDP), `/api/config` en 404, le flux préchargé avec H.264 et Opus, la détection qui lit `micro` pendant que go2rtc tourne (segment `dsnoop` aux droits 660, groupe `audio`) et les trois tests `hardware`. Sur le PC, par l'auteur dans Firefox avec la fausse caméra : l'ouverture du live, Nuit et Jour sans coupure, la réouverture en caméra à la demande (0,32 s), la nouvelle tentative du client et le son seul. Le 2026-12-07, sur le Pi avec un iPhone (Safari) et Chrome sur un MacBook à la place de l'Android : les étapes 6 à 17. Seuls manquent la mesure du son par `volumedetect`, `ss` et la seconde capture de l'étape 14. Résultats : `docs/plans/resultats-tests-prealables.md`, section « Lot 5 : live (essai sur le Pi) ».
 - **Pas d'essai sur Brave** : l'app de l'iPhone tourne dans le moteur de Safari (D84) ; la ligne « Live sur Brave (iPhone) » des résultats du lot 0 est close.
-- **Le délai de 2 min du démarrage court depuis l'allumage du Pi**, pas depuis le lancement du web (qui est manuel sur le Pi de dev, jusqu'au lot 11) : lancer les programmes vite après un redémarrage, sinon le mode passe à `setup` au premier tour.
+- **Le délai de 2 min du démarrage court depuis l'allumage du Pi**, pas depuis le lancement du web (depuis le lot 9, le service le lance dès l'allumage ; à la main, service arrêté) : lancer les programmes vite après un redémarrage, sinon le mode passe à `setup` au premier tour.
 - **Les journaux INFO du web n'apparaissent pas sous Uvicorn** avant le lot 11 : l'état de la caméra se lit par `/api/state` ou la page d'essai. Les WARNING (`Live refused: …`, `go2rtc could not be asked: …`) s'affichent. Le journal de go2rtc est celui de systemd : `journalctl -u go2rtc -f`.
 - **Arrêter le web avec des pages ouvertes** : passé les 3 s de `--timeout-graceful-shutdown`, Uvicorn coupe le flux d'état (SSE) et écrit une trace `CancelledError` (« Exception in ASGI application ») : sans conséquence. Le live continue sur les téléphones, car go2rtc les sert directement : le fermer sur la page, ou `sudo systemctl stop go2rtc`.
 - **Ne jamais reposter la même offre à go2rtc** : un second essai est toujours une connexion neuve du navigateur ; poster deux fois la même offre fait mourir le live vers 30 s (`docs/features/live.md`).

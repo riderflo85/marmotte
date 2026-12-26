@@ -51,9 +51,13 @@ Avant la première utilisation, un outil sur le PC prépare la carte SD (image M
 Au démarrage, le babyphone essaie l'**Ethernet**, puis les **Wi-Fi déjà connus**. Il retient chaque réseau utilisé.
 *Critère* : dans un lieu déjà visité, le babyphone se connecte seul, sans aucune manipulation.
 
+*Amendé le 2026-12-26 (lot 9, construit et essayé en simulation ; sur le Pi, à venir avec `nmcli`)* : le câble passe d'abord ; quand il a internet depuis 1 minute, le Wi-Fi du Pi s'éteint. Détail : `docs/features/reseau.md`.
+
 **F-03 Réseau de configuration** (D14, P4, P48, P49)
 Si ni l'Ethernet ni aucun réseau connu ne répond **au démarrage**, au bout d'environ **45 secondes**, le babyphone diffuse son propre Wi-Fi, protégé par le **mot de passe de l'étiquette**. En s'y connectant (ou en scannant le QR code de l'étiquette), **la page de configuration s'ouvre toute seule** ; sinon, l'adresse de l'étiquette permet de l'ouvrir. La page liste les Wi-Fi visibles, permet de choisir le réseau du lieu et d'en saisir le mot de passe, puis explique au parent de remettre son téléphone sur ce même réseau.
 *Critère* : sur iPhone et sur Android, la page s'ouvre seule ou par l'adresse de l'étiquette ; après saisie, le babyphone rejoint le réseau choisi et le retient.
+
+*Amendé le 2026-12-26 (lot 9)* : le Wi-Fi de configuration se referme 60 s toutes les 5 minutes sans téléphone pour chercher les réseaux connus ; en service, aussi après 10 minutes sans toucher l'écran. Il rouvre après un réseau choisi qui échoue, et quand le câble perd internet sans que rien le remplace. Sur le Pi, à venir avec `nmcli`.
 
 **F-04 Installation de l'app** (D7, D84)
 L'app s'installe sur l'écran d'accueil depuis le navigateur : **Safari sur iPhone** (même si Brave est le navigateur par défaut : Brave ne sait pas installer une app web sous iOS), **Chrome sur Android**. Une fois installée, elle s'ouvre comme une app, sans navigateur. Sur iPhone, l'installation est **obligatoire** pour recevoir les notifications.
@@ -89,6 +93,8 @@ Un **bouton caché** dans le boîtier, maintenu une dizaine de secondes, **effac
 *Critère* : après réinitialisation, aucun téléphone n'a accès, et le code initial permet d'appairer un nouveau premier téléphone.
 
 *Amendé le 2026-12-24 (lot 8)* : le bouton (GPIO 27) efface aussi le nid et les personnes, met fin au service en cours en prévenant tout le monde, et garde les réglages et le code de l'étiquette.
+
+*Amendé le 2026-12-26 (lot 9)* : il efface aussi les Wi-Fi enregistrés, sauf le Wi-Fi de configuration, avec ou sans nid. Sur le Pi, à venir avec `nmcli`.
 
 **F-10 Protection des codes** (P44)
 Après quelques essais de code erronés, le babyphone impose une attente avant d'accepter de nouveaux essais.
@@ -314,6 +320,8 @@ Une **coupure de courant** ou une **perte de Wi-Fi** du babyphone ne se voit **q
 Une coupure en cours de route n'ouvre pas le réseau de configuration : le babyphone **retente ses réseaux connus**.
 *Critère* : box redémarrée pendant une sieste, le babyphone se reconnecte seul.
 
+*Amendé le 2026-12-26 (lot 9)* : le babyphone relance lui-même une recherche toutes les 2 minutes. Une exception ouvre le Wi-Fi de configuration : la perte d'internet par le câble, sans Wi-Fi pour le remplacer. Sur le Pi, à venir avec `nmcli`.
+
 **F-47 Téléphone désappairé** (P45)
 Si le babyphone ne reconnaît plus le téléphone, l'app affiche « **Ce téléphone n'est plus appairé** » et explique comment refaire l'appairage.
 *Critère* : après un retrait (F-08), l'app affiche ce message.
@@ -333,18 +341,26 @@ Si la caméra ne répond pas, au démarrage ou en cours de route, l'app affiche 
 Depuis l'app, on enregistre à l'avance des Wi-Fi (grands-parents, amis) et le **partage de connexion de chaque téléphone**. Sur place, il suffit de brancher le babyphone.
 *Critère* : un réseau ajouté depuis l'app est rejoint automatiquement sur place.
 
+*Amendé le 2026-12-26 (lot 9)* : hors du Wi-Fi de configuration, l'app enregistre sans essayer : un mot de passe faux ne se voit que sur place. Tous les appareils du nid ajoutent et suppriment. Sur le Pi, à venir avec `nmcli`.
+
 **F-49 Liste des réseaux connus** (P46)
 L'app liste les réseaux connus et permet d'en **supprimer**.
 *Critère* : un réseau supprimé n'est plus rejoint.
+
+*Amendé le 2026-12-26 (lot 9)* : le réseau utilisé ne se supprime pas. Sur le Pi, à venir avec `nmcli`.
 
 **F-50 App utilisable sur le réseau de configuration** (P50)
 Un téléphone déjà appairé, connecté au réseau de configuration, peut choisir le Wi-Fi **depuis l'app** (sans notifications, faute d'internet).
 *Critère* : la configuration du Wi-Fi fonctionne depuis l'app sur le réseau de configuration.
 
+*Amendé le 2026-12-26 (lot 9)* : sur ce réseau, la Sieste est refusée (aucune alerte ne partirait) ; un appareil non appairé est renvoyé vers la page de configuration. Sur le Pi, à venir avec `nmcli`.
+
 **F-51 Lieux publics** (D13)
 Dans un lieu public, le babyphone et l'autre téléphone se connectent au **partage de connexion d'un téléphone**.
 *Amendé le 2026-12-20 (construction du lot 7, D125)* : le babyphone s'ouvre à `https://sentinelle.<domaine>.fr` sur le partage de connexion d'un téléphone comme sur la box, sans rien régler. Le nom suit l'adresse du babyphone, et, sur un réseau dont l'opérateur est en IPv6 seul (DNS64), le babyphone publie aussi son adresse IPv6, que le pare-feu réserve au même réseau. Le live repart seul après un changement d'adresse. *Mesuré le 2026-12-21/22 (lot 7, tâche 11)* : appareils et délais dans `docs/plans/resultats-tests-prealables.md`, « Lot 7 ». Détail : `docs/features/nom-et-https.md`.
 *Critère* : sieste d'essai complète sur le partage de connexion de chaque téléphone.
+
+*Amendé le 2026-12-26 (lot 9)* : deux profils par réseau (5 GHz préféré) et essais sans fin sont prévus avec la version `nmcli`, à venir ; l'exigence n'est pas déclarée tenue avant l'essai sur le Pi.
 
 ---
 

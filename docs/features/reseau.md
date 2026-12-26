@@ -1,0 +1,267 @@
+# Fonction : le réseau autonome (Wi-Fi de configuration, réseaux enregistrés, câble)
+
+Dernière vérification : 2026-12-26 · f9733a0
+
+> **État** : écrit d'après le code de la branche `feat/11-autonomous-network` (lot 9, pas encore fusionnée). Essayé en **simulation sur un PC** seulement. **Rien n'a tourné sur le Pi.**
+>
+> **À venir** (tâches 11 et 12 du plan, qui attendent le Pi). Tout ce qui en dépend est dit « à venir » ci-dessous, et détaillé ici seulement :
+> - la version **`nmcli`** du réseau (`nmcli` est la commande de NetworkManager, le gestionnaire de réseau du Pi) et le vrai test d'internet. En attendant, hors simulation, le réseau n'est pas lu : il reste `unknown`, rien n'est changé, et le démarrage attend ses 2 minutes (`backend/marmotte/network/utils/pending.py`) ;
+> - la commande `create_setup_wifi` et la recette `just setup-wifi`, qui créent le Wi-Fi de configuration ;
+> - l'étape « réseau » de `system/prepare-pi.sh` : règle polkit (le service qui donne à un utilisateur ordinaire un droit d'administration précis) pour NetworkManager, fichier qui fait répondre `10.42.0.1` à tous les noms, `iw` (l'outil qui interroge la radio Wi-Fi), `dnsmasq-base` (le petit serveur qui distribue les adresses et répond aux noms sur le Wi-Fi du Pi), pays du Wi-Fi.
+
+## Résumé
+
+Le babyphone se branche n'importe où, sans écran ni SSH. Dans un lieu connu, il se connecte seul. Dans un lieu inconnu, il ouvre son propre Wi-Fi, le **Wi-Fi de configuration**, et une **page de configuration** permet de choisir le réseau du lieu. L'app garde les **réseaux enregistrés**, et le câble passe avant le Wi-Fi.
+
+## Contexte
+
+Avant le lot 9, un réseau s'ajoutait en SSH, par un câble branché à un ordinateur (`docs/runbooks/ajouter-un-reseau-wifi-au-pi-sans-ecran.md`). La radio du Pi est unique : il diffuse son Wi-Fi **ou** il en cherche un autre. La conception et ses raisons : `docs/plans/2026-12-26-lot-9-reseau-design.md`.
+
+Ce que le lot ne fait pas : allumer ou éteindre le Wi-Fi à la main depuis l'app, les Wi-Fi à page de connexion (hôtel) ou d'entreprise (802.1X : un identifiant en plus du mot de passe), l'appairage sur le Wi-Fi de configuration, l'outil qui prépare l'étiquette (lot 11).
+
+## Architecture
+
+```mermaid
+flowchart TD
+    TEL["Téléphone sur le Wi-Fi<br/>de configuration"]
+    APP["App appairée"]
+    subgraph Pi["Raspberry Pi"]
+        NG["nginx"]
+        subgraph WEB["marmotte-web"]
+            API["/api/setup-wifi<br/>/api/networks"]
+            NW["NetworkWatcher<br/>un tour toutes les 5 s"]
+            DEC["decide<br/>fonction pure"]
+        end
+        CTL["NetworkControl<br/>nmcli à venir, simulé sur PC"]
+        NM["NetworkManager<br/>réseaux et mots de passe"]
+        RUN["RUN_DIR/network.json"]
+    end
+    TEL -- "HTTP 10.42.0.1" --> NG
+    APP -- "HTTPS" --> NG
+    NG --> API
+    API --> NW
+    NW --> DEC
+    NW --> RUN
+    NW --> CTL
+    CTL --> NM
+```
+
+*Le module `backend/marmotte/network/` porte tout. NetworkManager garde seul les réseaux et leurs mots de passe : rien en base, rien dans `DATA_DIR`.*
+
+- **La tâche** (`NetworkWatcher`) est de la forme de celle de la caméra : elle suit le verrou de la boucle du web (`docs/features/live.md`). Web arrêté, le Wi-Fi de configuration ne s'ouvre pas.
+- **Une opération à la fois** (essai, recherche, effacement) : une seconde demande est refusée (`network_busy`).
+- **Mémoire** : `RUN_DIR/network.json` garde, pour le démarrage en cours, ce que la décision doit retenir si le web redémarre. `RUN_DIR` est le dossier d'exécution, en mémoire vive.
+- **Sans le profil du Wi-Fi de configuration** (un « profil » est un réseau enregistré par NetworkManager), la tâche lit mais ne change rien : ni ajout, ni suppression, ni recherche, ni effacement par le bouton. Un Pi mal préparé reste joignable, un PC garde ses réseaux.
+
+## Flux / Comportement
+
+### La décision
+
+À chaque tour, `decide` (`network/utils/decide.py`) rend une action : ne rien changer, ouvrir le Wi-Fi de configuration, chercher les réseaux connus, ou éteindre le Wi-Fi. « Connecté » veut dire que le câble ou un Wi-Fi connu a donné une **adresse** au Pi. La première règle qui s'applique gagne :
+
+| # | Situation | Ce que fait le Pi |
+|---|---|---|
+| 1 | Le câble a internet depuis moins de 1 min | Ne change rien |
+| 2 | Le câble a internet depuis 1 min | Éteint son Wi-Fi ; le Pi est « connecté » |
+| 3 | Wi-Fi connu rejoint, et soit aucun câble, soit ce Wi-Fi a internet | Ne change rien ; le Pi est « connecté » |
+| 4 | Wi-Fi rejoint, câble sans internet, test du Wi-Fi pas encore répondu | Attend |
+| 5 | Wi-Fi de configuration ouvert | Le laisse ouvert. Le ferme pour chercher si personne n'y est depuis 5 min, ou, sieste ou surveillance en service, si l'écran n'est pas touché depuis 10 min |
+| 6 | Le Wi-Fi de configuration alterne avec des recherches | Le rouvre après 60 s de recherche |
+| 7 | Câble branché sans internet (dès l'allumage compris) | Ne change rien pendant 5 min, puis cherche les réseaux connus : la règle 6 prend la suite |
+| 8 | Câble débranché après avoir servi, Wi-Fi éteint | Rallume le Wi-Fi et cherche tout de suite |
+| 9 | Câble débranché après avoir servi, Wi-Fi allumé | Ne change rien pendant 5 min après la perte, puis ouvre le Wi-Fi de configuration |
+| 10 | Le Pi a déjà été connecté depuis l'allumage | N'ouvre rien ; relance une recherche toutes les 2 min |
+| 11 | Sinon | Ouvre le Wi-Fi de configuration 45 s après l'allumage |
+
+« Après avoir servi » : le câble avait internet, ou était branché sans ; être « connecté » (règles 2 et 3) l'oublie. Une connexion en train de se faire donne 45 s de plus aux règles 6, 9 et 11. Trois cas ouvrent sans attendre : un réseau choisi sur le Wi-Fi de configuration échoue, un réseau choisi n'a pas internet alors que le câble branché n'en a pas non plus, le bouton efface les réseaux et le câble n'a pas internet.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Recherche
+    Recherche --> Connecte : réseau connu ou câble
+    Recherche --> Configuration : 45 s sans rien
+    Configuration --> Recherche : personne 5 min, ou écran pas touché 10 min en service
+    Recherche --> Configuration : 60 s sans rien
+    Configuration --> Essai : un réseau est choisi
+    Essai --> Connecte : réussi
+    Essai --> Configuration : échec
+    Connecte --> Recherche : perte
+```
+
+*Une simplification du tableau : le câble a ses délais à lui.*
+
+« Touché » veut dire un vrai geste (doigt, souris, clavier) sur l'app ou sur la page, signalé au plus une fois toutes les 30 s. Ouvrir la page ou la relire ne compte pas.
+
+### Le câble
+
+- **Il a internet** : le Wi-Fi du Pi s'éteint au bout d'1 minute, et la route du câble reprend sa place.
+- **Il perd internet** : après 5 minutes, le Pi rallume le Wi-Fi et essaie les réseaux connus qu'il voit, du plus fort au plus faible (30 s chacun, 2 min au plus), jusqu'à un qui donne internet. Aucun : le Wi-Fi de configuration s'ouvre 60 s plus tard, soit environ 6 à 7 minutes après la coupure.
+- **Il est débranché** : le Wi-Fi revient tout de suite ; la page de configuration seulement après 5 minutes sans rien.
+- **Le test d'internet** passe toutes les 30 s, et seulement avec un câble branché. Le vrai test est à venir : il ouvrira une connexion vers des serveurs que Marmotte contacte déjà.
+- **Route** : quand le Pi teste ou utilise le Wi-Fi à la place d'un câble sans internet, il demande à passer par le Wi-Fi en premier (la « route par défaut » est le chemin que prend tout ce qui sort).
+
+### Choisir un réseau
+
+```mermaid
+sequenceDiagram
+    participant T as Téléphone
+    participant W as marmotte-web
+    participant N as NetworkManager
+    T->>W: POST /api/setup-wifi/join
+    W-->>T: 202
+    W->>N: 2 s plus tard, ferme le Wi-Fi, cherche, crée les profils
+    W->>N: essaie 60 s au plus
+    alt réussi
+        W->>N: garde les profils, supprime les anciens du même nom
+    else échec
+        W->>N: supprime les nouveaux, rouvre le Wi-Fi
+    end
+```
+
+*La réponse part avant la coupure du Wi-Fi.*
+
+- **Échec** : mot de passe refusé, réseau introuvable, pas d'adresse, pas d'internet (câble sans internet seulement : le réseau reste alors enregistré), ou « la connexion a échoué ». Un réseau déjà enregistré qui marchait n'est jamais détruit par un mauvais mot de passe.
+- **La page de configuration** dit ce qui est arrivé dans tous les cas, quand le Wi-Fi réapparaît.
+- **L'app** ne le dit que tant que l'écran des Réglages reste ouvert. Elle attend que deux lectures disent la même chose pendant 10 s (`SETTLE_MS`) : cela suppose que le babyphone finit son test d'internet bien avant.
+- **« Ajouter un réseau »** sur le Wi-Fi de configuration montre la dernière liste sans chercher (chercher couperait le Wi-Fi du téléphone) ; ↻ cherche. Ailleurs, l'app cherche à l'ouverture.
+
+### Dans l'app
+
+La section « Réseaux du babyphone » des Réglages : voir, ajouter, supprimer (`docs/features/app.md`). Hors du Wi-Fi de configuration, un ajout **enregistre** sans essayer. Sur le Wi-Fi de configuration, un bandeau le dit, la **Sieste est refusée** (`setup_network`), la Surveillance reste permise, et un appareil non appairé est renvoyé vers la page.
+
+### Les profils
+
+- Un réseau ajouté a **deux profils** : `marmotte <ssid> 5 GHz` (5 GHz seulement, préféré) et `marmotte <ssid>` (toutes bandes, en secours). `<ssid>` est le nom du réseau Wi-Fi.
+- Un profil pas encore vérifié n'est jamais rejoint seul, et un web qui redémarre l'efface.
+- La liste regroupe les profils par nom, ceux créés à la main compris.
+- À venir avec `nmcli` : la priorité, le nombre d'essais et l'économie d'énergie Wi-Fi coupée.
+
+### Le mot de passe
+
+- **Accepté** : 8 à 63 caractères, ou 64 chiffres hexadécimaux, sans caractère de contrôle. Il est pris tel quel, espaces compris.
+- Il n'est ni journalisé, ni renvoyé par l'API, ni cité dans une erreur. La page et l'app l'envoient par une requête simple, que le cache de l'app ne garde pas.
+- Sur le PC, il ne vit que dans la mémoire du web. Sur le Pi, NetworkManager le gardera ; la façon de le lui passer sans le mettre sur une ligne de commande est à venir.
+
+### Le bouton de réinitialisation
+
+Il efface le nid (`docs/features/appairage.md`) **puis tous les réseaux enregistrés**, sauf le Wi-Fi de configuration, avec ou sans nid. S'il y avait des appareils, le Pi attend le départ de leurs notifications « Le nid a été effacé », 20 s au plus. Le Wi-Fi de configuration s'ouvre ensuite, sauf si le câble a internet.
+
+### L'état du réseau
+
+`network` dans `GET /api/state` porte `status`, `link`, `ssid` et `band` (`2.4` ou `5`).
+
+| `link` | Sens | `status` |
+|---|---|---|
+| `ethernet` | Le câble porte le Pi | `ok` |
+| `wifi` | Un Wi-Fi le porte | `ok` |
+| `setup` | Wi-Fi de configuration ouvert, même câble branché | `failed` |
+| `none` | Rien (ou pas encore lu) | `failed`, ou `unknown` avant la première lecture |
+
+En 2,4 GHz, l'app prévient que l'image peut se figer.
+
+## Configuration & Utilisation
+
+Aucune variable nouvelle. Les valeurs sont des constantes de `network/constants.py`, sauf mention :
+
+| Constante | Valeur |
+|---|---|
+| `SETUP_OPEN_AFTER_S`, `CONNECTING_GRACE_S` | 45 s, 45 s |
+| `SETUP_OPEN_S`, `SEARCH_S`, `UNTOUCHED_S` | 300 s, 60 s, 600 s |
+| `CABLE_ONLINE_S`, `CABLE_LOST_S`, `INTERNET_POLL_S` | 60 s, 300 s, 30 s |
+| `JOIN_DELAY_S`, `JOIN_TIMEOUT_S` | 2 s, 60 s |
+| `KNOWN_TRY_S`, `KNOWN_TRIES_S`, `RETRY_KNOWN_S` | 30 s, 120 s, 120 s |
+| `NETWORK_POLL_S`, `FAREWELL_S` | 5 s, 20 s |
+| `SETUP_ADDRESS` | `10.42.0.1` |
+| `ETHERNET_INTERFACE`, `WIFI_INTERFACE` | `eth0`, `wlan0` |
+| `PAGE_POLL_MS`, `SCAN_POLL_MS`, `TOUCH_EVERY_MS` (front, `src/network/`) | 5 s, 2 s, 30 s |
+
+Prévu pour le Wi-Fi de configuration (à venir) : nom `Marmotte`, profil `marmotte-setup`, WPA2, 2,4 GHz, mot de passe de 12 caractères affiché une seule fois.
+
+### Les routes
+
+| Route | Accès | Rôle |
+|---|---|---|
+| `GET /api/networks` | appairé | Réseaux enregistrés, réseau utilisé, essai en cours, dernier échec |
+| `GET /api/networks/nearby` | appairé | Réseaux à portée, d'après la dernière recherche |
+| `POST /api/networks/scan` | appairé | 202 : lance une recherche |
+| `POST /api/networks/touch` | appairé | 204 : l'écran vient d'être touché |
+| `POST /api/networks` | appairé | 202 `{"joining"}` : rejoindre (Wi-Fi de configuration ouvert), sinon enregistrer |
+| `POST /api/networks/{id}/remove` | appairé | 204, ou 404 |
+| `GET /api/setup-wifi` | page | Réseaux à portée, essai, dernier échec, adresse de l'app, fin du certificat |
+| `POST /api/setup-wifi/scan`, `/join`, `/touch` | page | Comme ci-dessus |
+
+Les quatre routes `/api/setup-wifi*` sont **publiques** (sans clé d'appareil), mais demandent : l'en-tête `X-Marmotte-Setup: 1`, posé par nginx sur le Wi-Fi de configuration seulement ; ce Wi-Fi ouvert ; et, pour une écriture, `Origin: http://10.42.0.1` (l'adresse de la page, que le navigateur ajoute). `GET /api/pairing` dit aussi `setup_open`.
+
+Refus : `setup_wifi_closed` et `cross_site` (403), `network_busy`, `network_known`, `network_in_use` et `setup_network` (409), `network_unavailable` (503).
+
+### La page de configuration, nginx et le pare-feu
+
+- La page est une seconde entrée Vite (`frontend/wifi.html`, `frontend/src/wifi/`), sans routeur ni service worker, et hors du cache du service worker.
+- **nginx, port 80** : une requête arrivée sur `10.42.0.1` reçoit la page, `/assets/` et `/api/setup-wifi` ; toute autre adresse est renvoyée vers `http://10.42.0.1/`. Sur un autre réseau, rien ne change. Le port 443 efface l'en-tête réservé.
+- **Pare-feu** : rien de ce qui entre par `wlan0` n'est transmis plus loin (un téléphone sur ce Wi-Fi n'atteint pas la maison), et les ports 80 et 443 de `10.42.0.1` ne répondent que par `wlan0`. SSH n'est pas touché.
+
+### Sur le PC (simulation)
+
+`MARMOTTE_SIMULATION=true` remplace le réseau par des réseaux fictifs (`network/utils/simulated.py`) :
+
+| Réseau | Comportement |
+|---|---|
+| `Maison` | Enregistré au départ ; là tant que `home-wifi` est `on` |
+| `Livebox-1234` | Un seul bon mot de passe : `marmotte-test` |
+| `Voisins` | Refuse tout mot de passe, en 2,4 GHz |
+| `Cave` | Listé, mais introuvable à l'essai |
+| `Café` | Ouvert, sans internet |
+| `Bureau` | D'entreprise : grisé |
+
+```bash
+uv run python manage.py simulate show                 # dont cable, home wifi, setup phone, saved wifi
+uv run python manage.py simulate cable unplugged      # ou online, offline
+uv run python manage.py simulate home-wifi off        # ou on
+uv run python manage.py simulate setup-phone on       # ou off : un téléphone sur le Wi-Fi de configuration
+uv run python manage.py simulate reset-button
+```
+
+La page s'essaie avec `npm run dev`, à `http://localhost:5173/wifi.html` : Vite ajoute l'en-tête et l'origine à la place de nginx. Procédure : `docs/runbooks/tester-le-reseau.md`.
+
+## Points d'attention
+
+- **Rien n'a tourné sur un vrai Pi** : ni la page de configuration, ni les règles de nginx et de nftables (le pare-feu), ni le réseau lui-même. Les tests de nginx ne tournent que dans la CI ou sur le Pi.
+- **Hors simulation, tant que `nmcli` manque**, la section « Réseaux du babyphone » de l'app affiche une erreur : lire la liste, ajouter, supprimer et chercher répondent 503 (`network_unavailable`).
+- **Un Pi débranché dans les 20 s** qui suivent le bouton peut garder ses Wi-Fi : tenir de nouveau le bouton les efface.
+- **Tenir le bouton puis arrêter le web** : l'arrêt attend la fin de l'effacement.
+- **Le bandeau** du Wi-Fi de configuration est caché par le live d'un téléphone tourné en paysage.
+- **Un Wi-Fi connu sans internet**, sans câble, compte comme connecté : les alertes ne partent pas, et rien ne le dit avant le lot 10.
+- **Qui lit l'étiquette** peut faire changer le babyphone de réseau, mais n'obtient ni l'image ni le nid.
+- **Un bug du réseau peut rendre le Pi injoignable en Wi-Fi** : le câble marche toujours, et le bouton efface les Wi-Fi.
+- **Un Android en « DNS privé »** pourrait ne pas trouver le babyphone par son nom sur ce Wi-Fi : utiliser `http://10.42.0.1`.
+- **La caméra peut se figer en 2,4 GHz** quand le lieu n'a que cela.
+- **Le partage de connexion d'un iPhone** se cache quand personne n'y est relié : F-51 n'est pas déclarée tenue avant l'essai.
+
+## Tests & Vérification
+
+```bash
+cd backend && uv run pytest marmotte/network marmotte/status marmotte/nest
+cd backend && uv run pytest marmotte/naming/tests/test_nginx.py   # vrai nginx : sur le Pi ou en CI
+cd frontend && npx vitest --run
+cd frontend && npm run build && npm run e2e                       # e2e/wifi.spec.ts, e2e/networks.spec.ts
+```
+
+## Fichiers clés
+
+| Chemin | Rôle |
+|---|---|
+| `backend/marmotte/network/utils/decide.py` | La décision, sans Django ni horloge |
+| `backend/marmotte/network/utils/watcher.py` | La tâche et ses opérations |
+| `backend/marmotte/network/utils/control.py` | L'interface vers le réseau |
+| `backend/marmotte/network/utils/{simulated,pending}.py` | Réseau simulé ; réseau pas encore lu sur le Pi |
+| `backend/marmotte/network/utils/{memory,nearby,setup_auth}.py` | Mémoire, liste à portée, accès de la page |
+| `backend/marmotte/network/views/` | Les routes |
+| `backend/marmotte/status/runtime.py` | Création de la tâche, bouton |
+| `frontend/src/wifi/` | La page de configuration |
+| `frontend/src/components/network/`, `frontend/src/network/` | La liste, les mots de passe, les Réglages, le bandeau |
+| `system/nginx/nginx.conf`, `system/nftables/nftables.conf` | La page sur `10.42.0.1`, le pare-feu |
+
+## Références
+
+- Issue : #11. Exigences : F-02, F-03, F-09, F-46, F-48 à F-51.
+- Voir aussi : `docs/plans/2026-12-26-lot-9-reseau-design.md`, `docs/features/app.md`, `docs/features/appairage.md`, `docs/features/nom-et-https.md`, `docs/features/modes-et-etat.md`, `docs/runbooks/tester-le-reseau.md`.

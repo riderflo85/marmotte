@@ -147,6 +147,8 @@ flowchart TD
 
 6. **Lancer le serveur et le service, sur le Pi, dans deux sessions SSH** (nginx, déjà configuré, sert le HTTPS devant le serveur).
 
+   *Amendé le 2026-12-26 (lot 9)* : `just prepare-pi` et `just deploy` lancent maintenant les trois programmes comme **services** (démarrage avec le Pi, relance seule). Pour en lancer un à la main, arrêter d'abord son service (`systemctl stop marmotte-web`, `marmotte-detection` ou `marmotte-notifications`, sans `sudo`), et le relancer après (`systemctl start …`). Sinon, leur journal se lit avec `journalctl -u marmotte-<nom> -f`. Pour cette étape, arrêter les deux services `marmotte-web` et `marmotte-notifications`, et `marmotte-detection` avant de lancer un fichier.
+
    Session A, le serveur :
 
    ```bash

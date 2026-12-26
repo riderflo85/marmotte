@@ -12,7 +12,7 @@ Les parents doivent toujours savoir dans quel mode est le babyphone et s'il peut
 
 Les décisions viennent de la conception du lot (D100 à D108, P74, D88 complété) ; elles sont reportées dans les specs (F-08, F-11 à F-14, F-32 à F-35, F-56 à F-60). Le détail de la conception est dans `docs/plans/2026-11-30-lot-4-web-socle-design.md`.
 
-Ce que le lot 4 ne fait pas : les écrans de l'app (lot 6), la vraie caméra (faite au lot 5 : `docs/features/live.md`), le vrai état du réseau (lots 7 et 9), la relance des services en panne et la notification « IA en panne » (lot 10), les services systemd (lot 11), la protection de l'API par la clé d'appareil (lot 8), l'entrée en Maintenance par une mise à jour (lot 11), le capteur de température (lot 10). Le réseau est simulé ici ; la caméra l'était au lot 4, et vient de go2rtc depuis le lot 5.
+Ce que le lot 4 ne fait pas : les écrans de l'app (lot 6), la vraie caméra (faite au lot 5 : `docs/features/live.md`), le vrai état du réseau (lot 9 : `docs/features/reseau.md`), la relance des services en panne et la notification « IA en panne » (lot 10), les services systemd (lot 11), la protection de l'API par la clé d'appareil (lot 8), l'entrée en Maintenance par une mise à jour (lot 11), le capteur de température (lot 10). Le réseau était simulé à ce lot ; la caméra l'était au lot 4, et vient de go2rtc depuis le lot 5.
 
 *Amendé le 2026-12-24 (lot 8)* : l'API demande la clé d'un appareil appairé, les écritures viennent de la même origine, et les destinataires sont les appareils du nid (`docs/features/appairage.md`).
 
@@ -106,7 +106,7 @@ Les actions des parents (`modes/utils/actions.py`) sont chacune une transaction 
 
 | Action | Écrit | Refusée (code) si | Message |
 |---|---|---|---|
-| Lancer la Sieste | `service=sieste`, `boot_id` courant, `countdown_s` (celui du corps, sinon le réglage), fin du compte à rebours = `uptime_s` + `countdown_s` | `maintenance` ; `already_running` (`countdown` ou `sieste`) ; `mic_not_ok` (le micro n'est pas `ok`) ; `no_recipient` ou `no_valid_recipient` | « Sieste lancée » |
+| Lancer la Sieste | `service=sieste`, `boot_id` courant, `countdown_s` (celui du corps, sinon le réglage), fin du compte à rebours = `uptime_s` + `countdown_s` | `maintenance` ; `already_running` (`countdown` ou `sieste`) ; `setup_network` (Wi-Fi de configuration ouvert, lot 9 ; sur le Pi, à venir avec `nmcli`) ; `mic_not_ok` (le micro n'est pas `ok`) ; `no_recipient` ou `no_valid_recipient` | « Sieste lancée » |
 | Lancer la Surveillance | `service=silent`, fin vidée, `boot_id` courant | `maintenance` ; `already_running` (`silent`) ; `no_recipient` ou `no_valid_recipient` | « Surveillance silencieuse » |
 | Terminer | `service=none`, fin vidée | `maintenance` ; `not_in_service` | « Sieste terminée » ou « Surveillance terminée » |
 
@@ -153,7 +153,7 @@ La détection réécrit, à chaque pas de son (0,4875 s), `RUN_DIR/detection.jso
 - **Écriture atomique** (fichier temporaire du même dossier, puis `os.replace`, avec le pid et l'identifiant du fil dans son nom : deux fils d'un même processus ne partagent jamais le fichier) : le lecteur ne voit jamais un fichier à moitié écrit.
 - **Fraîcheur** (`fresh_live_status`) : un fichier d'un autre démarrage, ou plus vieux que 3 s (sur l'horloge du démarrage), veut dire que la détection ne tourne pas. Absent, abîmé ou incomplet : `None`.
 
-Le **dossier d'exécution** `RUN_DIR` (`MARMOTTE_RUN_DIR`) est en mémoire vive : par défaut `$XDG_RUNTIME_DIR/marmotte` (sur Linux, par utilisateur), sinon `DATA_DIR/run`. Il porte aussi `simulation.json` et le verrou de la boucle du web.
+Le **dossier d'exécution** `RUN_DIR` (`MARMOTTE_RUN_DIR`) est en mémoire vive : par défaut `/run/marmotte` dès qu'il existe (sur le Pi, créé à chaque allumage, lot 9), sinon `$XDG_RUNTIME_DIR/marmotte` (sur Linux, par utilisateur), sinon `DATA_DIR/run`. Il porte aussi `simulation.json` et le verrou de la boucle du web.
 
 ### Le micro, les tests et les pannes
 
@@ -212,7 +212,7 @@ sequenceDiagram
 
 - **La caméra** (lot 5) vient du `CameraWatcher`, une tâche du web qui interroge go2rtc chaque seconde, sur le PC comme sur le Pi (`docs/features/live.md`, section « La caméra : états et règles »). `standby` est une caméra à la demande qui dort : **une veille n'est pas une panne**, et elle compte comme prête au démarrage. Sans le verrou de la boucle (une seconde instance du web), la caméra est `unknown`. En simulation, la caméra du PC est une fausse caméra servie par go2rtc, qui suit `simulation.json` : sans `just go2rtc`, elle est `failed` et le démarrage simulé attend ses 2 minutes.
 - **Le certificat** (lot 7) vient du `CertificateWatcher`, une autre tâche du web, de la même forme (`docs/features/nom-et-https.md`) ; en simulation, un faux certificat dont `manage.py simulate certificate <jours>` fixe les jours restants.
-- **Le réseau** : en simulation, `SimulatedNetworkProbe` lit `simulation.json` (`ok` par défaut) ; hors simulation il est `ok` (jusqu'au lot 9, puisque les parents passent par lui).
+- **Le réseau** (lot 9) vient du `NetworkWatcher`, une tâche du web de la même forme (`docs/features/reseau.md`) : `status`, `link` (`ethernet`, `wifi`, `setup`, `none`), `ssid` et `band`. Le démarrage attend qu'il soit `ok`, 2 min au plus. Tant que la version `nmcli` manque (à venir), il reste `unknown` hors simulation. Sur le Wi-Fi de configuration (`setup`), la Sieste est refusée (`setup_network`, aussi dans `sieste_blocked_by`) ; une Sieste déjà en service continue.
 
 Une caméra en panne s'affiche et **ne bloque jamais la Sieste** (D104). `POST /api/camera/accept-failure` pose `camera_failure_accepted` (409 `camera_not_failed` si la caméra n'est pas `failed` : `standby` compris) ; la boucle du web le remet à faux dès que la caméra redevient `ok` (pas sur `standby`).
 
@@ -261,7 +261,7 @@ Toute l'API demande la clé d'appareil (401 `not_paired`), et une écriture une 
 | `POST /api/live/offer` | 200 `{sdp, video}`, 503, 422 | Le relais de la négociation du live (lot 5, `docs/features/live.md`) |
 | `GET /api/phones`, `PATCH /api/phones/{id}`, `POST /api/phones/take-alerts`, `POST /api/phones/{id}/remove` | `PhoneOut`, 204, 404, 409 | Les appareils et les destinataires |
 
-Les codes d'un 409 : `maintenance`, `mic_not_ok`, `no_recipient`, `no_valid_recipient`, `already_running`, `not_in_service`, `last_recipient`, `test_running`, `camera_not_failed` ; 503 : `detection_unavailable`, `detection_starting`, `live_unavailable`. `sieste_running` n'est rendu que par `enter_maintenance()`, sans route.
+Les codes d'un 409 : `maintenance`, `mic_not_ok`, `no_recipient`, `no_valid_recipient`, `already_running`, `not_in_service`, `last_recipient`, `test_running`, `camera_not_failed`, `setup_network` ; 503 : `detection_unavailable`, `detection_starting`, `live_unavailable`. `sieste_running` n'est rendu que par `enter_maintenance()`, sans route.
 
 Exemple de l'état pendant un compte à rebours (les champs et leur ordre sont ceux de la réponse réelle, les valeurs sont choisies) :
 
@@ -314,7 +314,7 @@ Le côté détection (fil de lecture du mode et des réglages, mode calculé à 
 
 - **Un seul processus** (`--workers 1`, la valeur par défaut) : la boucle du web et l'état du flux vivent dans le processus.
 - **`--timeout-graceful-shutdown 3`** : à l'arrêt ou au rechargement, Uvicorn attend la fin des requêtes en cours, et une connexion SSE ne finit jamais seule : il faut une limite. Sans elle, l'arrêt attend la fermeture du flux, donc tant que le téléphone reste connecté. `just web` la pose.
-- Sur le Pi, Uvicorn n'écoute que sur `127.0.0.1:8000`, en HTTP : nginx est devant (80 et 443, lot 7) et lui transmet l'adresse du téléphone et le schéma `https`, qu'il croit parce qu'ils viennent de la machine elle-même. Sans `--reload` : `uv run uvicorn marmotte.asgi:application --timeout-graceful-shutdown 3`. Le service systemd vient au lot 11.
+- Sur le Pi, Uvicorn n'écoute que sur `127.0.0.1:8000`, en HTTP : nginx est devant (80 et 443, lot 7) et lui transmet l'adresse du téléphone et le schéma `https`, qu'il croit parce qu'ils viennent de la machine elle-même. Sans `--reload` : `uv run uvicorn marmotte.asgi:application --timeout-graceful-shutdown 3`. Sur le Pi, c'est le service `marmotte-web` qui le lance (lot 9).
 
 ### Le journal
 
@@ -337,17 +337,19 @@ Les actions et les incidents du web écrivent une ligne dans le journal, **aprè
 
 ### La simulation sur le PC
 
-`MARMOTTE_SIMULATION=true` remplace l'horloge du démarrage et le réseau par des versions lues dans `RUN_DIR/simulation.json` (identifiant du démarrage, instant du démarrage sur l'horloge monotone du PC, état de la caméra et du réseau, jours restants du certificat : lot 7). **La caméra, depuis le lot 5, passe par go2rtc** : la fausse caméra de `just go2rtc` lit ce fichier et s'arrête (ou ne démarre pas) quand la caméra y est `failed`, et le web voit l'état à travers go2rtc, comme sur le Pi (`docs/features/live.md`). La commande `manage.py simulate` change le fichier :
+`MARMOTTE_SIMULATION=true` remplace l'horloge du démarrage et le réseau par des versions lues dans `RUN_DIR/simulation.json` (identifiant du démarrage, instant du démarrage sur l'horloge monotone du PC, état de la caméra, du câble, du Wi-Fi de la maison et des réseaux enregistrés, jours restants du certificat : lot 7). **La caméra, depuis le lot 5, passe par go2rtc** : la fausse caméra de `just go2rtc` lit ce fichier et s'arrête (ou ne démarre pas) quand la caméra y est `failed`, et le web voit l'état à travers go2rtc, comme sur le Pi (`docs/features/live.md`). La commande `manage.py simulate` change le fichier :
 
 ```bash
 uv run python manage.py simulate show            # le démarrage simulé, le temps écoulé, la caméra et le réseau
 uv run python manage.py simulate reboot          # nouvel identifiant de démarrage, temps écoulé remis à zéro
 uv run python manage.py simulate camera failed   # ou ok
-uv run python manage.py simulate network failed  # ou ok
+uv run python manage.py simulate cable unplugged     # ou online, offline
+uv run python manage.py simulate home-wifi off       # ou on : le réseau « Maison »
+uv run python manage.py simulate setup-phone on      # ou off : un téléphone sur le Wi-Fi de configuration
 uv run python manage.py simulate certificate 5     # 5 jours restants (l'alerte de l'app) ; 40 l'enlève ; 0 : expiré ; none : inconnu
 ```
 
-Sortie de `show` (essai du 2026-12-02) : `boot: <32 caractères>`, `uptime: 0 s`, `camera: ok`, `network: ok`. La ligne `camera` est celle **du fichier**, ce que lit la fausse caméra, pas l'état vu à travers go2rtc (celui de `GET /api/state`). Sans `just go2rtc` lancé, la caméra du PC est `failed` et le démarrage simulé attend 2 min. La commande prévient si `MARMOTTE_SIMULATION` n'est pas vrai : les services ignorent alors le fichier. Le micro se simule avec la détection lancée sur un fichier au rythme réel : un fichier avec du son donne un micro `ok`, un fichier de silence parfait donne `silent` au bout de 10 s, arrêter la détection donne `unknown`.
+Sortie de `show` (essai du 2026-12-02) : `boot: <32 caractères>`, `uptime: 0 s`, `camera: ok`, `network: ok` (depuis le lot 9, `network` est remplacé par `cable`, `home wifi`, `setup phone` et `saved wifi`). La ligne `camera` est celle **du fichier**, ce que lit la fausse caméra, pas l'état vu à travers go2rtc (celui de `GET /api/state`). Sans `just go2rtc` lancé, la caméra du PC est `failed` et le démarrage simulé attend 2 min. La commande prévient si `MARMOTTE_SIMULATION` n'est pas vrai : les services ignorent alors le fichier. Le micro se simule avec la détection lancée sur un fichier au rythme réel : un fichier avec du son donne un micro `ok`, un fichier de silence parfait donne `silent` au bout de 10 s, arrêter la détection donne `unknown`.
 
 ## Configuration & Utilisation
 
@@ -355,7 +357,7 @@ Variables d'environnement (voir `backend/.env.example`), en plus de celles de `d
 
 | Réglage | Défaut | Effet |
 |---|---|---|
-| `MARMOTTE_RUN_DIR` | `$XDG_RUNTIME_DIR/marmotte` si `XDG_RUNTIME_DIR` n'est pas vide, sinon `DATA_DIR/run` | Dossier d'exécution, en mémoire vive : fichier en direct de la détection, verrou du web, fichier de simulation |
+| `MARMOTTE_RUN_DIR` | `/run/marmotte` s'il existe (le Pi préparé), sinon `$XDG_RUNTIME_DIR/marmotte` si `XDG_RUNTIME_DIR` n'est pas vide, sinon `DATA_DIR/run` | Dossier d'exécution, en mémoire vive : fichier en direct de la détection, verrou du web, fichier de simulation |
 | `MARMOTTE_SIMULATION` | `false` | Horloge du démarrage, caméra et réseau simulés (PC seulement) |
 
 Constantes (dans le code, sans variable) :
@@ -461,7 +463,7 @@ Limites connues du lot 4 :
 - **Les journaux INFO de `marmotte.*` n'apparaissent pas sous Uvicorn** (« The web loop runs in this process », les lignes de « Le journal »…) : la configuration des journaux vient avec le lot 11. Les avertissements et les erreurs s'affichent.
 - **Arrêter ou recharger Uvicorn avec un téléphone connecté** journalise une ligne d'erreur d'Uvicorn (`ERROR: Cancel 1 running task(s), timeout graceful shutdown exceeded`, observée) : il coupe la connexion SSE restée ouverte au bout de 3 s. C'est attendu, pas un défaut de Marmotte.
 - **Une erreur de la source de l'état termine un flux SSE** ; le navigateur se reconnecte (`EventSource`).
-- **Sur le Pi, un service systemd n'a pas de `XDG_RUNTIME_DIR`** : `RUN_DIR` tombe alors sur `DATA_DIR/run`, sur la carte SD, jusqu'à ce que le lot 11 fixe `RuntimeDirectory=` ou `MARMOTTE_RUN_DIR`. Le fichier en direct, réécrit à chaque pas, userait la carte.
+- **`RUN_DIR` sur le Pi** (lot 9) : les services et les programmes lancés à la main partagent `/run/marmotte`, en mémoire vive (à vérifier sur le Pi).
 - **Une seule instance de l'application web par Pi** : la boucle et l'état du flux vivent dans le processus. Une seconde instance sert l'API sans boucle (ligne d'avertissement).
 - **Le seuil de 12 dB et les 5 s de retour du micro** sont à régler sur le Pi avec le vrai micro.
 

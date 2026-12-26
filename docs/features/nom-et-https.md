@@ -16,6 +16,8 @@ Avant le lot 7, tout cela se faisait à la main : Uvicorn servait le HTTPS sur l
 
 Ce que le lot 7 ne fait pas : l'appairage, la clé d'appareil et le plafond exact de 6 appareils (lot 8), le choix du Wi-Fi dans l'app et le DNS local (lot 9), l'affichage d'une heure non synchronisée (lot 10, D126), les services systemd du web, de la détection et des notifications (lot 11 : au lot 7 ils se lancent à la main), l'accès depuis internet (V2, tunnel WireGuard).
 
+*Amendé le 2026-12-26 (lot 9)* : le choix du Wi-Fi et les services des trois programmes sont faits (`docs/features/reseau.md`). Le port 80 sert aussi, sur `10.42.0.1` seulement, la page de configuration, et le pare-feu a deux règles de plus (ci-dessous). Sur le Pi, le choix du Wi-Fi et cette page sont à venir avec `nmcli`.
+
 Ce qu'il s'interdit :
 
 - une protection qui **bloque un parent** : mieux vaut laisser passer un abus qu'empêcher d'ouvrir le live ;
@@ -76,6 +78,7 @@ Le code est réparti ainsi :
 |---|---|
 | `http://<nom>/…` (port 80) | Redirection 301 vers `https://<nom>/…` |
 | Autre nom, ou adresse IP, port 80 | Connexion fermée sans réponse (`return 444`) |
+| Port 80 sur `10.42.0.1`, le Wi-Fi de configuration | La page (`/`), `/assets/*` et `/api/setup-wifi*`, en HTTP ; toute autre adresse : 302 vers `http://10.42.0.1/` |
 | Autre nom, ou adresse IP, port 443 | Négociation TLS refusée (`ssl_reject_handshake`) : sans nom, nginx n'a pas de certificat à montrer |
 | `/assets/*` | Le fichier, `Cache-Control: public, max-age=31536000, immutable` (leur nom porte une empreinte) ; absent : 404, jamais une page |
 | Autre fichier de l'app (`sw.js`, manifeste, icônes) | Le fichier, `no-cache` |
@@ -127,6 +130,8 @@ Le fichier `system/nftables/nftables.conf` vit dans **sa propre table**, `inet m
 | `iif "lo" accept` | Ce qui reste sur la machine (le web lit le certificat de nginx par `127.0.0.1`, nginx parle à Uvicorn) n'est jamais touché |
 | Source hors de `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, ports TCP 80, 443, 8555 et UDP 8555 | Paquet jeté : un voisin d'un autre réseau n'obtient rien |
 | Une nouvelle connexion TCP sur 80 ou 443, alors que la même adresse en a déjà plus de 60 **ouvertes en même temps** (`ct count over 60` : un nombre de connexions ouvertes, pas un débit) | Refusée par un `tcp reset` ; les ensembles `tcp4` et `tcp6` retiennent 4 096 adresses |
+| Ce qui n'entre pas par `wlan0` vers `10.42.0.1`, ports TCP 80 et 443 | Jeté : la page ne répond que par le Wi-Fi du Pi (lot 9) |
+| Tout ce qui entre par `wlan0` et devrait être transmis plus loin (`forward`) | Jeté : un téléphone sur le Wi-Fi de configuration n'atteint pas la maison (lot 9) |
 | Paquets IPv6 envoyés depuis les ports TCP 80, 443 et 8555, et tous ceux de l'utilisateur `go2rtc` (`output`, `ip6 hoplimit set 1`) | La limite de sauts d'un paquet tombe à 1 |
 
 Le dernier point en pas à pas : un paquet IP porte une « limite de sauts » (`hop limit` en IPv6) que chaque routeur diminue de 1 ; à 0, il est jeté. En la posant à 1 sur ce que le Pi envoie par ces ports et sur tout ce que go2rtc envoie, seul un appareil du même réseau, sans routeur entre les deux, le reçoit. Une connexion venue d'internet ne peut donc jamais s'établir, même si l'opérateur ou la box laissent entrer. C'est nécessaire parce que le partage de connexion demande de publier l'adresse IPv6 du Pi (voir plus bas), une adresse d'internet. Pour go2rtc, la règle reconnaît **l'utilisateur en plus du port** : quand go2rtc démarre avant que le réseau ait son adresse, il n'ouvre pas son port 8555 et le live passe par des ports UDP au hasard, que seul l'utilisateur couvre ; le port 8555 reste nommé parce que `meta skuid` ne voit pas un paquet sans socket (un SYN-ACK à cookie). nft lit le nom `go2rtc` en chargeant le fichier : l'utilisateur doit exister avant le pare-feu (`prepare-pi.sh` le crée à l'étape 3, le pare-feu est à l'étape 11 ; la CI en crée un avant `nft -c`). **Essai du 2026-12-21** : sur le partage d'un iPhone, le Mac invité est sur le même lien que le Pi (il est son voisin NDP) et la règle ne le gêne pas : la page s'ouvre, le live aussi. Cet essai a eu lieu avec la règle d'avant, qui visait des ports (80, 443 et, pour l'essai, 8443 ; 8555 en TCP et en UDP). La règle de la branche, qui vise aussi l'utilisateur `go2rtc`, a été essayée le 2026-12-21 et 22 : `hlim 1` sur un datagramme de cet utilisateur et sur un SYN-ACK à cookie du port 8555, et le live d'un Mac invité passe sur le partage. La capture du `hlim` pendant ce live n'a pas été faite. Un partage qui ferait routeur entre ses invités bloquerait l'app et le live ; ce n'est pas le cas de celui d'un iPhone, Android n'a pas été essayé.
@@ -313,7 +318,7 @@ Mise en place d'un Pi neuf, essais et retour en arrière : `docs/runbooks/tester
 
 | Symptôme | Cause probable | Où lire |
 |---|---|---|
-| L'app dit « Le babyphone ne répond pas » et `curl https://<nom>/api/health` répond 502 | Le web est arrêté, nginx tourne | Relancer le web (`uv run uvicorn marmotte.asgi:application --timeout-graceful-shutdown 3`) ; l'app repart seule |
+| L'app dit « Le babyphone ne répond pas » et `curl https://<nom>/api/health` répond 502 | Le web est arrêté, nginx tourne | `systemctl start marmotte-web` (à la main : `uv run uvicorn marmotte.asgi:application --timeout-graceful-shutdown 3`) ; l'app repart seule |
 | Notification « Babyphone difficile à joindre » ; `dig +short <nom>` donne l'ancienne adresse | Le nom n'a pas pu être mis à jour depuis 5 minutes, et le résolveur ne donne pas les adresses du Pi | Terminal du web : `The name could not be written: DnsRefused: Infomaniak answered HTTP 401…` (jeton refusé ou mal écrit), `DnsUnavailable: …` (pas d'internet, délai, jeton introuvable dans le fichier) ; au plus une ligne par minute et par type d'erreur |
 | Avertissement du certificat, ou notification « Certificat bientôt expiré » | Le renouvellement échoue depuis plusieurs jours, ou le Pi n'a pas été branché | `journalctl -u marmotte-certbot -n 50 --no-pager` ; `systemctl list-timers marmotte-certbot.timer` ; `~/.config/marmotte/letsencrypt-logs/letsencrypt.log` |
 | `certbot renew` lancé hors d'un terminal semble bloqué | Il attend au hasard jusqu'à 8 minutes (7 min 37 s mesurés) | Attendre, ou ajouter `--no-random-sleep-on-renew` |

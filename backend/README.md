@@ -42,7 +42,7 @@ uv run python -c "from django.core.management.utils import get_random_secret_key
 | `MARMOTTE_LIVE_TEST_PAGE` | Sert la page d'essai du live sous `/live-test/` (facultatif) | `false` par défaut |
 | `MARMOTTE_DNS_ZONE` | Zone chez Infomaniak (facultatif) : remplie, le web tient à jour les enregistrements du nom de `MARMOTTE_APP_URL`, qui doit en être un sous-nom | vide par défaut (le PC) |
 | `MARMOTTE_DNS_CREDENTIALS` | Fichier du jeton d'Infomaniak, celui de certbot (facultatif) | `~/.config/marmotte/infomaniak.ini` par défaut |
-| `MARMOTTE_RUN_DIR` | Dossier d'exécution, en mémoire vive : état en direct de la détection, verrou du web, fichier de simulation (facultatif) | `$XDG_RUNTIME_DIR/marmotte`, sinon `.data/run` |
+| `MARMOTTE_RUN_DIR` | Dossier d'exécution, en mémoire vive : état en direct de la détection, verrou du web, fichier de simulation (facultatif) | `/run/marmotte` s'il existe, sinon `$XDG_RUNTIME_DIR/marmotte`, sinon `.data/run` |
 | `MARMOTTE_SIMULATION` | Simule l'horloge du démarrage, la caméra et le réseau (facultatif ; PC seulement) | `false` par défaut ; `true` pour essayer les modes |
 
 Une variable déjà définie dans le terminal l'emporte sur le `.env`. `MARMOTTE_ENV_FILE` permet de lire un autre fichier que `backend/.env` ; vide, aucun fichier n'est lu. Sans `.env` ni variables, le back démarre en mode production et s'arrête aussitôt, faute de clé secrète. Sur le Pi, c'est systemd qui fournit les variables.
@@ -114,9 +114,10 @@ Une route nouvelle est fermée ; les routes publiques sont listées dans `marmot
 Le web garde le mode du babyphone (démarrage, mise en place, compte à rebours, Sieste, Surveillance silencieuse, Maintenance), teste le micro, signale les pannes du micro et de la caméra, et pousse l'état complet à l'app par SSE. Sur le PC, `MARMOTTE_SIMULATION=true` simule l'horloge du démarrage, la caméra (la fausse caméra de go2rtc : `just go2rtc`, voir « Live ») et le réseau ; la détection lancée avec `--loop --realtime` sur un fichier donne un micro `ok`.
 
 ```bash
-uv run python manage.py simulate show            # le démarrage simulé, la caméra et le réseau
+uv run python manage.py simulate show            # le démarrage simulé, la caméra, le câble et le Wi-Fi
 uv run python manage.py simulate reboot          # simule un redémarrage (la détection n'est pas à relancer)
-uv run python manage.py simulate camera failed   # ou ok ; de même pour network
+uv run python manage.py simulate camera failed   # ou ok
+uv run python manage.py simulate cable unplugged # ou online, offline ; aussi home-wifi et setup-phone on|off
 curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X POST -H 'Content-Type: application/json' -d '{"countdown_s": 10}' http://localhost:8000/api/modes/sieste
 ```
 
@@ -144,9 +145,13 @@ uv run python -m marmotte.notifications    # jusqu'à Ctrl+C ou SIGTERM
 
 Sans téléphone, `MARMOTTE_PUSH_TEST_PAGE=true` sert la page `/push-test/` du serveur de dev, qui abonne un navigateur déjà appairé et lui envoie un test (sur le PC, avec Google Chrome : `MARMOTTE_APP_URL=http://localhost:4173` et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`). Sur un iPhone, elle n'est plus utilisable depuis l'appairage : essayer avec l'app (`docs/runbooks/tester-les-notifications-sur-iphone.md`). Fonctionnement, réglages et limites : `docs/features/notifications.md`.
 
+## Réseau
+
+Le web suit et pilote le réseau (module `network`) ; sur le PC, des réseaux fictifs avec `MARMOTTE_SIMULATION=true`. Hors simulation, le réseau n'est pas encore lu (version `nmcli` à venir). Fonctionnement : `docs/features/reseau.md` ; essai : `docs/runbooks/tester-le-reseau.md`.
+
 ## L'app et le client de l'API
 
-`marmotte-web` ne sert plus aucune page de l'app (`GET /` répond 404) : sur le Pi, nginx la sert (`/srv/marmotte/frontend/`, où `just deploy` l'envoie) et relaie `/api/` vers Uvicorn, qui n'écoute que sur `127.0.0.1:8000` ; sur le PC, l'app construite (`npm run build`) s'essaie avec `npm run preview` (port 4173, qui relaie `/api` vers `just web`). Le module `webapp/` et `MARMOTTE_FRONTEND_DIR` ont été retirés au lot 7. `just deploy` demande GNU rsync 3.2.3 ou plus (`--mkpath`, `--chmod`) : le `rsync` d'un Mac (openrsync) ne convient pas, `brew install rsync` puis `/usr/local/bin` (ou `/opt/homebrew/bin`) avant `/usr/bin` dans le `PATH`. Lancement sur le Pi, en attendant les services systemd du lot 11 : `uv run uvicorn marmotte.asgi:application --timeout-graceful-shutdown 3`. Le nom, le certificat, nginx et le pare-feu : `docs/features/nom-et-https.md`.
+`marmotte-web` ne sert plus aucune page de l'app (`GET /` répond 404) : sur le Pi, nginx la sert (`/srv/marmotte/frontend/`, où `just deploy` l'envoie) et relaie `/api/` vers Uvicorn, qui n'écoute que sur `127.0.0.1:8000` ; sur le PC, l'app construite (`npm run build`) s'essaie avec `npm run preview` (port 4173, qui relaie `/api` vers `just web`). Le module `webapp/` et `MARMOTTE_FRONTEND_DIR` ont été retirés au lot 7. `just deploy` demande GNU rsync 3.2.3 ou plus (`--mkpath`, `--chmod`) : le `rsync` d'un Mac (openrsync) ne convient pas, `brew install rsync` puis `/usr/local/bin` (ou `/opt/homebrew/bin`) avant `/usr/bin` dans le `PATH`. Sur le Pi, les trois programmes sont des services systemd (`marmotte-web`, `marmotte-detection`, `marmotte-notifications`) ; en lancer un à la main demande d'arrêter d'abord son service. Le nom, le certificat, nginx et le pare-feu : `docs/features/nom-et-https.md`.
 
 Le client de l'app est généré à partir du schéma OpenAPI de l'API. `just api`, à la racine du dépôt, écrit le schéma puis génère le client :
 
@@ -195,6 +200,8 @@ backend/
                       (/api/phones)
     notifications/    file d'envoi (modèles, migrations), service (python -m marmotte.notifications), API des
                       abonnements, page de test (push_test/) ; utils/ : file, envoi, textes, clé VAPID
+    network/          le réseau : décision (ouvrir le Wi-Fi de configuration…), tâche NetworkWatcher, réseau simulé ;
+                      API /api/networks et /api/setup-wifi
     naming/           le nom et le certificat : NameWatcher (enregistrements DNS chez Infomaniak), CertificateWatcher
                       (certificat servi par nginx), client de l'API d'Infomaniak, test du DNS64 ; pas de modèle ni d'API
   bench/              sons du banc (FLAC), manifest.toml, CREDITS.md

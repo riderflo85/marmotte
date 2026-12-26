@@ -20,7 +20,7 @@ Ce que le lot 8 s'interdit :
 - un babyphone en service sans personne à prévenir après une réinitialisation ;
 - un secret en clair dans la base, un journal ou le dépôt.
 
-Ce qu'il ne fait pas : l'admin Django, les journaux, la YubiKey, Face ID ou l'empreinte (lot « Administration », plan directeur), l'outil qui prépare la carte SD et imprime l'étiquette (lot 11 ; en attendant, une commande crée le code), l'appairage par le réseau de configuration (lot 9). La conception est dans `docs/plans/2026-12-23-lot-8-appairage-design.md`.
+Ce qu'il ne fait pas : l'admin Django, les journaux, la YubiKey, Face ID ou l'empreinte (lot « Administration », plan directeur), l'outil qui prépare la carte SD et imprime l'étiquette (lot 11 ; en attendant, une commande crée le code), l'appairage sur le Wi-Fi de configuration (le lot 9 l'a écarté : on choisit d'abord le Wi-Fi du lieu, puis on appaire). La conception est dans `docs/plans/2026-12-23-lot-8-appairage-design.md`.
 
 ## Architecture
 
@@ -92,10 +92,11 @@ L'authentification (`DeviceKeyAuth`, `marmotte/nest/utils/auth.py`) est posée s
 | Route publique | Rôle |
 |---|---|
 | `GET /api/health` | Le web répond |
-| `GET /api/pairing` | Un nid existe-t-il ? Rien d'autre, ni son nom |
+| `GET /api/pairing` | Un nid existe-t-il ? Le Wi-Fi de configuration est-il ouvert (`setup_open`) ? Rien d'autre, ni le nom du nid |
 | `POST /api/pairing/nest` | Créer le nid |
 | `POST /api/pairing/join` | Rejoindre le nid |
 | `POST /api/pairing/recover` | Retour du super admin |
+| `GET /api/setup-wifi`, `POST /api/setup-wifi/{scan,join,touch}` | La page de configuration (lot 9) : publiques, mais seulement sur le Wi-Fi de configuration (`docs/features/reseau.md`) |
 
 Un test parcourt toutes les routes et échoue si une autre répond sans clé (`nest/tests/test_auth.py`, `PUBLIC_ROUTES`). Une route nouvelle est donc fermée ; pour l'ouvrir : `auth=None` pour une lecture, `auth=PublicSameOrigin()` pour une écriture, et l'ajouter à cette liste.
 
@@ -220,9 +221,9 @@ stateDiagram-v2
 - **Câblage** : GPIO 27 (broche 13) vers la masse (broche 14), tirage interne vers le haut (`gpio=27=ip,pu`, posé par `prepare-pi.sh`). La broche 11 (GPIO 17, filtre de la caméra) est à côté.
 - Une lecture par seconde par `pinctrl get 27`, par une tâche de `marmotte-web`, donc seulement quand le web tourne.
 - Le bouton doit avoir été vu **relâché** depuis le démarrage du web, puis de nouveau avant un second effacement.
-- **Effet**, en une transaction : le service en cours est terminé (avec sa notification), chaque appareil reçoit « Le nid a été effacé » et est retiré, le nid, les personnes et les invitations sont supprimés ; puis go2rtc est relancé si besoin et les flux se ferment.
+- **Effet**, en une transaction : le service en cours est terminé (avec sa notification), chaque appareil reçoit « Le nid a été effacé » et est retiré, le nid, les personnes et les invitations sont supprimés ; puis go2rtc est relancé si besoin et les flux se ferment. Ensuite (lot 9 ; sur le Pi, à venir avec `nmcli`), **tous les Wi-Fi enregistrés sont effacés**, sauf le Wi-Fi de configuration, après le départ des notifications (20 s au plus) ; le Wi-Fi de configuration s'ouvre, sauf si le câble a internet (`docs/features/reseau.md`).
 - **Gardé** : les réglages, le code de l'étiquette, les clés VAPID, le nom et le certificat.
-- **En maintenance**, l'appui est ignoré et journalisé. Sans nid, il ne fait rien.
+- **En maintenance**, l'appui est ignoré et journalisé. Sans nid, il n'efface aucun nid ; l'effacement des seuls Wi-Fi vaut en simulation, et sur le Pi est à venir avec `nmcli` (lot 9).
 
 ### Partager l'invitation
 
