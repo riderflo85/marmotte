@@ -59,7 +59,7 @@ class TestGetNetworks:
     def test_is_refused_while_the_network_of_the_pi_is_not_read(
         self, tmp_path: Path, async_phone_client: AsyncClient
     ) -> None:
-        """Without the ``nmcli`` version the saved networks cannot be listed: a refusal, not a crash."""
+        """When ``nmcli`` cannot be asked, the saved networks cannot be listed: a refusal, not a crash."""
         # GIVEN
         watcher = make_network_watcher(False, tmp_path, FakeClock())
         plug(watcher)

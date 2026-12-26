@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from asgiref.sync import sync_to_async
 from django.db import OperationalError
+from django.utils import timezone
 from pytest_django import Settings
 
 from marmotte.base.tests.linux_only import needs_linux
@@ -37,8 +38,10 @@ from marmotte.network.utils.simulated import SimulatedNetworkControl
 from marmotte.network.utils.watcher import NetworkWatcher
 from marmotte.notifications.models import Delivery
 from marmotte.notifications.models import DeliveryStatus
+from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.tests.factories import make_person
 from marmotte.notifications.tests.factories import make_phone
+from marmotte.phones.models import Phone
 from marmotte.status import runtime as runtime_module
 from marmotte.status.runtime import get_runtime
 from marmotte.status.runtime import make_name_watcher
@@ -46,6 +49,7 @@ from marmotte.status.runtime import make_network_watcher
 from marmotte.status.runtime import make_reset_button
 from marmotte.status.runtime import read_in_service
 from marmotte.status.runtime import read_live
+from marmotte.status.runtime import read_probe_hosts
 from marmotte.status.runtime import set_runtime
 from marmotte.status.tests.fakes import FakeBootClock
 from marmotte.status.tests.fakes import make_live
@@ -256,8 +260,8 @@ class TestMakeResetButton:
 class TestMakeNetworkWatcher:
     @pytest.mark.django_db(transaction=True)
     @pytest.mark.parametrize(("simulation", "link"), [(True, NetworkLink.ETHERNET), (False, NetworkLink.NONE)])
-    def test_reads_the_simulation_or_nothing_yet(self, tmp_path: Path, simulation: bool, link: NetworkLink) -> None:
-        """In simulation the network follows the file; outside, nothing reads it yet and it stays ``unknown``."""
+    def test_reads_the_simulation_or_nmcli(self, tmp_path: Path, simulation: bool, link: NetworkLink) -> None:
+        """In simulation the network follows the file; outside, ``nmcli`` is asked, and stays ``unknown`` without it."""
         # GIVEN
         watcher = make_network_watcher(simulation, tmp_path, FakeBootClock())
         # WHEN
@@ -445,3 +449,21 @@ class TestReadLive:
         write_live(settings.RUN_DIR, make_live(100.0, boot_id="other"))
         # WHEN / THEN
         assert read_live(make_runtime(clock), clock.read()) is None
+
+
+@pytest.mark.django_db(transaction=True)
+class TestReadProbeHosts:
+    def test_the_hosts_of_the_valid_subscriptions_and_of_the_zone(self, settings: Settings) -> None:
+        """One name per push service; Infomaniak's only with a zone; refused and removed ones are left out."""
+        # GIVEN
+        settings.DNS_ZONE = ""
+        make_phone(name="a", endpoint="https://push.example/one")
+        make_phone(name="b", endpoint="https://push.example/two")
+        refused = make_phone(name="c", endpoint="https://refused.example/x")
+        PushSubscription.objects.filter(phone=refused).update(invalid_at=timezone.now())
+        removed = make_phone(name="d", endpoint="https://removed.example/x")
+        Phone.all_objects.filter(pk=removed.pk).update(revoked_at=timezone.now())
+        # WHEN / THEN
+        assert asyncio.run(read_probe_hosts()) == ["push.example"]
+        settings.DNS_ZONE = "marmotte.example"
+        assert asyncio.run(read_probe_hosts()) == ["api.infomaniak.com", "push.example"]

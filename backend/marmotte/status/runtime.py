@@ -44,18 +44,22 @@ from marmotte.modes.models import ModeState
 from marmotte.modes.utils.machine import in_service
 from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.certificate import make_certificate_watcher
+from marmotte.naming.utils.infomaniak import API_URL
 from marmotte.naming.utils.infomaniak import InfomaniakClient
 from marmotte.naming.utils.name_watch import NameWatcher
 from marmotte.nest.utils.button_watch import ResetButtonWatcher
 from marmotte.nest.utils.reset import reset_nest
 from marmotte.network.constants import FAREWELL_POLL_S
 from marmotte.network.constants import FAREWELL_S
+from marmotte.network.utils.command import run_command
 from marmotte.network.utils.control import InternetProbe
 from marmotte.network.utils.control import NetworkControl
-from marmotte.network.utils.pending import PendingNetworkControl
+from marmotte.network.utils.internet import TcpInternetProbe
+from marmotte.network.utils.nmcli import NmcliControl
 from marmotte.network.utils.simulated import SimulatedInternetProbe
 from marmotte.network.utils.simulated import SimulatedNetworkControl
 from marmotte.network.utils.watcher import NetworkWatcher
+from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.notifications.utils.queue import is_sending
 from marmotte.status.schemas import StateOut
@@ -137,14 +141,27 @@ async def read_in_service() -> bool:
     return await sync_to_async(lambda: in_service(ModeState.load().snapshot()))()
 
 
+async def read_probe_hosts() -> list[str]:
+    """Return the servers the internet test tries: Infomaniak's with a zone, and those of the valid subscriptions."""
+
+    def endpoints() -> list[str]:
+        valid = PushSubscription.objects.filter(invalid_at__isnull=True, phone__revoked_at__isnull=True)
+        return list(valid.values_list("endpoint", flat=True))
+
+    urls = await sync_to_async(endpoints)()
+    if settings.DNS_ZONE:
+        urls.append(API_URL)
+    return sorted({host for url in urls if (host := urlsplit(url).hostname)})
+
+
 def make_network_watcher(simulation: bool, run_dir: Path, boot_clock: BootClock) -> NetworkWatcher:
-    """Return the watcher of the network: on the simulated one in simulation, else one that reads nothing yet."""
+    """Return the watcher of the network: on the simulated one in simulation, else on the one of the Pi."""
     control: NetworkControl
     internet: InternetProbe
     if simulation:
         control, internet = SimulatedNetworkControl(run_dir), SimulatedInternetProbe(run_dir)
     else:
-        control = internet = PendingNetworkControl()  # pyright: ignore[reportAbstractUsage]
+        control, internet = NmcliControl(run_command, run_dir), TcpInternetProbe(read_probe_hosts)
     return NetworkWatcher(control, internet, boot_clock, run_dir, read_in_service)
 
 
@@ -200,7 +217,7 @@ def make_reset_button(
 def _create_runtime() -> WebRuntime:
     """Build the runtime of the settings: simulated clock and network on the PC in simulation, real ones otherwise.
 
-    Until the ``nmcli`` version, the network outside simulation is not read: it stays ``unknown``.
+    Where ``nmcli`` cannot be run, the network stays ``unknown``.
 
     The camera is the same watcher of go2rtc in both cases: on the PC go2rtc runs a fake camera that follows the
     simulation file. The IR-cut filter is simulated in simulation, and the one of the board otherwise. The certificate

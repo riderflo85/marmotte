@@ -20,6 +20,14 @@ ETHERNET_INTERFACE = "eth0"
 """Name of the cable interface of the Pi."""
 WIFI_INTERFACE = "wlan0"
 """Name of the Wi-Fi interface of the Pi."""
+SETUP_PROFILE = "marmotte-setup"
+"""Name of the profile of the setup Wi-Fi, made by ``prepare-pi``."""
+SETUP_SSID = "Marmotte"
+"""Name of the setup Wi-Fi."""
+SCAN_TIMEOUT_S = 20.0
+"""Longest search for the networks around."""
+INTERNET_TIMEOUT_S = 5.0
+"""Longest internet test of an interface."""
 SETUP_ADDRESS = "10.42.0.1"
 """Address of the Pi on its setup Wi-Fi, where the setup page is served."""
 NETWORK_POLL_S = 5.0
