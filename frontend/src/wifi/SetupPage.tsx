@@ -15,13 +15,8 @@ import { getSetupWifiOptions, getSetupWifiQueryKey } from "../api/generated/@tan
 import styles from "../components/network/Network.module.css";
 import { NetworkList } from "../components/network/NetworkList.tsx";
 import { joinFailureText, joiningText } from "../network/joinTexts.ts";
+import { PAGE_POLL_MS, SCAN_POLL_MS } from "../network/poll.ts";
 import { startTouchReports } from "../network/touch.ts";
-
-/** How often the page reads the babyphone again while it is visible. */
-export const PAGE_POLL_MS = 5_000;
-
-/** The same while a search runs: its list is waited for. */
-export const SCAN_POLL_MS = 2_000;
 
 /** What the parent reads when a request failed for a reason the page has no text for (provisional text: lot 12). */
 const REQUEST_FAILURE_TEXT = "La demande n'a pas abouti. Réessaie.";

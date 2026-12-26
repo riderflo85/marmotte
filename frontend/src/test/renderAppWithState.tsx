@@ -9,6 +9,7 @@ import type { FakeRoute } from "./fakeApi.ts";
 import { stubLive } from "./fakeLive.ts";
 import { stubMatchMedia } from "./fakeMatchMedia.ts";
 import { renderApp } from "./renderApp.tsx";
+import { makeNetworks } from "./stateFixture.ts";
 
 /** What `renderAppWithState` lets a test choose. */
 export type RenderAppWithStateOptions = {
@@ -37,7 +38,8 @@ export async function renderAppWithState(state: StateOut | null, options: Render
     setWelcomeDone(localStorage);
   }
   const requests: string[] = [];
-  const routes: Record<string, FakeRoute> = {};
+  // The settings read the networks too: none is saved, unless the test says otherwise.
+  const routes: Record<string, FakeRoute> = { "GET /api/networks": { body: makeNetworks() } };
   for (const [key, route] of Object.entries(options.routes ?? {})) {
     routes[key] = async (request) => {
       requests.push(key);

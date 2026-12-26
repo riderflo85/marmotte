@@ -6,7 +6,7 @@ import { PasswordForm } from "./PasswordForm.tsx";
 function renderForm(busy = false) {
   const onSubmit = vi.fn();
   const onCancel = vi.fn();
-  render(<PasswordForm ssid="Maison" busy={busy} onSubmit={onSubmit} onCancel={onCancel} />);
+  render(<PasswordForm saveOnly={false} ssid="Maison" busy={busy} onSubmit={onSubmit} onCancel={onCancel} />);
   const field = screen.getByLabelText<HTMLInputElement>("Mot de passe");
   const send = screen.getByRole("button", { name: "Rejoindre" });
   const type = (value: string) => fireEvent.change(field, { target: { value } });

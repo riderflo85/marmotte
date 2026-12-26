@@ -3,10 +3,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SetupWifiOut } from "../api/generated";
+import { PAGE_POLL_MS, SCAN_POLL_MS } from "../network/poll.ts";
 import { joiningText } from "../network/joinTexts.ts";
 import { type FakeRoute, useFakeApi as fakeBabyphone } from "../test/fakeApi.ts";
 import { makeNearby } from "../test/nearbyFixture.ts";
-import { PAGE_POLL_MS, SCAN_POLL_MS, SetupPage } from "./SetupPage.tsx";
+import { SetupPage } from "./SetupPage.tsx";
 
 beforeEach(() => {
   vi.useFakeTimers();

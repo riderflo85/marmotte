@@ -6,7 +6,7 @@ import { OtherNetworkForm } from "./OtherNetworkForm.tsx";
 function renderForm(busy = false) {
   const onChoose = vi.fn();
   const onCancel = vi.fn();
-  render(<OtherNetworkForm busy={busy} onChoose={onChoose} onCancel={onCancel} />);
+  render(<OtherNetworkForm saveOnly={false} busy={busy} onChoose={onChoose} onCancel={onCancel} />);
   const name = screen.getByLabelText("Nom du réseau");
   const send = screen.getByRole("button", { name: "Rejoindre" });
   const password = () => screen.getByLabelText<HTMLInputElement>("Mot de passe");

@@ -1,4 +1,4 @@
-import type { NestOut, PhoneOut, PreferencesOut, StateOut } from "../api/generated";
+import type { NestOut, NetworksOut, PhoneOut, PreferencesOut, StateOut } from "../api/generated";
 
 /**
  * `T` with every field optional, down to the fields of the objects inside it. An array is given whole: its elements are
@@ -96,4 +96,9 @@ export function makePreferences(overrides: Partial<PreferencesOut> = {}): Prefer
     countdown_s: 45,
     ...overrides,
   };
+}
+
+/** The networks of a babyphone that saved none (`GET /api/networks`), `overrides` change what the test needs. */
+export function makeNetworks(overrides: Partial<NetworksOut> = {}): NetworksOut {
+  return { saved: [], setup_open: false, joining: null, last_failure: null, ...overrides };
 }

@@ -8,12 +8,13 @@ type PasswordFormProps = {
   /** Name of the network, which names the form. */
   ssid: string;
   busy: boolean;
+  saveOnly: boolean;
   onSubmit: (password: string) => void;
   onCancel: () => void;
 };
 
 /** The password of a protected network. It lives in this form only, and leaves it once sent. */
-export function PasswordForm({ ssid, busy, onSubmit, onCancel }: PasswordFormProps) {
+export function PasswordForm({ ssid, busy, saveOnly, onSubmit, onCancel }: PasswordFormProps) {
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const ready = !busy && isWifiPassword(password);
@@ -33,7 +34,7 @@ export function PasswordForm({ ssid, busy, onSubmit, onCancel }: PasswordFormPro
           Annuler
         </button>
         <button type="submit" className={styles.primary} disabled={!ready}>
-          Rejoindre
+          {saveOnly ? "Enregistrer" : "Rejoindre"}
         </button>
       </div>
     </form>

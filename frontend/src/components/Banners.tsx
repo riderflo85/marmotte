@@ -11,6 +11,7 @@ import { modeChangeText } from "../state/modeChange.ts";
 import { isOwnModeChange } from "../state/ownActions.ts";
 import styles from "./Banners.module.css";
 import { useLiveViewShown } from "./liveViews.ts";
+import { SetupWifiBanner } from "./network/SetupWifiBanner.tsx";
 import { NotificationsReminder } from "./NotificationsReminder.tsx";
 import { ProblemBanner } from "./ProblemBanner.tsx";
 
@@ -113,6 +114,7 @@ function UpdateBanner() {
  *   does not answer. Not when a live is on the screen: the live says it over its image (`useLiveViewShown`), and the
  *   same message must not be there twice. The strong warning of a live that does not come back belongs to the live
  *   itself, so it is only ever shown by it;
+ * - the babyphone on its own Wi-Fi, where no alert can leave (`SetupWifiBanner`);
  * - a change of the mode that another device made;
  * - a new version of the app that waits;
  * - the reminder that the notifications are off, on the state (`/`) only: a discreet line that stays there, and does
@@ -134,6 +136,7 @@ export function Banners() {
     <>
       <AlarmBanner />
       {!liveShown && <ProblemBanner liveTrouble="none" troubleSince={null} />}
+      <SetupWifiBanner />
       <ModeChangeBanner />
       {updateWaiting && <UpdateBanner />}
       {pathname === "/" && <NotificationsReminder />}

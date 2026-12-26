@@ -17,7 +17,7 @@ import type { Platform } from "../device/platform.ts";
 import { type FakeRoute, useFakeApi } from "../test/fakeApi.ts";
 import { fakeSubscription, makeFakePush, type FakePushOptions, pushRoutes } from "../test/fakePush.ts";
 import { renderAppWithState } from "../test/renderAppWithState.tsx";
-import { makeNest, makePhone, makePreferences, makeState } from "../test/stateFixture.ts";
+import { makeNest, makeNetworks, makePhone, makePreferences, makeState } from "../test/stateFixture.ts";
 import { NotificationsReminder } from "./NotificationsReminder.tsx";
 import { SettingsScreen } from "./SettingsScreen.tsx";
 
@@ -76,7 +76,12 @@ async function renderWithPush(
 ) {
   const babyphone = fakePreferences(makePreferences());
   // eslint-disable-next-line react-hooks/rules-of-hooks -- test helper, not a hook
-  useFakeApi({ ...babyphone.routes, ...pushRoutes(), ...options.routes });
+  useFakeApi({
+    "GET /api/networks": { body: makeNetworks() },
+    ...babyphone.routes,
+    ...pushRoutes(),
+    ...options.routes,
+  });
   // The address of the client is part of the key of the state in the cache: the fake API comes first.
   push.queryClient.setQueryData(getStateQueryKey(), options.state ?? makeState());
   const root = createRootRoute({
@@ -559,5 +564,21 @@ describe("SettingsScreen, the version", () => {
     // THEN the version is unknown, and the rest of the screen works
     expect(within(screen.getByRole("region", { name: "Version" })).getByText("inconnue")).toBeInTheDocument();
     expect(await screen.findByRole("radio", { name: "Moyenne" })).toBeInTheDocument();
+  });
+});
+
+describe("SettingsScreen, the networks", () => {
+  it.each([true, false])("gives every device the same buttons (super admin: %s)", async (is_admin) => {
+    // GIVEN a babyphone that knows a network it is not on
+    await renderSettings({
+      routes: {
+        "GET /api/nest": { body: makeNest({ is_admin }) },
+        "GET /api/networks": { body: makeNetworks({ saved: [{ id: "v", ssid: "Voisins", in_use: false }] }) },
+      },
+    });
+
+    // THEN
+    expect(await screen.findByRole("button", { name: "Supprimer Voisins" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Ajouter un réseau" })).toBeEnabled();
   });
 });

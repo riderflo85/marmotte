@@ -15,7 +15,7 @@ const IPHONE_IN_SAFARI: Platform = { kind: "iphone", installed: false, iosNotIns
 const IPHONE_INSTALLED: Platform = { kind: "iphone", installed: true, iosNotInstalled: false };
 const DESKTOP: Platform = { kind: "desktop", installed: false, iosNotInstalled: false };
 
-const PAIRING_ROUTES = { "GET /api/pairing": { body: { nest_exists: true } } };
+const PAIRING_ROUTES = { "GET /api/pairing": { body: { nest_exists: true, setup_open: false } } };
 
 /** A babyphone that knows this device and its notifications. */
 function useFakeAnswers(): void {
@@ -112,7 +112,11 @@ describe("WelcomeFlow", () => {
 
   it("goes back to the installation when it must come first", async () => {
     // GIVEN no nest, on an iPhone in Safari
-    renderFlow(IPHONE_IN_SAFARI, { paired: false }, { "GET /api/pairing": { body: { nest_exists: false } } });
+    renderFlow(
+      IPHONE_IN_SAFARI,
+      { paired: false },
+      { "GET /api/pairing": { body: { nest_exists: false, setup_open: false } } },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Continuer sans installer" }));
 
     // WHEN
@@ -201,7 +205,7 @@ describe("WelcomeFlow", () => {
       { paired: false },
       {
         ...pushRoutes(),
-        "GET /api/pairing": { body: { nest_exists: false } },
+        "GET /api/pairing": { body: { nest_exists: false, setup_open: false } },
         "POST /api/pairing/nest": { status: 201, body: { phone_id: 1, receives_alerts: false } },
       },
     );

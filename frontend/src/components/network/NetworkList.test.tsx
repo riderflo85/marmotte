@@ -5,7 +5,7 @@ import type { NearbyNetworkOut } from "../../api/generated";
 import { makeNearby } from "../../test/nearbyFixture.ts";
 import { NetworkList } from "./NetworkList.tsx";
 
-type Options = { scanning?: boolean; busy?: boolean; retrySsid?: string };
+type Options = { scanning?: boolean; busy?: boolean; retrySsid?: string; saveOnly?: boolean };
 
 function renderList(networks: NearbyNetworkOut[], options: Options = {}) {
   const onScan = vi.fn();
@@ -16,6 +16,7 @@ function renderList(networks: NearbyNetworkOut[], options: Options = {}) {
       scanning={options.scanning ?? false}
       busy={options.busy ?? false}
       retrySsid={options.retrySsid}
+      saveOnly={options.saveOnly}
       onScan={onScan}
       onChoose={onChoose}
     />,
@@ -26,6 +27,20 @@ function renderList(networks: NearbyNetworkOut[], options: Options = {}) {
 }
 
 describe("NetworkList", () => {
+  it("only saves: a saved network is not chosen, the buttons say « Enregistrer », the search may freeze the image", () => {
+    const { network } = renderList([makeNearby({ ssid: "Maison", saved: true }), makeNearby({ ssid: "Voisins" })], {
+      saveOnly: true,
+    });
+    expect(network("Maison")).toBeDisabled();
+    expect(network("Maison")).toHaveAccessibleName(/Enregistré/);
+    expect(screen.getByText("L'image peut se figer un instant pendant la recherche.")).toBeInTheDocument();
+    fireEvent.click(network("Voisins"));
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Autre réseau…" }));
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rejoindre" })).not.toBeInTheDocument();
+  });
+
   it("keeps the order of the babyphone, and names each network in full", () => {
     renderList([
       makeNearby({ ssid: "Voisins", signal: 20, has_5ghz: false }),

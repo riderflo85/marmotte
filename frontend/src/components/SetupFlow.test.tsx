@@ -117,6 +117,19 @@ afterEach(() => {
 });
 
 describe("SetupFlow", () => {
+  it("greys the Sieste on the setup Wi-Fi, the surveillance staying possible", async () => {
+    // GIVEN / WHEN
+    await renderSetup("/setup?step=mode", { state: makeState({ sieste_blocked_by: ["setup_network"] }) });
+
+    // THEN
+    const button = screen.getByRole("button", { name: "Lancer la Sieste" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(
+      "Le babyphone est sur son propre Wi-Fi : aucune alerte ne peut partir. Choisis un réseau.",
+    );
+    expect(screen.getByRole("button", { name: "Lancer la Surveillance" })).toBeEnabled();
+  });
+
   it("framing, mic, then mode", async () => {
     // GIVEN the setup, which opens on the framing
     const { router, live } = await renderSetup("/setup");

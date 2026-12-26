@@ -72,6 +72,30 @@ describe("StatusScreen", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Sieste dans 15 s" })).toBeInTheDocument();
   });
 
+  it.each([
+    ["wifi", "2.4", 1],
+    ["wifi", "5", 0],
+    ["ethernet", "2.4", 0],
+  ] as const)("warns about the image on a Wi-Fi in 2.4 GHz only: %s %s", async (link, band, count) => {
+    // GIVEN / WHEN
+    await renderAppWithState(makeState({ network: { link, ssid: "Maison", band } }));
+
+    // THEN
+    expect(screen.queryAllByText("Wi-Fi en 2,4 GHz : l'image peut se figer.")).toHaveLength(count);
+  });
+
+  it("greys the Sieste on the setup Wi-Fi, with its reason", async () => {
+    // GIVEN a surveillance on the setup Wi-Fi
+    await renderAppWithState(inService({ mode: "silent", service: "silent", sieste_blocked_by: ["setup_network"] }));
+
+    // THEN
+    const button = screen.getByRole("button", { name: "Lancer la Sieste" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(
+      "Le babyphone est sur son propre Wi-Fi : aucune alerte ne peut partir. Choisis un réseau.",
+    );
+  });
+
   it("shows the microphone, the camera and the network", async () => {
     // GIVEN a babyphone whose micro and network are fine and whose camera sleeps (on demand)
     await renderAppWithState(

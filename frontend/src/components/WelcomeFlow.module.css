@@ -107,7 +107,15 @@
   margin-top: var(--space-4);
 }
 
+/* A way out of the app that looks like the main button. */
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .primary,
+.primaryLink,
 .secondary {
   min-height: var(--tap-size);
   padding: 0 var(--space-6);
@@ -116,7 +124,8 @@
   cursor: pointer;
 }
 
-.primary {
+.primary,
+.primaryLink {
   background: var(--color-primary);
   color: var(--color-primary-text);
   font-weight: 600;
@@ -135,6 +144,7 @@
 
 .link:focus-visible,
 .primary:focus-visible,
+.primaryLink:focus-visible,
 .secondary:focus-visible,
 .field input:focus-visible {
   outline: 2px solid var(--color-primary);

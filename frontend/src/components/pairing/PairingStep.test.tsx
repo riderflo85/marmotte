@@ -13,7 +13,7 @@ const RECOVER_LINK = "Je suis le super admin et je n'ai plus d'appareil";
 const INSTALL_FIRST = "Installe d'abord Marmotte sur cet appareil";
 
 function renderStep(platform: Platform = DESKTOP, nestExists = false) {
-  fakePairingApi({ "GET /api/pairing": { body: { nest_exists: nestExists } } });
+  fakePairingApi({ "GET /api/pairing": { body: { nest_exists: nestExists, setup_open: false } } });
   const onInstall = vi.fn();
   render(<PairingStep platform={platform} storage={localStorage} onPaired={vi.fn()} onInstall={onInstall} />);
   return { onInstall };
@@ -24,6 +24,55 @@ afterEach(() => {
 });
 
 describe("PairingStep", () => {
+  it("tries again on request on the setup Wi-Fi, and says when the babyphone does not answer", async () => {
+    // GIVEN the setup Wi-Fi open, then a babyphone out of reach, then back on the network of the place
+    let answer: "setup" | "down" | "home" = "setup";
+    fakePairingApi({
+      "GET /api/pairing": () =>
+        answer === "down"
+          ? Promise.reject(new TypeError("down"))
+          : Response.json({ nest_exists: true, setup_open: answer === "setup" }),
+    });
+    render(<PairingStep platform={DESKTOP} storage={localStorage} onPaired={vi.fn()} onInstall={vi.fn()} />);
+    await screen.findByRole("heading", { name: "Choisis d'abord le Wi-Fi du lieu" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // WHEN
+    answer = "down";
+    fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+
+    // THEN
+    expect(await screen.findByRole("alert")).toHaveTextContent("Le babyphone ne répond pas.");
+
+    // WHEN
+    answer = "home";
+    fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+
+    // THEN
+    expect(await screen.findByRole("heading", { name: "Rejoindre le nid" })).toBeInTheDocument();
+  });
+
+  it.each([false, true])("asks for the Wi-Fi of the place first on the setup Wi-Fi (nest: %s)", async (exists) => {
+    // GIVEN the setup Wi-Fi open, then the babyphone on the network of the place
+    let setupOpen = true;
+    fakePairingApi({ "GET /api/pairing": () => Response.json({ nest_exists: exists, setup_open: setupOpen }) });
+    render(<PairingStep platform={IPHONE_IN_SAFARI} storage={localStorage} onPaired={vi.fn()} onInstall={vi.fn()} />);
+
+    // THEN no form, only the way to the page
+    expect(await screen.findByRole("heading", { name: "Choisis d'abord le Wi-Fi du lieu" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Choisir le Wi-Fi" })).toHaveAttribute("href", "http://10.42.0.1/");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+
+    // WHEN the app comes back to the front
+    setupOpen = false;
+    fireEvent(document, new Event("visibilitychange"));
+
+    // THEN the pairing is back
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Choisis d'abord le Wi-Fi du lieu" })).not.toBeInTheDocument(),
+    );
+  });
+
   it("creates the nest when there is none", async () => {
     // GIVEN no nest
     renderStep();
@@ -49,7 +98,9 @@ describe("PairingStep", () => {
     fakePairingApi({
       "GET /api/pairing": () => {
         calls += 1;
-        return calls === 1 ? Promise.reject(new TypeError("down")) : Response.json({ nest_exists: true });
+        return calls === 1
+          ? Promise.reject(new TypeError("down"))
+          : Response.json({ nest_exists: true, setup_open: false });
       },
     });
     render(<PairingStep platform={DESKTOP} storage={localStorage} onPaired={vi.fn()} onInstall={vi.fn()} />);
@@ -68,7 +119,7 @@ describe("PairingStep", () => {
   it("goes on to joining when somebody else created the nest while the form was open", async () => {
     // GIVEN no nest at first, then one by the time the form is sent
     fakePairingApi({
-      "GET /api/pairing": { body: { nest_exists: false } },
+      "GET /api/pairing": { body: { nest_exists: false, setup_open: false } },
       "POST /api/pairing/nest": { status: 409, body: { code: "nest_exists", detail: "x" } },
     });
     render(<PairingStep platform={DESKTOP} storage={localStorage} onPaired={vi.fn()} onInstall={vi.fn()} />);
@@ -127,7 +178,9 @@ describe("PairingStep", () => {
     fakePairingApi({
       "GET /api/pairing": () => {
         nest.reads += 1;
-        return nest.silent ? Promise.reject(new TypeError("down")) : Response.json({ nest_exists: nest.exists });
+        return nest.silent
+          ? Promise.reject(new TypeError("down"))
+          : Response.json({ nest_exists: nest.exists, setup_open: false });
       },
       "POST /api/pairing/join": post,
       "POST /api/pairing/recover": post,
@@ -273,7 +326,9 @@ describe("PairingStep", () => {
       "GET /api/pairing": () =>
         new Promise<Response>((resolve, reject) => {
           held.push((exists) =>
-            exists === null ? reject(new TypeError("down")) : resolve(Response.json({ nest_exists: exists })),
+            exists === null
+              ? reject(new TypeError("down"))
+              : resolve(Response.json({ nest_exists: exists, setup_open: false })),
           );
         }),
     });

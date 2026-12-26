@@ -5,6 +5,8 @@
   border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-text);
+  /* A name of 32 characters without a space, quoted in a title, breaks rather than leave the window. */
+  overflow-wrap: anywhere;
 }
 
 .dialog::backdrop {

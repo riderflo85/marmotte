@@ -10,12 +10,13 @@ const SSID_MAX_BYTES = 32;
 
 type OtherNetworkFormProps = {
   busy: boolean;
+  saveOnly: boolean;
   onChoose: (choice: ChooseNetworkIn) => void;
   onCancel: () => void;
 };
 
 /** « Autre réseau… »: a network that does not announce its name, typed by hand. */
-export function OtherNetworkForm({ busy, onChoose, onCancel }: OtherNetworkFormProps) {
+export function OtherNetworkForm({ busy, saveOnly, onChoose, onCancel }: OtherNetworkFormProps) {
   const nameId = useId();
   const securityName = useId();
   const tooLongId = useId();
@@ -85,7 +86,7 @@ export function OtherNetworkForm({ busy, onChoose, onCancel }: OtherNetworkFormP
           Annuler
         </button>
         <button type="submit" className={styles.primary} disabled={!ready}>
-          Rejoindre
+          {saveOnly ? "Enregistrer" : "Rejoindre"}
         </button>
       </div>
     </form>

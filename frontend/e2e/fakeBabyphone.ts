@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, type Route, test } from "@playwright/t
 import type {
   ErrorOut,
   GetNestResponse,
+  GetNetworksResponse,
   GetPairingResponse,
   GetPreferencesResponse,
   GetStateResponse,
@@ -327,6 +328,8 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
           });
         case "GET /api/preferences":
           return reply<GetPreferencesResponse>(route, makePreferences());
+        case "GET /api/networks":
+          return reply<GetNetworksResponse>(route, { saved: [], setup_open: false, joining: null, last_failure: null });
         case "GET /api/nest":
           return reply<GetNestResponse>(route, scenario.nest ?? makeNest());
         case "GET /api/phones":

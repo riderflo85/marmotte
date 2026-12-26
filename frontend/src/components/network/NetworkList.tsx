@@ -19,18 +19,21 @@ type NetworkRowProps = {
   busy: boolean;
   /** Whether its password is being asked. */
   asking: boolean;
+  saveOnly: boolean;
   onAsk: () => void;
   onCancel: () => void;
   onChoose: (choice: ChooseNetworkIn) => void;
 };
 
 /** One network in range: the button that chooses it, « ⓘ », and its password when it takes one. */
-function NetworkRow({ network, busy, asking, onAsk, onCancel, onChoose }: NetworkRowProps) {
+function NetworkRow({ network, busy, asking, saveOnly, onAsk, onCancel, onChoose }: NetworkRowProps) {
   const { ssid, kind, saved, security } = network;
   const buttonRef = useRef<HTMLButtonElement>(null);
   const detailsId = useId();
   const [detailed, setDetailed] = useState(false);
   const unsupported = kind === "unsupported";
+  // A saved network cannot be saved again (`network_known`).
+  const unchoosable = unsupported || (saveOnly && saved);
   const choose = () => {
     // A saved network is tried with the password the babyphone has.
     if (saved || kind === "open") {
@@ -42,7 +45,7 @@ function NetworkRow({ network, busy, asking, onAsk, onCancel, onChoose }: Networ
   return (
     <li className={styles.network}>
       <div className={styles.row}>
-        <button ref={buttonRef} type="button" className={styles.choose} disabled={busy || unsupported} onClick={choose}>
+        <button ref={buttonRef} type="button" className={styles.choose} disabled={busy || unchoosable} onClick={choose}>
           <span className={styles.head}>
             <span className={styles.name}>{ssid}</span>{" "}
             {kind !== "open" && (
@@ -70,10 +73,11 @@ function NetworkRow({ network, busy, asking, onAsk, onCancel, onChoose }: Networ
         </button>
       </div>
       {detailed && <NetworkDetails id={detailsId} network={network} />}
-      {asking && !unsupported && (
+      {asking && !unchoosable && (
         <PasswordForm
           ssid={ssid}
           busy={busy}
+          saveOnly={saveOnly}
           onSubmit={(password) => onChoose({ ssid, password })}
           onCancel={() => {
             onCancel();
@@ -93,6 +97,8 @@ type NetworkListProps = {
   busy: boolean;
   /** A network whose password was refused: it is asked again. Read when the list appears. */
   retrySsid?: string;
+  /** The choice only saves the network, for later: the babyphone stays on the one it is on. */
+  saveOnly?: boolean;
   onScan: () => void;
   onChoose: (choice: ChooseNetworkIn) => void;
 };
@@ -101,7 +107,15 @@ type NetworkListProps = {
  * The networks around the babyphone, to choose one. It asks nothing of the babyphone itself, so that the setup page and
  * the app share it. A password lives only in its form.
  */
-export function NetworkList({ networks, scanning, busy, retrySsid, onScan, onChoose }: NetworkListProps) {
+export function NetworkList({
+  networks,
+  scanning,
+  busy,
+  retrySsid,
+  saveOnly = false,
+  onScan,
+  onChoose,
+}: NetworkListProps) {
   const warningId = useId();
   const otherRef = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState<string | null>(retrySsid ?? null);
@@ -119,7 +133,9 @@ export function NetworkList({ networks, scanning, busy, retrySsid, onScan, onCho
     <div className={styles.list}>
       <div className={styles.search}>
         <p id={warningId} className={styles.hint}>
-          Le Wi-Fi peut se couper un instant pendant la recherche.
+          {saveOnly
+            ? "L'image peut se figer un instant pendant la recherche."
+            : "Le Wi-Fi peut se couper un instant pendant la recherche."}
         </p>
         <button
           type="button"
@@ -143,6 +159,7 @@ export function NetworkList({ networks, scanning, busy, retrySsid, onScan, onCho
           <PasswordForm
             ssid={unlisted}
             busy={busy}
+            saveOnly={saveOnly}
             onSubmit={(password) => onChoose({ ssid: unlisted, password, hidden: true })}
             onCancel={() => {
               ask(null);
@@ -159,6 +176,7 @@ export function NetworkList({ networks, scanning, busy, retrySsid, onScan, onCho
             network={network}
             busy={busy}
             asking={asking === network.ssid}
+            saveOnly={saveOnly}
             onAsk={() => ask(network.ssid)}
             onCancel={() => ask(null)}
             onChoose={onChoose}
@@ -180,6 +198,7 @@ export function NetworkList({ networks, scanning, busy, retrySsid, onScan, onCho
       {other && (
         <OtherNetworkForm
           busy={busy}
+          saveOnly={saveOnly}
           onChoose={onChoose}
           onCancel={() => {
             setOther(false);
