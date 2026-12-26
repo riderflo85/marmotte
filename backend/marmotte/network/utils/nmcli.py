@@ -204,7 +204,7 @@ class NmcliControl:
 
     async def scan(self, *, rescan: bool) -> list[AccessPoint]:
         device = (await self._devices()).get(WIFI_INTERFACE)
-        if device is None or device.state in OFF_STATES or device.connection == SETUP_PROFILE:
+        if device is None or device.state in OFF_STATES:
             return []
         result = await self._checked(
             [*SCAN_COMMAND, "--rescan", "yes" if rescan else "no"],

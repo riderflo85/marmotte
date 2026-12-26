@@ -318,12 +318,24 @@ class TestScan:
         assert [point.ssid for point in points] == [""]
         assert nmcli.of("device wifi")[0][-2:] == ["--rescan", "no"]
 
-    @pytest.mark.parametrize("output", ["device_show_cable_and_setup.txt", "device_show_wlan0_unmanaged.txt"])
-    def test_nothing_with_the_wifi_off_or_the_setup_one_open(self, tmp_path: Path, output: str) -> None:
+    def test_searches_with_the_setup_wifi_open(self, tmp_path: Path) -> None:
+        """A search does not need the setup Wi-Fi closed, and leaves it out of the list."""
+        # GIVEN
+        nmcli = FakeNmcli()
+        nmcli.devices = fixture("device_show_cable_and_setup.txt")
+        nmcli.wifi_list = fixture("wifi_list_setup_open.txt")
+        # WHEN
+        points = asyncio.run(control(nmcli, tmp_path).scan(rescan=True))
+        # THEN
+        assert points
+        assert "Marmotte" not in [point.ssid for point in points]
+        assert nmcli.of("device wifi")[0][-2:] == ["--rescan", "yes"]
+
+    def test_nothing_with_the_wifi_off(self, tmp_path: Path) -> None:
         """As the contract says: the list is not even asked."""
         # GIVEN
         nmcli = FakeNmcli()
-        nmcli.devices = fixture(output)
+        nmcli.devices = fixture("device_show_wlan0_unmanaged.txt")
         # WHEN / THEN
         assert asyncio.run(control(nmcli, tmp_path).scan(rescan=True)) == []
         assert nmcli.of("device wifi") == []

@@ -27,7 +27,7 @@ const takeFocus = (element: HTMLElement | null) => element?.focus();
 
 /**
  * The page a phone sees on the Wi-Fi of the babyphone, to choose the network of the place. It asks for nothing else than
- * `/api/setup-wifi`, and a failed reading (the Wi-Fi is cut while the babyphone searches or joins) keeps what it shows.
+ * `/api/setup-wifi`, and a failed reading (the Wi-Fi is cut while the babyphone joins) keeps what it shows.
  *
  * The choice is a plain request, not a mutation: the cache of TanStack Query would keep its password.
  */

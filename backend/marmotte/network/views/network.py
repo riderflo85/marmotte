@@ -57,7 +57,7 @@ async def get_nearby_networks(request: HttpRequest) -> NearbyOut:
 
 @router.post("/scan", response={202: None, 401: ErrorOut, 409: ErrorOut, 503: ErrorOut})
 async def post_network_scan(request: HttpRequest) -> Status[None]:
-    """Start a search and answer at once: it lasts longer than the app waits, and may cut the Wi-Fi of the phone."""
+    """Start a search and answer at once: it lasts longer than the app waits."""
     require_watcher().scan()
     return Status(202, None)
 

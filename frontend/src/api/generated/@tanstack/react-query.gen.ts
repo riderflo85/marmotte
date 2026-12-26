@@ -318,7 +318,7 @@ export const getNearbyNetworksOptions = (options?: Options<GetNearbyNetworksData
 /**
  * Post Network Scan
  *
- * Start a search and answer at once: it lasts longer than the app waits, and may cut the Wi-Fi of the phone.
+ * Start a search and answer at once: it lasts longer than the app waits.
  */
 export const postNetworkScanMutation = (options?: Partial<Options<PostNetworkScanData>>): UseMutationOptions<unknown, PostNetworkScanError, Options<PostNetworkScanData>> => {
     const mutationOptions: UseMutationOptions<unknown, PostNetworkScanError, Options<PostNetworkScanData>> = {
@@ -682,7 +682,7 @@ export const postSetupWifiJoinMutation = (options?: Partial<Options<PostSetupWif
 /**
  * Post Setup Wifi Scan
  *
- * Start a search and answer at once: the setup Wi-Fi is cut while it lasts.
+ * Start a search and answer at once; the setup Wi-Fi stays open meanwhile.
  */
 export const postSetupWifiScanMutation = (options?: Partial<Options<PostSetupWifiScanData>>): UseMutationOptions<unknown, PostSetupWifiScanError, Options<PostSetupWifiScanData>> => {
     const mutationOptions: UseMutationOptions<unknown, PostSetupWifiScanError, Options<PostSetupWifiScanData>> = {

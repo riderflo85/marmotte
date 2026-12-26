@@ -16,6 +16,8 @@ CABLE_LOST_S = 300.0
 """Time after the cable is lost, with nothing to replace it, before the Pi acts."""
 RETRY_KNOWN_S = 120.0
 """Once connected, time between two searches for a known Wi-Fi while it is missing."""
+SETUP_SEARCH_POLL_S = 60.0
+"""Time between two searches made with the setup Wi-Fi open."""
 ETHERNET_INTERFACE = "eth0"
 """Name of the cable interface of the Pi."""
 WIFI_INTERFACE = "wlan0"

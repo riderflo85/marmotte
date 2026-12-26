@@ -72,6 +72,8 @@ class FakeNetworkControl:
         """Signal of the networks around."""
         self.passwords: dict[str, str | None] = {}
         """The password each network accepts."""
+        self.hidden: set[str] = set()
+        """Names of the saved networks that do not announce their name."""
         self.profiles: dict[str, FakeProfile] = {}
         self.on = True
         self.setup = False
@@ -144,11 +146,13 @@ class FakeNetworkControl:
         for key, profile in self.profiles.items():
             if profile.proven:
                 by_name.setdefault(profile.ssid, []).append(key)
-        return [SavedNetwork(network_id(ssid), ssid, tuple(keys), False) for ssid, keys in by_name.items()]
+        return [
+            SavedNetwork(network_id(ssid), ssid, tuple(keys), ssid in self.hidden) for ssid, keys in by_name.items()
+        ]
 
     async def scan(self, *, rescan: bool) -> list[AccessPoint]:
         await self.call("scan")
-        if not self.on or self.setup:
+        if not self.on:
             return []
         return [
             AccessPoint(ssid, "00:00:00:00:00:01", 36, 5180, "270 Mbit/s", signal, "WPA2")

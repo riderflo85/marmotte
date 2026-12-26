@@ -78,7 +78,8 @@ class NetworkControl(Protocol):
     async def scan(self, *, rescan: bool) -> list[AccessPoint]:
         """Return the access points around: after a new search with ``rescan``, else those of the last one.
 
-        Nothing is seen with the Wi-Fi off, nor with the setup Wi-Fi open.
+        Nothing is seen with the Wi-Fi off. A search leaves an open setup Wi-Fi open, and its phones connected; the Pi's
+        own setup Wi-Fi is never listed.
         """
         ...
 

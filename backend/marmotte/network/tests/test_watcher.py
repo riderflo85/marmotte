@@ -17,6 +17,7 @@ from marmotte.network.tests.fakes import FakeClock
 from marmotte.network.tests.fakes import FakeInternetProbe
 from marmotte.network.tests.fakes import FakeNetworkControl
 from marmotte.network.tests.fakes import FakeProfile
+from marmotte.network.tests.fakes import Hold
 from marmotte.network.utils.control import JoinReason
 from marmotte.network.utils.decide import NetworkMemory
 from marmotte.network.utils.memory import read_memory
@@ -106,6 +107,12 @@ def refusal_of(error: pytest.ExceptionInfo[ActionRefused]) -> RefusalCode:
 
 def last_set_wifi(control: FakeNetworkControl) -> tuple[object, ...]:
     return [call for call in control.calls if call[0] == "set_wifi"][-1]
+
+
+def hide_a_saved_network(rig: Rig) -> None:
+    """A search cannot tell whether it is around: the setup Wi-Fi closes to try it."""
+    rig.control.save(HOME)
+    rig.control.hidden.add(HOME)
 
 
 class TestNetworkWatcherState:
@@ -423,6 +430,7 @@ class TestNetworkWatcherRound:
         # GIVEN
         rig.in_service = True
         rig.control.phone_count = 1
+        hide_a_saved_network(rig)
 
         async def scenario() -> None:
             await rig.open_setup()
@@ -441,6 +449,7 @@ class TestNetworkWatcherRound:
         # GIVEN
         rig.in_service = True
         rig.control.phone_count = 1
+        hide_a_saved_network(rig)
 
         async def scenario() -> None:
             await rig.open_setup()
@@ -458,6 +467,7 @@ class TestNetworkWatcherRound:
         """Nothing in service, a connected phone keeps the setup Wi-Fi open; 5 minutes after it left, it closes."""
         # GIVEN
         rig.control.phone_count = 1
+        hide_a_saved_network(rig)
 
         async def scenario() -> None:
             await rig.open_setup()
@@ -1250,26 +1260,27 @@ class TestNetworkWatcherScan:
 
         run(scenario)
 
-    def test_scan_on_the_setup_wifi_reopens_it(self, rig: Rig) -> None:
-        """2 s, close, search, open again, without restarting its time."""
+    def test_scan_on_the_setup_wifi_does_not_close_it(self, rig: Rig) -> None:
+        """One search, at once, the setup Wi-Fi open all along."""
 
         async def scenario() -> None:
             await rig.open_setup()
             phase = read_memory(rig.run_dir, "boot").phase_since_s
-            rig.clock.uptime_s += 100
+            rig.clock.uptime_s += 30
             start = rig.clock.uptime_s
             # WHEN
             rig.watcher.scan()
             await rig.idle()
             # THEN
-            assert rig.control.names() == ["close_setup", "scan", "open_setup"]
-            assert rig.clock.uptime_s == start + 2
+            assert rig.control.names() == ["scan"]
+            assert rig.clock.uptime_s == start
+            assert rig.control.setup
             assert read_memory(rig.run_dir, "boot").phase_since_s == phase
 
         run(scenario)
 
-    def test_failed_scan_reopens_the_setup_wifi(self, rig: Rig) -> None:
-        """A search that fails does not leave the page closed."""
+    def test_failed_scan_leaves_the_setup_wifi_open(self, rig: Rig) -> None:
+        """A search that fails does not close the page."""
 
         async def scenario() -> None:
             await rig.open_setup()
@@ -1278,19 +1289,19 @@ class TestNetworkWatcherScan:
             rig.watcher.scan()
             await rig.idle()
             # THEN
-            assert rig.control.setup
+            assert rig.control.names() == ["scan"]
+            assert rig.watcher.setup_open
 
         run(scenario)
 
-    @pytest.mark.parametrize("held_call", ["close_setup", "scan"])
-    def test_choice_during_a_scan_is_accepted(self, rig: Rig, held_call: str) -> None:
-        """The choice cancels the search, keeps the branch of the setup Wi-Fi, and nothing reopens before the try."""
+    def test_choice_during_a_scan_is_accepted(self, rig: Rig) -> None:
+        """The choice cancels the search and is tried from the setup Wi-Fi."""
         # GIVEN
         rig.control.add(BOX, PASSWORD)
 
         async def scenario() -> None:
             await rig.open_setup()
-            held = rig.control.hold(held_call)
+            held = rig.control.hold("scan")
             rig.watcher.scan()
             await held.entered.wait()
             await rig.watcher.tick()
@@ -1303,6 +1314,241 @@ class TestNetworkWatcherScan:
             assert joining is True
             assert rig.control.names() == ["close_setup", "scan", "create", "activate", "prove", "delete"]
             assert rig.control.joined == BOX
+
+        run(scenario)
+
+
+async def background_search(rig: Rig) -> Hold:
+    """Start the search that the watcher makes by itself on its open setup Wi-Fi, and hold it."""
+    held = rig.control.hold("scan")
+    rig.clock.uptime_s += 60
+    await rig.watcher.tick()
+    await held.entered.wait()
+    return held
+
+
+class TestNetworkWatcherSetupSearch:
+    def test_searches_every_minute_without_closing(self, rig: Rig) -> None:
+        """One search a minute; the page is not shown searching, and no time of the decision moves."""
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            memory = read_memory(rig.run_dir, "boot")
+            # WHEN
+            await rig.rounds(200)
+            # THEN
+            assert rig.control.names() == ["scan"] * 3
+            assert read_memory(rig.run_dir, "boot") == memory
+            held = await background_search(rig)
+            assert not rig.watcher.scanning
+            held.release.set()
+            await rig.idle()
+
+        run(scenario)
+
+    def test_closes_only_once_a_known_network_is_seen(self, rig: Rig) -> None:
+        """Deserted for long, the setup Wi-Fi stays open until a search sees a saved network."""
+        # GIVEN
+        rig.control.save(HOME)
+        rig.control.add(OTHERS)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await rig.rounds(1800)
+            assert "close_setup" not in rig.control.names()
+            # WHEN
+            rig.control.add(HOME)
+            start = rig.clock.uptime_s
+            await rig.until(lambda: rig.control.joined == HOME)
+            # THEN
+            assert rig.clock.uptime_s - start <= 70
+
+        run(scenario)
+
+    def test_hidden_saved_network_keeps_the_alternation(self, rig: Rig) -> None:
+        """A search does not show a hidden network: the setup Wi-Fi still closes to try."""
+        # GIVEN
+        rig.control.save(HOME)
+        rig.control.hidden.add(HOME)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            # WHEN / THEN
+            await rig.until(lambda: not rig.control.setup, 400)
+
+        run(scenario)
+
+    def test_failed_searches_go_on_and_log_once(self, rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+        """A search that fails does not stop the following ones, nor fill the log."""
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.failing.add("scan")
+            # WHEN
+            await rig.rounds(200)
+            # THEN
+            assert rig.control.names() == ["scan"] * 3
+            assert len([record for record in caplog.records if "setup Wi-Fi open failed" in record.message]) == 1
+
+        run(scenario)
+
+    def test_a_failed_search_forgets_what_was_seen(self, rig: Rig) -> None:
+        """A search that fails forgets what the one before saw: the present rules apply again."""
+        # GIVEN
+        rig.control.save(HOME)
+        rig.control.add(OTHERS)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await rig.rounds(400)
+            assert "close_setup" not in rig.control.names()
+            rig.control.calls.clear()
+            rig.control.failing.add("scan")
+            # WHEN
+            await rig.until(lambda: not rig.control.setup, 200)
+            # THEN
+            assert rig.control.names() == ["scan", "close_setup", "set_wifi", "scan"]
+
+        run(scenario)
+
+    @pytest.mark.parametrize(("failing", "listed"), [("saved", [OTHERS]), ("scan", [BOX])])
+    def test_a_parent_search_that_fails_in_part(self, rig: Rig, failing: str, listed: list[str]) -> None:
+        """The networks found are shown though the saved ones cannot be read; with no search, the old list stays."""
+        # GIVEN
+        rig.control.add(BOX)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.around = {OTHERS: 50}
+            rig.control.failing.add(failing)
+            # WHEN
+            rig.watcher.scan()
+            await rig.idle()
+            # THEN
+            assert [network.ssid for network in rig.watcher.nearby()] == listed
+
+        run(scenario)
+
+    def test_an_empty_search_says_nothing(self, rig: Rig) -> None:
+        """No access point at all is not told apart from a search that was not made."""
+        # GIVEN
+        rig.control.save(HOME)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            # WHEN / THEN
+            await rig.until(lambda: not rig.control.setup, 400)
+
+        run(scenario)
+
+    def test_its_own_search_leaves_the_list_as_it_is(self, rig: Rig) -> None:
+        """The list the parent is looking at only changes when they ask."""
+        # GIVEN
+        rig.control.add(BOX)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            listed = rig.watcher.nearby()
+            rig.control.around = {OTHERS: 50}
+            # WHEN
+            await rig.rounds(200)
+            # THEN
+            assert "scan" in rig.control.names()
+            assert rig.watcher.nearby() == listed
+
+        run(scenario)
+
+    @pytest.mark.parametrize("held_call", ["scan", "read"])
+    def test_a_search_taken_over_publishes_the_list(self, rig: Rig, held_call: str) -> None:
+        """Asked while the watcher searches, or just after its points were read: the parent gets them."""
+        # GIVEN
+        rig.control.add(BOX)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.around = {OTHERS: 50}
+            held = await background_search(rig)
+            if held_call == "read":
+                # The reading that ends the operation, after the search.
+                after = rig.control.hold("read")
+                held.release.set()
+                await after.entered.wait()
+                held = after
+            # WHEN
+            rig.watcher.scan()
+            held.release.set()
+            await rig.idle()
+            # THEN
+            assert [network.ssid for network in rig.watcher.nearby()] == [OTHERS]
+
+        run(scenario)
+
+    def test_a_new_opening_forgets_what_was_seen(self, rig: Rig) -> None:
+        """Nothing is known of what is around until the first search of the new opening."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await rig.rounds(70)
+            assert rig.watcher._known_seen is False
+            # WHEN: a failed choice reopens the setup Wi-Fi
+            await rig.watcher.choose(BOX, "wrong")
+            await rig.idle()
+            # THEN
+            assert rig.control.setup
+            assert rig.watcher._known_seen is None
+
+        run(scenario)
+
+    def test_choice_during_the_search_is_accepted(self, rig: Rig) -> None:
+        """A parent is neither refused nor delayed by the search of the watcher."""
+        # GIVEN
+        rig.control.add(BOX, PASSWORD)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await background_search(rig)
+            rig.control.holds.clear()
+            rig.control.calls.clear()
+            start = rig.clock.uptime_s
+            # WHEN
+            joining = await rig.watcher.choose(BOX, PASSWORD)
+            await rig.idle()
+            # THEN
+            assert joining is True
+            assert rig.clock.uptime_s == start + 2
+            assert rig.control.joined == BOX
+
+        run(scenario)
+
+    def test_scan_during_the_search_takes_it_over(self, rig: Rig) -> None:
+        """The parent's search is the one that runs: shown as theirs, not started twice."""
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            held = await background_search(rig)
+            # WHEN
+            rig.watcher.scan()
+            # THEN
+            assert rig.watcher.scanning
+            held.release.set()
+            await rig.idle()
+            assert rig.control.names() == ["scan"]
+            assert not rig.watcher.scanning
+
+        run(scenario)
+
+    def test_removal_during_the_search_is_accepted(self, rig: Rig) -> None:
+        """A removal cancels the search."""
+        # GIVEN
+        rig.control.save(BOX)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            await background_search(rig)
+            # WHEN / THEN
+            assert await rig.watcher.remove(network_id(BOX))
 
         run(scenario)
 

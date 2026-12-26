@@ -174,7 +174,7 @@ class SimulatedNetworkControl:
 
     async def scan(self, *, rescan: bool) -> list[AccessPoint]:
         state = self._sync()
-        return _around(state) if self._on and not self._setup else []
+        return _around(state) if self._on else []
 
     async def create(self, ssid: str, password: str | None, *, hidden: bool, proven: bool) -> tuple[str, ...]:
         state = self._sync()

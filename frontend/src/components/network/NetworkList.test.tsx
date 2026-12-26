@@ -111,10 +111,10 @@ describe("NetworkList", () => {
     expect(screen.queryByText("70 %")).not.toBeInTheDocument();
   });
 
-  it("searches again with ↻, which warns that the Wi-Fi may drop", () => {
+  it("searches again with ↻, which announces no cut on the setup Wi-Fi", () => {
     const { onScan } = renderList([]);
     const scan = screen.getByRole("button", { name: "Relancer la recherche" });
-    expect(scan).toHaveAccessibleDescription("Le Wi-Fi peut se couper un instant pendant la recherche.");
+    expect(scan).toHaveAccessibleDescription("");
     fireEvent.click(scan);
     expect(onScan).toHaveBeenCalledTimes(1);
   });

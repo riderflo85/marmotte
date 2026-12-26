@@ -28,8 +28,8 @@ type AddNetworkDialogProps = {
 
 /**
  * « Ajouter un réseau »: a search, then the list of the setup page. On the setup Wi-Fi, the last list comes first, as on
- * that page: a search cuts the Wi-Fi the phone is on, so only ↻ starts one. The choice is a plain request, not a mutation: the
- * cache of TanStack Query would keep its password.
+ * that page: only ↻ starts a search there, the babyphone already searches by itself. The choice is a plain request, not a
+ * mutation: the cache of TanStack Query would keep its password.
  */
 export function AddNetworkDialog({ saveOnly, retrySsid, onChosen, onClose }: AddNetworkDialogProps) {
   const titleId = useId();

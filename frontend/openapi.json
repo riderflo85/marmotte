@@ -2031,7 +2031,7 @@
     },
     "/api/networks/scan": {
       "post": {
-        "description": "Start a search and answer at once: it lasts longer than the app waits, and may cut the Wi-Fi of the phone.",
+        "description": "Start a search and answer at once: it lasts longer than the app waits.",
         "operationId": "post_network_scan",
         "parameters": [],
         "responses": {
@@ -2903,7 +2903,7 @@
     },
     "/api/setup-wifi/scan": {
       "post": {
-        "description": "Start a search and answer at once: the setup Wi-Fi is cut while it lasts.",
+        "description": "Start a search and answer at once; the setup Wi-Fi stays open meanwhile.",
         "operationId": "post_setup_wifi_scan",
         "parameters": [],
         "responses": {

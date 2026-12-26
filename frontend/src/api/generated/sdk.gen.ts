@@ -253,7 +253,7 @@ export const getNearbyNetworks = <ThrowOnError extends boolean = false>(options?
 /**
  * Post Network Scan
  *
- * Start a search and answer at once: it lasts longer than the app waits, and may cut the Wi-Fi of the phone.
+ * Start a search and answer at once: it lasts longer than the app waits.
  */
 export const postNetworkScan = <ThrowOnError extends boolean = false>(options?: Options<PostNetworkScanData, ThrowOnError>): RequestResult<PostNetworkScanResponses, PostNetworkScanErrors, ThrowOnError> => (options?.client ?? client).post<PostNetworkScanResponses, PostNetworkScanErrors, ThrowOnError>({
     security: [{
@@ -536,7 +536,7 @@ export const postSetupWifiJoin = <ThrowOnError extends boolean = false>(options:
 /**
  * Post Setup Wifi Scan
  *
- * Start a search and answer at once: the setup Wi-Fi is cut while it lasts.
+ * Start a search and answer at once; the setup Wi-Fi stays open meanwhile.
  */
 export const postSetupWifiScan = <ThrowOnError extends boolean = false>(options?: Options<PostSetupWifiScanData, ThrowOnError>): RequestResult<PostSetupWifiScanResponses, PostSetupWifiScanErrors, ThrowOnError> => (options?.client ?? client).post<PostSetupWifiScanResponses, PostSetupWifiScanErrors, ThrowOnError>({ url: '/api/setup-wifi/scan', ...options });
 

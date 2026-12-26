@@ -61,6 +61,8 @@ class NetworkView:
     """Last instant a phone was connected to the setup Wi-Fi."""
     last_touch_s: float | None
     """Last gesture of a parent on the setup Wi-Fi."""
+    known_seen: bool | None = None
+    """Whether the searches with the setup Wi-Fi open see a known network; ``None`` when they cannot tell."""
 
 
 @dataclass(frozen=True)
@@ -139,7 +141,12 @@ def _note_cable(view: NetworkView, memory: NetworkMemory) -> NetworkMemory:
 
 
 def _decide_setup(view: NetworkView, memory: NetworkMemory) -> tuple[NetworkAction, NetworkMemory]:
-    """Close the open setup Wi-Fi to search when nobody is there, or in service when nobody touches it."""
+    """Close the open setup Wi-Fi to search when nobody is there, or in service when nobody touches it.
+
+    Never while the searches made with it open see no known network.
+    """
+    if view.known_seen is False:
+        return NetworkAction.KEEP, memory
     now = view.uptime_s
     deserted = now - max(memory.phase_since_s, view.last_phone_s or 0.0) >= SETUP_OPEN_S
     untouched = view.in_service and now - max(memory.phase_since_s, view.last_touch_s or 0.0) >= UNTOUCHED_S

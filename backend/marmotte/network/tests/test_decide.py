@@ -33,9 +33,10 @@ def _view(
     in_service: bool = False,
     phone: float | None = None,
     touch: float | None = None,
+    known_seen: bool | None = None,
 ) -> NetworkView:
     """A view of the network at ``uptime_s``."""
-    return NetworkView(uptime_s, cable, wifi, online, in_service, phone, touch)
+    return NetworkView(uptime_s, cable, wifi, online, in_service, phone, touch, known_seen)
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,8 @@ class Step:
     """Whether a phone is on the setup Wi-Fi, if it is open."""
     touch: bool = False
     """Whether a parent touches the screen of that phone."""
+    known_seen: bool | None = None
+    """What the searches with the setup Wi-Fi open say."""
 
 
 @dataclass
@@ -98,6 +101,7 @@ def play(steps: Sequence[Step], pi: Pi | None = None) -> list[NetworkAction]:
             in_service=step.in_service,
             phone=pi.last_phone_s,
             touch=pi.last_touch_s,
+            known_seen=step.known_seen,
         )
         action, pi.memory = decide(view, pi.memory)
         match action:
@@ -295,6 +299,42 @@ class TestScenarios:
         actions = play([Step(phone=t != 645) for t in range(3000)])
         # THEN
         assert _done(actions) == [(45, OPEN)]
+
+    @pytest.mark.parametrize(("known_seen", "closed_at"), [(False, None), (True, 345), (None, 345)])
+    def test_deserted_closes_unless_no_known_network_is_seen(
+        self, known_seen: bool | None, closed_at: int | None
+    ) -> None:
+        """Nobody there: closed after 5 minutes, never while the searches see no known network."""
+        # WHEN
+        actions = play([Step(known_seen=known_seen)] * 346)
+        # THEN
+        assert _done(actions) == [(45, OPEN)] + ([(closed_at, SEARCH)] if closed_at else [])
+
+    @pytest.mark.parametrize(("known_seen", "closed_at"), [(False, None), (True, 645), (None, 645)])
+    def test_untouched_in_service_closes_unless_no_known_network_is_seen(
+        self, known_seen: bool | None, closed_at: int | None
+    ) -> None:
+        """A phone never touched in service: the same, after 10 minutes."""
+        # WHEN
+        actions = play([Step(in_service=True, phone=True, known_seen=known_seen)] * 646)
+        # THEN
+        assert _done(actions) == [(45, OPEN)] + ([(closed_at, SEARCH)] if closed_at else [])
+
+    @pytest.mark.parametrize("known_seen", [False, True, None])
+    def test_kept_open_by_a_phone_whatever_is_seen(self, known_seen: bool | None) -> None:
+        """A phone in use, or nothing in service, keeps it open in every case."""
+        # WHEN
+        used = play([Step(in_service=True, phone=True, touch=t % 540 == 0, known_seen=known_seen) for t in range(7200)])
+        idle = play([Step(phone=t != 645, known_seen=known_seen) for t in range(3000)])
+        # THEN
+        assert _done(used) == _done(idle) == [(45, OPEN)]
+
+    def test_known_network_seen_again_closes_at_once(self) -> None:
+        """Deserted for long with nothing known around, then one is seen: closed right away."""
+        # WHEN
+        actions = play([Step(known_seen=t >= 2000) for t in range(2001)])
+        # THEN
+        assert _done(actions) == [(45, OPEN), (2000, SEARCH)]
 
     def test_box_restarted_in_wifi(self) -> None:
         """A box lost for 20 minutes is searched for, and the setup Wi-Fi stays closed."""

@@ -132,16 +132,16 @@ export function NetworkList({
   return (
     <div className={styles.list}>
       <div className={styles.search}>
-        <p id={warningId} className={styles.hint}>
-          {saveOnly
-            ? "L'image peut se figer un instant pendant la recherche."
-            : "Le Wi-Fi peut se couper un instant pendant la recherche."}
-        </p>
+        {saveOnly && (
+          <p id={warningId} className={styles.hint}>
+            L'image peut se figer un instant pendant la recherche.
+          </p>
+        )}
         <button
           type="button"
           className={styles.info}
           aria-label="Relancer la recherche"
-          aria-describedby={warningId}
+          aria-describedby={saveOnly ? warningId : undefined}
           disabled={busy || scanning}
           onClick={onScan}
         >

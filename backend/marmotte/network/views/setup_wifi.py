@@ -34,7 +34,7 @@ async def get_setup_wifi(request: HttpRequest) -> SetupWifiOut:
 
 @router.post("/scan", response={202: None, 403: ErrorOut, 409: ErrorOut, 503: ErrorOut})
 async def post_setup_wifi_scan(request: HttpRequest) -> Status[None]:
-    """Start a search and answer at once: the setup Wi-Fi is cut while it lasts."""
+    """Start a search and answer at once; the setup Wi-Fi stays open meanwhile."""
     require_watcher().scan()
     return Status(202, None)
 

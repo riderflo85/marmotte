@@ -30,6 +30,7 @@ from marmotte.network.constants import JOIN_TIMEOUT_S
 from marmotte.network.constants import KNOWN_TRIES_S
 from marmotte.network.constants import KNOWN_TRY_S
 from marmotte.network.constants import NETWORK_POLL_S
+from marmotte.network.constants import SETUP_SEARCH_POLL_S
 from marmotte.network.constants import WIFI_INTERFACE
 from marmotte.network.utils.control import InternetProbe
 from marmotte.network.utils.control import JoinReason
@@ -112,8 +113,8 @@ class NetworkWatcher:
         """The operation that runs, ``None`` when none does."""
         self._scan: asyncio.Task[None] | None = None
         """The last operation started by ``scan``."""
-        self._scan_setup = False
-        """Whether the setup Wi-Fi was open when that scan was asked."""
+        self._background: asyncio.Task[None] | None = None
+        """The last search the watcher started by itself on the open setup Wi-Fi."""
         self._started = 0
         """Operations started so far."""
         self._ended = 0
@@ -143,7 +144,15 @@ class NetworkWatcher:
         self._last_phone_s: float | None = None
         self._last_touch_s: float | None = None
         self._points: list[AccessPoint] = []
-        """The access points of the last scan."""
+        """The access points listed to the parent: those of the last search but the watcher's own."""
+        self._unpublished: list[AccessPoint] | None = None
+        """The points of the search the watcher makes by itself, for a parent who takes it over."""
+        self._known_seen: bool | None = None
+        """What the searches of this opening of the setup Wi-Fi say (``NetworkView.known_seen``)."""
+        self._setup_searched_at: float | None = None
+        """Last search of this opening, or the first reading of it; ``None`` with the setup Wi-Fi closed."""
+        self._setup_search_failed = False
+        """Whether the last of these searches failed: a run of failures is logged once."""
         self._saved_names: set[str] = set()
         self._joining: str | None = None
         self._last_failure: JoinFailure | None = None
@@ -210,16 +219,19 @@ class NetworkWatcher:
         self._require_ready()
         if self.scanning:
             return
-        setup = self.setup_open
+        if self._operation is not None and self._operation is self._background:
+            # The search the watcher is making is the one asked for.
+            self._scan = self._operation
+            if self._unpublished is not None:
+                self._points = self._unpublished
+            return
         self._scan = self._start(self._scan_around)
-        self._scan_setup = setup
 
     async def choose(self, ssid: str, password: str | None, *, hidden: bool = False) -> bool:
         """Join a network (setup Wi-Fi open), and return ``True`` at once; else save it, and return ``False``."""
         self._require_ready()
-        # The branch of before a scan, which closes the setup Wi-Fi while it searches.
-        setup = self._scan_setup if self.scanning else self.setup_open
-        await self._cancel_scan()
+        setup = self.setup_open
+        await self._cancel_search()
         if setup:
             self._start(lambda: self._join(ssid, password, hidden))
             self._joining = ssid
@@ -238,7 +250,7 @@ class NetworkWatcher:
             return False
         if network.ssid == self.status().ssid:
             raise ActionRefused(RefusalCode.NETWORK_IN_USE, "the babyphone is on this network")
-        await self._cancel_scan()
+        await self._cancel_search()
         await self._finish(self._start(lambda: self._control.delete(network.profiles)))
         return True
 
@@ -289,7 +301,14 @@ class NetworkWatcher:
         else:
             cable = CableState.ONLINE if self._cable_online else CableState.OFFLINE
         view = NetworkView(
-            self._now(), cable, reading.wifi, self._wifi_online, in_service, self._last_phone_s, self._last_touch_s
+            self._now(),
+            cable,
+            reading.wifi,
+            self._wifi_online,
+            in_service,
+            self._last_phone_s,
+            self._last_touch_s,
+            self._known_seen,
         )
         action, memory = decide(view, self._memory)
         self._keep(memory)
@@ -302,6 +321,9 @@ class NetworkWatcher:
                 self._start(self._search)
             case NetworkAction.WIFI_OFF:
                 self._start(self._wifi_off)
+            case NetworkAction.KEEP if reading.wifi == WifiState.SETUP and self._setup_search_due():
+                self._unpublished = None
+                self._background = self._start(self._search_around)
 
     def forget(self) -> None:
         """Cancel the operation, forget everything and fall back to ``unknown``."""
@@ -344,6 +366,10 @@ class NetworkWatcher:
                 self._cable_online = self._cable_tested_at = None
             if reading.wifi != WifiState.CONNECTED or reading.ssid != self._wifi_ssid:
                 self._wifi_online = self._wifi_ssid = self._wifi_tested_at = None
+            if reading.wifi != WifiState.SETUP:
+                self._known_seen = self._setup_searched_at = None
+            elif self._setup_searched_at is None:
+                self._setup_searched_at = self._now()
         return reading
 
     def _cable_offline(self, reading: NetworkReading) -> bool:
@@ -352,6 +378,9 @@ class NetworkWatcher:
 
     def _due(self, tested_at: float | None) -> bool:
         return tested_at is None or self._now() - tested_at >= INTERNET_POLL_S
+
+    def _setup_search_due(self) -> bool:
+        return self._setup_searched_at is not None and self._now() - self._setup_searched_at >= SETUP_SEARCH_POLL_S
 
     async def _test_due(self) -> bool:
         """Run the internet tests of a round that are due; return whether one ran."""
@@ -450,9 +479,9 @@ class NetworkWatcher:
         self._cancel()
         await asyncio.wait({operation})
 
-    async def _cancel_scan(self) -> None:
-        """Make room for a choice: a parent often chooses before the end of their own search."""
-        if self._operation is not None and self.scanning:
+    async def _cancel_search(self) -> None:
+        """Make room for a parent, who never waits for a search: their own, or one of the watcher."""
+        if self._operation is not None and self._operation in (self._scan, self._background):
             await self._stop(self._operation)
 
     async def _finish(self, operation: asyncio.Task[None]) -> None:
@@ -597,15 +626,7 @@ class NetworkWatcher:
         """Search for the networks around, whatever the Wi-Fi is doing, and put it back as it was."""
         wifi = (await self._observe()).wifi
         if wifi == WifiState.SETUP:
-            await self._sleep(JOIN_DELAY_S)
-            await self._control.close_setup()
-            # A failed search opens it again; a cancelled one leaves it to the choice that cancelled it.
-            try:
-                await self._look_around()
-            except Exception:
-                await self._control.open_setup()
-                raise
-            await self._control.open_setup()
+            await self._search_around()
         elif wifi == WifiState.OFF:
             try:
                 await self._control.set_wifi(True, join_known=False)
@@ -620,6 +641,31 @@ class NetworkWatcher:
         else:
             await self._look_around()
 
+    async def _search_around(self) -> None:
+        """Search without closing the setup Wi-Fi, and note whether a known network is seen."""
+        self._setup_searched_at = self._now()
+        try:
+            points = await self._control.scan(rescan=True)
+            # Its own search does not move the list under the finger of a parent.
+            if self.scanning:
+                self._points = points
+            else:
+                self._unpublished = points
+            saved = await self._control.saved()
+        except NetworkUnavailable as error:
+            self._known_seen = None
+            if not self._setup_search_failed:
+                logger.warning("The search with the setup Wi-Fi open failed: %s", error)
+            self._setup_search_failed = True
+            return
+        self._setup_search_failed = False
+        if not points or any(network.hidden for network in saved):
+            # Nothing at all may be a search not made, and a hidden network never shows: nothing can be said.
+            self._known_seen = None
+        else:
+            seen = {point.ssid for point in points}
+            self._known_seen = any(network.ssid in seen for network in saved)
+
     async def _wipe_all(self) -> None:
         reading = await self._observe()
         if not reading.setup_ready:
@@ -631,6 +677,5 @@ class NetworkWatcher:
         saved = [profile for network in await self._control.saved() for profile in network.profiles]
         await self._control.delete(saved + await self._control.unproven())
         if not online:
-            # A search sees nothing with the setup Wi-Fi open.
             await self._control.close_setup()
             await self._open()
