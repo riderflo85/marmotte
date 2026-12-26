@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from marmotte.network.constants import SETUP_ADDRESS
+
 SYSTEM_DIR = Path(__file__).parents[4] / "system"
 """The ``system`` folder of the repository, sent to the Pi by ``just prepare-pi``."""
 
@@ -69,3 +71,26 @@ class TestPolkitRule:
         assert 'action.id == "org.freedesktop.systemd1.manage-units"' in text
         assert 'units.indexOf(action.lookup("unit")) >= 0' in text
         assert 'verbs.indexOf(action.lookup("verb")) >= 0' in text
+
+    def test_polkit_rule_gives_the_four_network_rights_only(self) -> None:
+        """The web service gets four rights of NetworkManager, never the one that cuts the radio."""
+        # GIVEN
+        text = (SYSTEM_DIR / "polkit" / "50-marmotte.rules").read_text()
+        # WHEN
+        rights = re.findall(r'"org\.freedesktop\.NetworkManager\.([\w.-]+)"', text)
+        # THEN
+        assert sorted(rights) == ["network-control", "settings.modify.system", "wifi.scan", "wifi.share.protected"]
+        assert "enable-disable-wifi" not in text
+        assert text.count("polkit.addRule(") == 2
+        assert 'if (subject.user == "@USER@" && actions.indexOf(action.id) >= 0) {' in text
+
+
+class TestSetupWifiDns:
+    def test_every_name_leads_to_the_babyphone_and_nothing_is_asked_elsewhere(self) -> None:
+        """The three lines seen to be needed on the Pi."""
+        # GIVEN
+        text = (SYSTEM_DIR / "networkmanager" / "marmotte-dnsmasq.conf").read_text()
+        # WHEN
+        lines = [line for line in text.splitlines() if line and not line.startswith("#")]
+        # THEN
+        assert lines == [f"address=/#/{SETUP_ADDRESS}", "local=/#/", "no-resolv"]

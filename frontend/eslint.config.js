@@ -16,6 +16,12 @@ export default defineConfig([
     "playwright-report",
     "blob-report",
   ]),
+  // The scripts run by Node (`just setup-wifi`) and their tests.
+  {
+    files: ["scripts/*.mjs"],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: globals.node },
+  },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [

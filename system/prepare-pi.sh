@@ -2,8 +2,9 @@
 # Prépare le Pi pour le live : ffmpeg, go2rtc (utilisateur et service), micro partagé (ALSA dsnoop), lignes de
 # /boot/firmware/config.txt ; puis pour le nom et le HTTPS (lot 7) : nginx, le pare-feu (nftables), un réglage du noyau,
 # le dossier de l'app, certbot et sa minuterie ; puis nos trois services, leur dossier d'exécution et la règle polkit qui
-# laisse `just deploy` les arrêter et les relancer. Le reste (l'utilisateur de Marmotte, le GPIO, l'image) viendra au
-# lot 11.
+# laisse `just deploy` les arrêter et les relancer (et donne au web ses droits sur NetworkManager) ; puis pour le réseau
+# (lot 9) : iw, dnsmasq, le pays du Wi-Fi, la radio et la redirection des noms du Wi-Fi de configuration. Le reste
+# (l'utilisateur de Marmotte, le GPIO, l'image) viendra au lot 11.
 #
 # À lancer sur le Pi avec les droits de root, depuis le compte de l'utilisateur de Marmotte (celui de `just deploy`, pas
 # root : certbot et le dossier de l'app sont à lui) : `sudo bash system/prepare-pi.sh` (du PC : `just prepare-pi`).
@@ -45,6 +46,9 @@ CERTBOT_INFOMANIAK_VERSION="0.3.3"
 SERVICES=(marmotte-web marmotte-detection marmotte-notifications)
 TMPFILES_CONF="/etc/tmpfiles.d/marmotte.conf"
 POLKIT_RULES="/etc/polkit-1/rules.d/50-marmotte.rules"
+# Le réseau : le pays du Wi-Fi et la redirection des noms du Wi-Fi de configuration.
+WIFI_COUNTRY="FR"
+DNSMASQ_CONF="/etc/NetworkManager/dnsmasq-shared.d/marmotte.conf"
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_config="${script_dir}/go2rtc/go2rtc.yaml"
@@ -57,6 +61,7 @@ source_certbot_timer="${script_dir}/certbot/marmotte-certbot.timer"
 source_nginx="${script_dir}/nginx/nginx.conf"
 source_tmpfiles="${script_dir}/marmotte/marmotte.tmpfiles.conf"
 source_polkit="${script_dir}/polkit/50-marmotte.rules"
+source_dnsmasq="${script_dir}/networkmanager/marmotte-dnsmasq.conf"
 
 # Étape en cours, écrite devant chaque message.
 step="démarrage"
@@ -114,6 +119,7 @@ say "machine préparée : $(hostname)"
 [ "$(uname -m)" = "aarch64" ] || die "ce script prépare un Raspberry Pi en 64 bits (aarch64), pas $(uname -m)"
 for file in "$source_config" "$source_unit" "$source_asound" "$source_sysctl" "$source_nftables" \
     "$source_certbot_service" "$source_certbot_timer" "$source_nginx" "$source_tmpfiles" "$source_polkit" \
+    "$source_dnsmasq" \
     "${script_dir}/marmotte/marmotte-web.service" "${script_dir}/marmotte/marmotte-detection.service" \
     "${script_dir}/marmotte/marmotte-notifications.service"; do
     [ -f "$file" ] || die "fichier introuvable : ${file} (le dossier system/ est-il complet ?)"
@@ -505,7 +511,57 @@ for service in "${SERVICES[@]}"; do
     fi
 done
 
-# --- 15. nginx ---
+# --- 15. Le réseau ---
+
+# Rien ici ne change la connexion en cours ni ne relance NetworkManager : la session SSH peut passer par lui. Les droits
+# du web sur le réseau sont dans la règle polkit de l'étape 14.
+step="réseau"
+missing_packages=()
+for package in iw dnsmasq-base; do
+    if [ "$(dpkg-query --show --showformat="\${Status}" "$package" 2>/dev/null)" = "install ok installed" ]; then
+        say "${package} déjà installé"
+    else
+        missing_packages+=("$package")
+    fi
+done
+if [ "${#missing_packages[@]}" -gt 0 ]; then
+    say "installation de ${missing_packages[*]} (sans mise à jour du reste du système)"
+    if ! DEBIAN_FRONTEND=noninteractive apt-get install --no-upgrade -y "${missing_packages[@]}"; then
+        die "l'installation a échoué ; si les listes de paquets sont périmées : sudo apt-get update, puis relancer"
+    fi
+    say "installé : ${missing_packages[*]}"
+fi
+if [ "$(raspi-config nonint get_wifi_country 2>/dev/null || true)" = "$WIFI_COUNTRY" ]; then
+    say "pays du Wi-Fi déjà réglé sur ${WIFI_COUNTRY}"
+else
+    raspi-config nonint do_wifi_country "$WIFI_COUNTRY" || die "raspi-config refuse le pays ${WIFI_COUNTRY}"
+    say "pays du Wi-Fi réglé sur ${WIFI_COUNTRY}"
+fi
+# Une radio coupée à la main le reste au redémarrage, et le web n'a pas le droit de la rallumer.
+if [ "$(LC_ALL=C nmcli radio wifi)" = "enabled" ]; then
+    say "radio Wi-Fi déjà allumée"
+else
+    nmcli radio wifi on || die "la radio Wi-Fi ne s'allume pas : nmcli radio"
+    say "radio Wi-Fi allumée"
+fi
+# Lu par dnsmasq à chaque ouverture du Wi-Fi de configuration : rien à recharger.
+if cmp -s -- "$source_dnsmasq" "$DNSMASQ_CONF"; then
+    say "${DNSMASQ_CONF} déjà identique à celui du dépôt"
+else
+    install -d -o root -g root -m 0755 "$(dirname -- "$DNSMASQ_CONF")"
+    install -o root -g root -m 0644 -- "$source_dnsmasq" "$DNSMASQ_CONF"
+    say "${DNSMASQ_CONF} installé depuis le dépôt"
+fi
+setup_wifi_missing=0
+profile_names="$(nmcli -g NAME connection show)" || die "NetworkManager ne répond pas : nmcli connection show"
+if grep -qxF -- "marmotte-setup" <<<"$profile_names"; then
+    say "Wi-Fi de configuration déjà créé (profil marmotte-setup)"
+else
+    setup_wifi_missing=1
+    say "pas encore de Wi-Fi de configuration : après just deploy, lancer just setup-wifi depuis le PC"
+fi
+
+# --- 16. nginx ---
 
 step="nginx"
 # Le nom du site est celui de MARMOTTE_APP_URL, dans le .env du back que `just deploy` envoie sur le Pi : cette seule
@@ -591,6 +647,9 @@ if [ -n "$nginx_skip" ]; then
     say "TERMINÉ, mais nginx reste à configurer : ${nginx_skip}"
     say "à faire, puis relancer just prepare-pi"
 fi
-if [ "$reboot_needed" -eq 0 ] && [ -z "$nginx_skip" ]; then
+if [ "$setup_wifi_missing" -eq 1 ]; then
+    say "TERMINÉ, mais le Wi-Fi de configuration reste à créer : just setup-wifi, après just deploy"
+fi
+if [ "$reboot_needed" -eq 0 ] && [ -z "$nginx_skip" ] && [ "$setup_wifi_missing" -eq 0 ]; then
     say "terminé, rien d'autre à faire"
 fi

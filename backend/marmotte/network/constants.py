@@ -32,6 +32,8 @@ INTERNET_TIMEOUT_S = 5.0
 """Longest internet test of an interface."""
 SETUP_ADDRESS = "10.42.0.1"
 """Address of the Pi on its setup Wi-Fi, where the setup page is served."""
+SETUP_PASSWORD_LENGTH = 12
+"""Signs of the password of the setup Wi-Fi, drawn from the alphabet of the codes."""
 NETWORK_POLL_S = 5.0
 """Time between two rounds of the network watcher."""
 INTERNET_POLL_S = 30.0

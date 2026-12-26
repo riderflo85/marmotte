@@ -8,6 +8,7 @@ import re
 from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -113,8 +114,11 @@ class FakeNmcli:
             uuid = f"00000000-0000-4000-9000-{self.added:012}"
             values = dict(zip(args[5::2], args[6::2], strict=True))
             name = values["con-name"]
-            self.profiles[uuid] = Profile(uuid, name, False, values["802-11-wireless.ssid"], False, False)
+            ap = values.get("802-11-wireless.mode") == "ap"
+            self.profiles[uuid] = Profile(uuid, name, False, values["802-11-wireless.ssid"], False, ap)
             return CommandResult(0, f"Connection '{name}' ({uuid}) successfully added.\n", "")
+        if verb == "connection modify" and args[-2] == "connection.id":
+            self.profiles[args[-3]] = replace(self.profiles[args[-3]], name=args[-1])
         if verb == "connection delete":
             self.profiles.pop(args[-1], None)
         return OK

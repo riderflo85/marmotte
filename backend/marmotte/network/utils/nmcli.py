@@ -17,6 +17,7 @@ from pathlib import Path
 from marmotte.common.enums import WifiBand
 from marmotte.network.constants import ETHERNET_INTERFACE
 from marmotte.network.constants import SCAN_TIMEOUT_S
+from marmotte.network.constants import SETUP_ADDRESS
 from marmotte.network.constants import SETUP_PROFILE
 from marmotte.network.constants import SETUP_SSID
 from marmotte.network.constants import WIFI_INTERFACE
@@ -52,6 +53,24 @@ WIFI_READY_POLL_S = 0.5
 """Time between two looks at an interface that was just turned on."""
 WIFI_READY_TRIES = 20
 """Looks before giving up: 10 s in all."""
+SETUP_DRAFT = f"{SETUP_PROFILE}-new"
+"""Name of the setup profile while it is being made."""
+SETUP_SETTINGS = {
+    "connection.autoconnect": "no",
+    "802-11-wireless.mode": "ap",
+    "802-11-wireless.band": "bg",
+    # Fixed: the Pi chose 13 by itself, which some phones bought outside Europe do not see.
+    "802-11-wireless.channel": "6",
+    "802-11-wireless.powersave": "2",
+    "802-11-wireless-security.key-mgmt": "wpa-psk",
+    "802-11-wireless-security.proto": "rsn",
+    "802-11-wireless-security.pairwise": "ccmp",
+    "802-11-wireless-security.group": "ccmp",
+    "ipv4.method": "shared",
+    "ipv4.addresses": f"{SETUP_ADDRESS}/24",
+    "ipv6.method": "disabled",
+}
+"""The profile of the setup Wi-Fi, as tried on the Pi."""
 CABLE_METRIC = "700"
 """Route metric that puts the cable behind the Wi-Fi (600)."""
 
@@ -240,14 +259,9 @@ class NmcliControl:
         added: list[str] = []
         try:
             for name, own in profiles.items():
-                args = ["nmcli", "connection", "add", "type", "wifi", "con-name", name, *common, *own]
-                result = await self._checked(args, "nmcli connection add")
-                found = re.search(r"\(([0-9a-f-]{36})\) successfully added", result.stdout)
-                if found is None:
-                    raise NetworkUnavailable("nmcli connection add gave no identifier")
-                added.append(found[1])
+                added.append(await self._add(["con-name", name, *common, *own]))
                 if password is not None:
-                    await self._set_password(found[1], password)
+                    await self._set_password(added[-1], password)
             # Only now: a profile without its password must never be tried.
             if proven:
                 await self.prove(added)
@@ -255,6 +269,15 @@ class NmcliControl:
             await self._discard(added, profiles)
             raise
         return tuple(added)
+
+    async def _add(self, settings: Sequence[str]) -> str:
+        """Add a Wi-Fi profile and return its identifier."""
+        args = ["nmcli", "connection", "add", "type", "wifi", *settings]
+        result = await self._checked(args, "nmcli connection add")
+        found = re.search(r"\(([0-9a-f-]{36})\) successfully added", result.stdout)
+        if found is None:
+            raise NetworkUnavailable("nmcli connection add gave no identifier")
+        return found[1]
 
     async def _discard(self, added: Sequence[str], names: Mapping[str, object]) -> None:
         """Delete what a failed ``create`` made, even a profile whose identifier was never read. Never raises."""
@@ -286,6 +309,50 @@ class NmcliControl:
         output = f"{result.stdout}\n{result.stderr}".replace(f"Enter 'psk' value: {password}", "", 1)
         if result.code != 0 or "Error:" in output:
             raise NetworkUnavailable("nmcli connection edit did not save the password")
+
+    async def create_setup(self, password: str, *, replace: bool) -> None:
+        """Make the profile of the setup Wi-Fi. ``FileExistsError`` if there is one, unless ``replace``.
+
+        It is made under another name and takes its own once complete, and only then does the old one go: a failure
+        leaves what was there.
+        """
+        profiles = await self._profiles()
+        old = [profile.uuid for profile in profiles if profile.name == SETUP_PROFILE]
+        if old and not replace:
+            raise FileExistsError(SETUP_PROFILE)
+        # A run that was killed may have left one.
+        await self.delete([profile.uuid for profile in profiles if profile.name == SETUP_DRAFT])
+        uuid = None
+        removing = False
+        try:
+            settings = [word for setting in SETUP_SETTINGS.items() for word in setting]
+            own = ["ifname", WIFI_INTERFACE, "con-name", SETUP_DRAFT, "802-11-wireless.ssid", SETUP_SSID]
+            uuid = await self._add([*own, *settings])
+            await self._set_password(uuid, password)
+            args = ["nmcli", "connection", "modify", uuid, "connection.id", SETUP_PROFILE]
+            await self._checked(args, "nmcli connection modify")
+            removing = True
+            await self.delete(old)
+        except BaseException:
+            await self._discard_setup(uuid, old if removing else [])
+            raise
+
+    async def _discard_setup(self, uuid: str | None, removing: Sequence[str]) -> None:
+        """Delete the new setup profile, unless the old ones being deleted are all gone. Never raises."""
+        profiles: list[Profile] = []
+        try:
+            profiles = await self._profiles()
+        except NetworkUnavailable:
+            if removing:
+                return
+        # ``delete`` can fail after the fact: the new profile is then the only setup Wi-Fi left.
+        if removing and not any(profile.uuid in removing for profile in profiles):
+            return
+        doomed = [uuid] if uuid else []
+        doomed += [p.uuid for p in profiles if p.name == SETUP_DRAFT and p.uuid != uuid]
+        for one in doomed:
+            with suppress(NetworkUnavailable):
+                await self.delete([one])
 
     async def prove(self, profiles: Sequence[str]) -> None:
         for uuid in profiles:

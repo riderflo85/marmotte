@@ -107,10 +107,34 @@ deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     EOF
 
 # Arguments dans l'ordre : `just prepare-pi <hôte> <clé ssh>`. Le mot de passe de sudo, s'il est demandé, se tape dans ce terminal.
-# Envoie system/ sur le Pi de dev et y lance le script de préparation (ffmpeg, go2rtc, micro partagé, config.txt, nginx, pare-feu, certbot et sa minuterie, dossier de l'app, nos trois services) ; relançable sans risque
+# Envoie system/ sur le Pi de dev et y lance le script de préparation (ffmpeg, go2rtc, micro partagé, config.txt, nginx, pare-feu, certbot et sa minuterie, dossier de l'app, nos trois services, réseau) ; relançable sans risque
 prepare-pi host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     #!/usr/bin/env bash
     set -euo pipefail
     rsync -a --delete --mkpath -e "ssh -i {{key}}" system/ "{{host}}:marmotte/system/"
     # -t : un terminal pour sudo et pour la sortie du script.
     ssh -t -i "{{key}}" "{{host}}" "sudo bash marmotte/system/prepare-pi.sh"
+
+# Arguments dans l'ordre : `just setup-wifi <hôte> <clé ssh> [--replace]` (--replace : un nouveau mot de passe s'il est perdu).
+# Node dans le shell, comme pour `just deploy`. À lancer par le câble ou le réseau de la maison, jamais par le Wi-Fi du Pi
+# lui-même : la session serait coupée avant l'affichage du mot de passe.
+# Crée le Wi-Fi de configuration sur le Pi de dev et affiche une seule fois son mot de passe et son QR code
+setup-wifi host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi" replace="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # La valeur finit dans une commande lancée sur le Pi : rien d'autre que --replace.
+    case {{quote(replace)}} in
+        "" | --replace) ;;
+        *)
+            echo "Troisième argument inconnu : seul --replace est accepté." >&2
+            exit 1
+            ;;
+    esac
+    # Vérifié avant de créer quoi que ce soit : sans Node ni uqr, le mot de passe serait perdu à peine tiré.
+    if ! (cd frontend && node -e 'import("uqr")'); then
+        echo "Node ou le paquet uqr manque : \`nvm use\` puis \`npm ci\` dans frontend/." >&2
+        exit 1
+    fi
+    # Le mot de passe ne passe que par ce tube. Un échec sur le Pi écrit son message et arrête la recette (pipefail).
+    ssh -i "{{key}}" "{{host}}" 'cd marmotte/backend && .venv/bin/python manage.py create_setup_wifi --json {{replace}}' \
+        | node frontend/scripts/wifiQr.mjs
