@@ -1,6 +1,6 @@
 # Lot 9 : réseau autonome — design
 
-> **Statut** : validé par l'auteur le 2026-12-26, avec deux changements demandés à cette occasion : « 10 minutes sans toucher l'écran » et « Le câble et internet ». Issue : #11. Exigences : F-02, F-03, F-46, F-48 à F-51 (et F-09, étendue aux Wi-Fi). Décisions de départ : D13, D14, D69, D70 ; P3, P4, P46 à P50. Le plan d'exécution s'écrit après validation.
+> **Statut** : validé par l'auteur le 2026-12-26, avec deux changements demandés à cette occasion : « 10 minutes sans toucher l'écran » et « Le câble et internet ». Corrigé le même jour à la relecture du plan : voir « Corrections après la relecture du plan ». Issue : #11. Exigences : F-02, F-03, F-46, F-48 à F-51 (et F-09, étendue aux Wi-Fi). Décisions de départ : D13, D14, D69, D70 ; P3, P4, P46 à P50. Le plan d'exécution s'écrit après validation.
 
 ## Intention
 
@@ -108,16 +108,16 @@ Un module `marmotte/network/` porte la tâche, l'interface vers NetworkManager (
 
 « Connecté » veut dire : le câble ou un Wi-Fi connu donne au Pi une adresse IPv4 locale ou une adresse IPv6 globale (les règles de `common/local_address.py`). Un câble sans adresse, branché droit sur un ordinateur, ne compte pas.
 
-1. **45 s** après l'allumage sans être connecté, le Pi ouvre son Wi-Fi. Si une connexion est en train de se faire à cet instant, il attend son issue, 45 s de plus au maximum.
-2. Dès que le Pi a été connecté **une fois** depuis l'allumage, une coupure du Wi-Fi n'ouvre plus rien : NetworkManager retente les réseaux connus (F-46). Un redémarrage du web ne l'oublie pas : c'est noté dans `RUN_DIR` avec l'identifiant du démarrage, de même que **la règle du câble en cours** et l'instant de la perte. Sans cela, un web relancé juste après un câble débranché appliquerait la règle 2, et le Wi-Fi de configuration ne s'ouvrirait jamais.
-3. Trois cas l'ouvrent sans attendre, même après une connexion : l'échec d'un réseau choisi sur ce Wi-Fi, un réseau choisi qui n'a pas internet alors que le câble branché n'en a pas non plus, et le bouton de réinitialisation quand le câble n'a pas internet.
+1. **45 s** après l'allumage sans être connecté, le Pi ouvre son Wi-Fi. Si une connexion est en train de se faire à cet instant, il attend son issue, 45 s de plus au maximum. Une box que le Pi commence à rejoindre pendant la recherche faite juste avant d'ouvrir a droit au même délai.
+2. Dès que le Pi a été connecté **une fois** depuis l'allumage, une coupure du Wi-Fi n'ouvre plus rien : NetworkManager retente les réseaux connus (F-46), et le web relance lui-même la connexion toutes les 2 minutes tant qu'elle manque. Un redémarrage du web ne l'oublie pas : c'est noté dans `RUN_DIR` avec l'identifiant du démarrage, de même que **la règle du câble en cours** et l'instant de la perte. Sans cela, un web relancé juste après un câble débranché appliquerait la règle 2, et le Wi-Fi de configuration ne s'ouvrirait jamais.
+3. Trois cas l'ouvrent sans attendre, même après une connexion : l'échec d'un réseau choisi sur ce Wi-Fi (sauf si le Pi vient d'en rejoindre un autre, connu), un réseau choisi qui n'a pas internet alors que le câble branché n'en a pas non plus, et le bouton de réinitialisation quand le câble n'a pas internet.
 4. **Le câble a perdu internet, ou a été débranché, et rien ne l'a remplacé en 5 minutes** : voir « Le câble et internet ».
 
 ### Quand il se ferme
 
 | Situation | Ce que fait le Pi |
 |---|---|
-| Personne n'y est connecté | Ouvert 5 minutes, puis fermé 60 s pour chercher, et ainsi de suite |
+| Personne n'y est connecté depuis 5 minutes | Fermé 60 s pour chercher, puis rouvert 5 minutes, et ainsi de suite |
 | Un téléphone connecté, rien en service | Reste ouvert, sans limite |
 | Un téléphone connecté, sieste, compte à rebours ou surveillance en service, écran de l'app ou de la page touché il y a moins de 10 minutes | Reste ouvert |
 | Le même, écran pas touché depuis 10 minutes (ou depuis l'ouverture) | Fermé 60 s pour chercher, puis rouvert si rien n'est trouvé |
@@ -147,10 +147,11 @@ Un module `marmotte/network/` porte la tâche, l'interface vers NetworkManager (
 
 **Internet revient par le câble** : au bout d'1 minute sans interruption, le Wi-Fi s'éteint de nouveau.
 
+- **Un Wi-Fi qui a remplacé le câble** repart de zéro : s'il perd internet à son tour, les 5 minutes se comptent depuis cette perte. Un seul test raté ne coupe donc pas un partage de connexion qui marche.
 - **Un internet qui va et vient** : les 5 minutes ne repartent de zéro qu'après 1 minute d'internet sans interruption. Sinon, une box qui répond un instant de temps en temps empêcherait le Wi-Fi de revenir.
 - **Un réseau choisi par le parent, câble branché sans internet** : le test se fait aussitôt, avant toute autre décision. Sans internet, le Wi-Fi de configuration rouvre, et la page dit « ce réseau n'a pas internet » ; le réseau reste enregistré.
 - **Un câble qui n'a jamais eu internet** suit la même règle, les 5 minutes comptées depuis qu'il a une adresse.
-- **Le test** : ouvrir une connexion, par le câble, vers l'un des serveurs que Marmotte **contacte déjà** (Infomaniak, et les serveurs de notifications des appareils du nid), sans rien lui envoyer. Un seul qui répond suffit : une panne d'Infomaniak ne doit pas passer pour une coupure. Toutes les 30 s, et seulement quand un câble est branché. Le même test, par le Wi-Fi, dit si un réseau connu donne internet dans ce cas ; la route du câble passe alors derrière celle du Wi-Fi, et le nom du babyphone suit (`read_ipv4` lit la route par défaut).
+- **Le test** : ouvrir une connexion, par le câble, vers l'un des serveurs que Marmotte **contacte déjà** (Infomaniak, et les serveurs de notifications des appareils du nid), sans rien lui envoyer. Un seul qui répond suffit : une panne d'Infomaniak ne doit pas passer pour une coupure. Sans aucun serveur à tester (nid neuf, pas de nom chez Infomaniak), le câble est tenu pour bon. Toutes les 30 s, et seulement quand un câble est branché. Le même test, par le Wi-Fi, dit si un réseau connu donne internet dans ce cas. La route du câble passe derrière celle du Wi-Fi dès le premier de ces tests, et y reste jusqu'à ce que le câble ait de nouveau internet depuis 1 minute ; le nom du babyphone suit (`read_ipv4` lit la route par défaut).
 - **L'extinction ne survit jamais à un redémarrage** : un babyphone débranché de la maison doit retrouver le Wi-Fi des grands-parents. NetworkManager et systemd retiennent tous deux l'état de la radio (`nmcli radio wifi off`) : on retire plutôt l'interface à NetworkManager, réglage qui s'oublie seul. Le web la rend aussi à chaque démarrage, avant tout autre choix.
 - **Chercher les réseaux depuis l'app**, sur le câble, rallume le Wi-Fi le temps de la recherche (20 s au plus), sans rejoindre de réseau. L'image peut se figer un instant.
 - **Ce que voit le parent** pendant une panne d'internet à la maison : au bout d'une minute, son téléphone ne trouve déjà plus le babyphone par son nom (limite connue du lot 7). Le Wi-Fi de configuration, en 2,4 GHz, ne lui retire donc pas une image qu'il aurait encore.
@@ -161,7 +162,7 @@ Un module `marmotte/network/` porte la tâche, l'interface vers NetworkManager (
 - Son profil n'est jamais lancé par NetworkManager lui-même (`autoconnect no`), et n'apparaît jamais dans la liste des réseaux.
 - **Tous les noms répondent `10.42.0.1`** : un fichier dans `/etc/NetworkManager/dnsmasq-shared.d/`, avec une seule ligne `address=/#/10.42.0.1`. C'est ce qui ouvre la page seule sur le téléphone, et ce qui fait marcher l'app par son nom (P50).
 - **Mot de passe** : 12 caractères tirés de l'alphabet des codes de l'étiquette. Une commande provisoire, `manage.py create_setup_wifi`, crée le profil et affiche une seule fois le nom, le mot de passe et l'adresse `http://10.42.0.1` ; `--replace` en fait un neuf. Du PC, `just setup-wifi` la lance sur le Pi et dessine en plus le **QR code** dans le terminal, avec `uqr` (le Pi n'a pas Node). Le mot de passe passe de l'une à l'autre par l'entrée standard. L'outil du lot 11 prendra la suite.
-- Sans ce profil, le Pi n'ouvre rien et le journalise ; il cherche les réseaux connus, comme aujourd'hui.
+- Sans ce profil, le Pi n'ouvre rien et le journalise ; il cherche les réseaux connus, comme aujourd'hui. Il ne change alors rien d'autre au réseau : ni règle du câble, ni ajout, ni suppression, ni effacement par le bouton. Un Pi mal préparé reste joignable, et un PC sous Linux garde ses réseaux.
 
 ## La page de configuration
 
@@ -204,7 +205,7 @@ Mot de passe [                ] (voir)
    Elle donne aussi l'**adresse de l'app**, à ouvrir dans Safari ou Chrome pour une première installation. Si le certificat a expiré, elle dit que l'app demandera quelques minutes de plus. C'est l'**horloge du téléphone** qui en juge, d'après la date de fin que donne le Pi : la sienne est fausse sans internet, surtout après un long rangement.
 2. Environ 2 s plus tard, le Pi ferme son Wi-Fi et essaie le réseau, **60 s** au plus.
 3. **Réussi** : l'un des profils essayés (les deux qui viennent d'être créés, ou ceux déjà enregistrés si aucun mot de passe n'a été tapé) est lui-même actif et a reçu une adresse ; une connexion par le câble, ou par un ancien profil du même nom, ne compte pas. Le réseau est gardé. Si un mot de passe vient d'être tapé, ses nouveaux profils **remplacent tous les anciens du même nom**, supprimés seulement à ce moment : sinon, le Pi pourrait réessayer l'ancien mot de passe au prochain allumage. L'absence d'internet n'est pas un échec : le réseau est gardé de la même façon, et seul le cas du câble branché rouvre le Wi-Fi de configuration (« Le câble et internet »). `NameWatcher` met le nom à jour (environ 2 minutes, mesuré au lot 7). Le certificat se renouvelle quand l'horloge du Pi se remet à l'heure : `marmotte-certbot.timer` gagne `OnClockChange=yes`. Sans cela, certbot, lancé 2 minutes après l'allumage avec une horloge en retard, pourrait ne rien trouver à renouveler et ne réessayer que 12 heures plus tard.
-4. **Échoué** : ce qui vient d'être créé est supprimé, un réseau déjà enregistré sous ce nom est **gardé tel quel**, et le Wi-Fi rouvre. La page dit pourquoi : mot de passe refusé, réseau introuvable, pas d'adresse reçue, ou « la connexion a échoué ».
+4. **Échoué** : ce qui vient d'être créé est supprimé, un réseau déjà enregistré sous ce nom est **gardé tel quel**, et le Wi-Fi rouvre, sauf si le Pi vient de rejoindre un autre réseau connu. La page dit pourquoi : mot de passe refusé, réseau introuvable, pas d'adresse reçue, ou « la connexion a échoué ».
 
 ### Comment elle est faite
 
@@ -238,7 +239,7 @@ Réseaux du babyphone
 ## Les réseaux enregistrés
 
 - **5 GHz préféré, 2,4 GHz en secours** : chaque réseau ajouté crée **deux profils** du même nom de réseau, l'un limité au 5 GHz avec une priorité plus haute, l'autre sans limite. Les alertes passent avant l'image : un 5 GHz hors de portée ne doit jamais empêcher la connexion.
-- Le profil 5 GHz garde le nombre d'essais par défaut (4, puis une pause) : sans fin, il empêcherait le secours de prendre la main. Le profil de secours essaie **sans fin**.
+- Le profil 5 GHz garde le nombre d'essais par défaut (4, puis une pause) : sans fin, il empêcherait le secours de prendre la main. Le profil de secours essaie **sans fin**, sauf dans un cas : NetworkManager bloque un réseau dont la connexion casse pendant l'échange de clés, parce qu'il croit le mot de passe faux. Seul un ordre de connexion explicite le débloque : c'est ce que fait le web toutes les 2 minutes, et à chaque recherche.
 - **Économie d'énergie du Wi-Fi coupée** sur tous ces profils : c'est l'un des suspects des coupures sur le partage de connexion.
 - La liste regroupe les profils **par nom de réseau**, ceux créés à la main compris ; supprimer un réseau supprime tous ses profils. Le câble et le Wi-Fi de configuration ne sont jamais touchés.
 - **Le mot de passe** ne passe jamais en argument d'une commande (tout programme du Pi pourrait le lire) : par l'entrée standard, ou par un fichier privé de `RUN_DIR` effacé aussitôt. Il n'est ni journalisé, ni renvoyé, ni cité dans une erreur.
@@ -284,9 +285,10 @@ Trois unités systemd, `marmotte-web`, `marmotte-detection` et `marmotte-notific
 - les trois unités systemd, et la ligne de `tmpfiles.d` ;
 - le fichier de `dnsmasq-shared.d` ;
 - le **pays du Wi-Fi** (`FR`), sans lequel la radio est bloquée ;
-- `dnsmasq-base`, s'il manque.
+- `dnsmasq-base` et `iw` (qui lit les téléphones connectés), s'ils manquent ;
+- la radio rallumée (`nmcli radio wifi on`), si quelqu'un l'avait coupée à la main : le web n'en a pas le droit.
 
-Le pare-feu ne change pas : `10.42.0.0/24` fait partie des adresses privées admises.
+Le pare-feu admet déjà `10.42.0.0/24`, une adresse privée. Il gagne deux règles : rien de ce qui entre par le Wi-Fi du Pi n'est transmis plus loin, et `10.42.0.1` ne répond en HTTP que par ce Wi-Fi. Le mode « partagé » fait en effet du Pi un routeur : câble branché, qui a lu l'étiquette atteindrait sinon la box et les appareils de la maison.
 
 ## Sur le PC
 
@@ -300,7 +302,7 @@ Le pare-feu ne change pas : `10.42.0.0/24` fait partie des adresses privées adm
 |---|---|---|
 | `GET /api/networks` | appairé | réseaux enregistrés, réseau utilisé |
 | `GET /api/networks/nearby` | appairé | réseaux à portée, d'après la dernière recherche |
-| `POST /api/networks/scan` | appairé | relancer la recherche |
+| `POST /api/networks/scan` | appairé | relancer la recherche, sans en attendre la fin (20 s, plus que le délai de l'app) |
 | `POST /api/networks/touch` | appairé | dire que l'écran vient d'être touché |
 | `POST /api/networks` | appairé | enregistrer ; rejoindre sur le Wi-Fi de configuration |
 | `POST /api/networks/{id}/remove` | appairé | supprimer |
@@ -394,3 +396,18 @@ Proposés dans ce document sans avoir été discutés un à un :
 - **Un Wi-Fi connu mais sans internet**, sans câble, compte comme connecté : les alertes ne partent pas, et rien ne le dit avant le lot 10.
 - **Qui lit l'étiquette** peut faire changer le babyphone de réseau, mais n'obtient ni l'image ni le nid.
 - **Un bug du réseau peut rendre le Pi injoignable en Wi-Fi** : le câble marche toujours, et le bouton efface les Wi-Fi.
+- **Un Pi débranché dans les 20 s qui suivent le bouton** garde ses Wi-Fi : tenir le bouton de nouveau les efface.
+
+## Corrections après la relecture du plan (2026-12-26)
+
+Les décisions de l'auteur restent, avec deux exceptions : le bouton n'efface pas les Wi-Fi d'un Pi où le Wi-Fi de configuration n'a jamais été créé (décision 4), et le câble compte comme bon quand il n'y a aucun serveur à tester (décision 9). Chaque point est aussi corrigé à sa place dans ce document :
+
+- le web relance lui-même une connexion perdue, toutes les 2 minutes : NetworkManager peut bloquer un réseau qui marchait ;
+- un seul test d'internet raté ne coupe plus un partage de connexion qui remplace le câble ;
+- les 5 minutes du Wi-Fi de configuration se comptent depuis le départ du dernier téléphone, pas depuis l'ouverture : un téléphone qui décroche une seconde ne fait plus tout fermer ;
+- sans serveur à tester, le câble est tenu pour bon ;
+- deux règles de pare-feu isolent le Wi-Fi de configuration du réseau de la maison ;
+- sans le Wi-Fi de configuration, le Pi ne change rien au réseau ;
+- la recherche répond tout de suite, et l'app relit la liste ;
+- pendant une panne d'internet par le câble, la route passe une fois derrière celle du Wi-Fi et y reste, au lieu de basculer à chaque test : chaque bascule relancerait go2rtc ;
+- juste avant d'ouvrir son Wi-Fi, le Pi relit l'état : il n'ouvre pas s'il vient de rejoindre un réseau connu, sauf si le câble est branché et que ni lui ni ce réseau n'ont internet.
