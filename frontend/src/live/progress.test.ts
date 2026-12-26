@@ -91,7 +91,7 @@ describe("ProgressWatch", () => {
     expect(read).toHaveBeenCalledTimes(5);
   });
 
-  it("a counter that cannot be read is never frozen", async () => {
+  it("a counter that could never be read is never frozen", async () => {
     // GIVEN a counter the browser gives no number for
     const { onFrozen } = startedWatch(() => Promise.resolve(null));
 
@@ -130,23 +130,64 @@ describe("ProgressWatch", () => {
     expect(onFrozen).toHaveBeenCalledTimes(1);
   });
 
-  it("a read with no number in the middle starts the count again", async () => {
-    // GIVEN a counter that does not move, and that cannot be read once
-    let counter: number | null = 42;
-    const { onFrozen } = startedWatch(() => Promise.resolve(counter));
-    await vi.advanceTimersByTimeAsync(2_000);
+  it("a counter that can no longer be read is frozen 3 s after its last change", async () => {
+    // GIVEN a counter that moves for 5 s, then gives no number any more
+    let counter: number | null = 0;
+    const { onFrozen } = startedWatch(() => Promise.resolve(counter === null ? null : (counter += 1)));
+    await vi.advanceTimersByTimeAsync(5_000);
     counter = null;
-    await vi.advanceTimersByTimeAsync(1_000);
-    counter = 42;
 
-    // WHEN the number is back and still the same, THEN 2.9 s later it is not frozen yet (the count began again)
-    await vi.advanceTimersByTimeAsync(1_000);
+    // WHEN 2.9 s go by, THEN it is not frozen yet
     await vi.advanceTimersByTimeAsync(FROZEN_MS - 100);
     expect(onFrozen).not.toHaveBeenCalled();
 
-    // WHEN 3 s have gone by, THEN it is
+    // WHEN 3 s have gone by, THEN it is, once
     await vi.advanceTimersByTimeAsync(100);
     expect(onFrozen).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(onFrozen).toHaveBeenCalledTimes(1);
+  });
+
+  it("a counter that moves is not frozen when some reads give no number", async () => {
+    // GIVEN a counter that moves, and that can be read one time out of two
+    let reads = 0;
+    const { onFrozen } = startedWatch(() => Promise.resolve((reads += 1) % 2 === 0 ? null : reads));
+
+    // WHEN 30 s go by
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    // THEN it is never frozen
+    expect(onFrozen).not.toHaveBeenCalled();
+  });
+
+  it("a read that never answers is frozen 3 s after the last change of the counter", async () => {
+    // GIVEN a counter that moves for 5 s, then a read that never answers
+    let counter = 0;
+    let stuck = false;
+    const read = vi.fn(() => (stuck ? new Promise<number>(() => {}) : Promise.resolve((counter += 1))));
+    const { onFrozen } = startedWatch(read);
+    await vi.advanceTimersByTimeAsync(5_000);
+    stuck = true;
+
+    // WHEN 2.9 s go by, THEN it is not frozen yet
+    await vi.advanceTimersByTimeAsync(FROZEN_MS - 100);
+    expect(onFrozen).not.toHaveBeenCalled();
+
+    // WHEN 3 s have gone by, THEN it is, and the stuck read was not doubled
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onFrozen).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(6);
+  });
+
+  it("a read that never answers before any number is not frozen", async () => {
+    // GIVEN a first read that never answers
+    const { onFrozen } = startedWatch(() => new Promise(() => {}));
+
+    // WHEN 30 s go by
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    // THEN it is not frozen: nothing was measured
+    expect(onFrozen).not.toHaveBeenCalled();
   });
 
   it("can freeze again after the counter moved again", async () => {
