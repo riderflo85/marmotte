@@ -1,6 +1,8 @@
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.simulation import read_simulation
 from marmotte.common.simulation import write_simulation
@@ -10,17 +12,26 @@ from marmotte.status.utils.probes import make_network_probe
 
 
 class TestNetworkProbes:
-    def test_simulated_network_follows_file(self, tmp_path: Path) -> None:
-        """The simulated network says what the simulation file says, each time it is asked."""
+    @pytest.mark.parametrize(
+        ("cable", "home_wifi", "expected"),
+        [
+            ("online", False, ComponentStatus.OK),
+            ("offline", False, ComponentStatus.OK),
+            ("unplugged", True, ComponentStatus.OK),
+            ("unplugged", False, ComponentStatus.FAILED),
+        ],
+    )
+    def test_simulated_network_follows_file(
+        self, tmp_path: Path, cable: str, home_wifi: bool, expected: ComponentStatus
+    ) -> None:
+        """The simulated network fails only with the cable unplugged and no home Wi-Fi, as the file says now."""
         # GIVEN
         state = read_simulation(tmp_path)
         probe = SimulatedNetworkProbe(tmp_path)
         # WHEN
-        before = probe.status()
-        write_simulation(tmp_path, replace(state, network=ComponentStatus.UNKNOWN))
+        write_simulation(tmp_path, replace(state, cable=cable, home_wifi=home_wifi))
         # THEN
-        assert before is ComponentStatus.OK
-        assert probe.status() is ComponentStatus.UNKNOWN
+        assert probe.status() is expected
 
     def test_assumed_network_is_ok(self) -> None:
         """Until the network lot, the network is taken for working: ok."""

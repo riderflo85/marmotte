@@ -66,9 +66,7 @@ class TestSimulatedBootClock:
         # GIVEN
         write_simulation(
             tmp_path,
-            SimulationState(
-                boot_id="b" * 32, boot_monotonic_s=100.0, camera=ComponentStatus.OK, network=ComponentStatus.OK
-            ),
+            SimulationState(boot_id="b" * 32, boot_monotonic_s=100.0, camera=ComponentStatus.OK),
         )
         monotonic = _FakeMonotonic(105.0)
         # WHEN
@@ -79,9 +77,7 @@ class TestSimulatedBootClock:
     def test_reboot_is_seen_at_next_read(self, tmp_path: Path) -> None:
         """A reboot written to the simulation file changes the identifier and restarts the uptime from zero."""
         # GIVEN
-        state = SimulationState(
-            boot_id="b" * 32, boot_monotonic_s=100.0, camera=ComponentStatus.OK, network=ComponentStatus.OK
-        )
+        state = SimulationState(boot_id="b" * 32, boot_monotonic_s=100.0, camera=ComponentStatus.OK)
         write_simulation(tmp_path, state)
         monotonic = _FakeMonotonic(105.0)
         clock = SimulatedBootClock(tmp_path, monotonic)

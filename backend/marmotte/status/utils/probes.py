@@ -30,13 +30,16 @@ class NetworkProbe(Protocol):
 
 
 class SimulatedNetworkProbe:
-    """The network of the PC: its state is the one of the simulation file, read at each call."""
+    """The network of the PC, read at each call: failed only with the cable unplugged and no home Wi-Fi."""
 
     def __init__(self, run_dir: Path) -> None:
         self._run_dir = run_dir
 
     def status(self) -> ComponentStatus:
-        return read_simulation(self._run_dir).network
+        state = read_simulation(self._run_dir)
+        if state.cable == "unplugged" and not state.home_wifi:
+            return ComponentStatus.FAILED
+        return ComponentStatus.OK
 
 
 class AssumedNetworkProbe:
