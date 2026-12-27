@@ -226,6 +226,24 @@ class TestQueueSink:
         assert delivery.status == DeliveryStatus.SENT
         assert delivery.sent_by == Claimant.DETECTION
 
+    def test_sends_after_the_clock_was_set_back(self, sinks: _Sinks) -> None:
+        """The service is down and the clock goes back by one hour: the safety net sends 2 s after its next step."""
+        # GIVEN
+        make_phone()
+        sender = FakePushSender()
+        now = [START]
+        sink = sinks.make(sender, _clock(now))
+        sink.emit(_event())
+        sink.write_pending()
+        set_back = _due_at() - timedelta(hours=1)
+        # WHEN
+        for since_jump in (timedelta(0), FALLBACK_DELAY):
+            now[0] = set_back + since_jump
+            sink.fallback_step()
+        # THEN
+        assert len(sender.sent) == 1
+        assert Delivery.objects.get().sent_by == Claimant.DETECTION
+
     def test_leaves_alone_what_the_service_sent(self, sinks: _Sinks) -> None:
         """A delivery the service has sent is not sent again, and its alert is no longer tracked."""
         # GIVEN

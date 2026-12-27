@@ -11,6 +11,7 @@ from django.conf import settings
 from django.db import OperationalError
 from django.db import connection
 from django.db import connections
+from django.test.utils import CaptureQueriesContext
 
 from marmotte.common.enums import NotificationKind
 from marmotte.notifications.models import Claimant
@@ -33,6 +34,7 @@ from marmotte.notifications.utils.processing import process_due
 from marmotte.notifications.utils.processing import retry_delay_s
 from marmotte.notifications.utils.processing import send_claimed
 from marmotte.notifications.utils.push import PushMessage
+from marmotte.notifications.utils.push import PushSender
 from marmotte.notifications.utils.push import PushTarget
 from marmotte.notifications.utils.push import SendOutcome
 from marmotte.notifications.utils.push import SendResult
@@ -1090,3 +1092,228 @@ class TestProcessDue:
         assert statuses == [DeliveryStatus.SENT, DeliveryStatus.SENT]
         assert len(sending_threads) == 2
         assert all(name.startswith("pool") for name in sending_threads)
+
+
+@pytest.mark.django_db
+class TestClockSetBack:
+    """The clock of the Pi goes back: a synchronisation, or a restart with the last time saved."""
+
+    @pytest.mark.parametrize("attempts", [pytest.param(0, id="never-tried"), pytest.param(1, id="tried-once")])
+    def test_a_waiting_delivery_leaves_at_once(self, caplog: pytest.LogCaptureFixture, attempts: int) -> None:
+        """An alert queued, or waiting for its next try, does not wait for the clock to catch up."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        enqueue(NotificationKind.CRY, START, now=START)
+        sender = FakePushSender()
+        sender.respond(IPHONE_ENDPOINT, *[status_result(503)] * attempts)
+        now = [START]
+        for _ in range(attempts):
+            process_due(sender, Claimant.SERVICE, _clock(now))
+        now[0] = START - timedelta(hours=1)
+        # WHEN
+        with caplog.at_level(logging.WARNING, logger=PROCESSING_LOGGER):
+            attempted = process_due(sender, Claimant.SERVICE, _clock(now))
+            process_due(sender, Claimant.SERVICE, _clock(now))
+        # THEN
+        assert attempted == 1
+        assert Delivery.objects.get().status == DeliveryStatus.SENT
+        assert [record.message for record in caplog.records if "set back" in record.message] == [
+            "The clock was set back, now dated of this moment: 1 notifications, 0 next tries, 0 claims"
+        ]
+
+    def test_the_deadline_follows(self) -> None:
+        """The notification lasts its TTL from now on, not one hour more, and keeps the time of its event."""
+        # GIVEN
+        make_phone("iPhone")
+        alert = enqueue(NotificationKind.CRY, START, now=START)
+        set_back = START - timedelta(hours=1)
+        # WHEN
+        claim_due(Claimant.SERVICE, set_back)
+        # THEN
+        alert.refresh_from_db()
+        assert alert.created_at == set_back
+        assert alert.deadline_at == set_back + timedelta(seconds=alert.ttl_s)
+        assert alert.event_at == START
+
+    def test_the_tries_stay_one_backoff_apart(self) -> None:
+        """A push service still down after the jump is not called at each round."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        enqueue(NotificationKind.CRY, START, now=START)
+        sender = FakePushSender()
+        sender.respond(IPHONE_ENDPOINT, *[status_result(503)] * 100)
+        set_back = START - timedelta(hours=1)
+        # WHEN
+        for step in range(40):
+            process_due(sender, Claimant.SERVICE, _clock([set_back + timedelta(seconds=step * 0.25)]))
+        # THEN
+        # At 0, 1, 3 and 7 s.
+        assert len(sender.sent) == 4
+
+    def test_the_claim_of_a_dead_sender_is_taken_over_after_10_s(self) -> None:
+        """A program that died after its claim holds the delivery for one reservation, not until the clock is back."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.CRY, START, now=START)
+        delivery_ids = claim_due(Claimant.SERVICE, START)
+        set_back = START - timedelta(hours=1)
+        # WHEN
+        at_once = claim_due(Claimant.DETECTION, set_back)
+        after_10_s = claim_due(Claimant.DETECTION, set_back + RESERVATION)
+        # THEN
+        assert at_once == []
+        assert after_10_s == delivery_ids
+
+    def test_a_send_under_way_is_not_made_twice(self) -> None:
+        """The clock goes back while the push service answers: the safety net leaves the delivery to its sender."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.CRY, START, now=START)
+        now = [START]
+        clock = _clock(now)
+        fallback_sender = FakePushSender()
+
+        def clock_goes_back(_target: PushTarget) -> None:
+            """The safety net looks right after the jump, then 8 s later, the longest a send lasts."""
+            for since_jump_s in (0, 8):
+                now[0] = START - timedelta(hours=1) + timedelta(seconds=since_jump_s)
+                process_due(fallback_sender, Claimant.DETECTION, clock, min_due_age=FALLBACK_DELAY)
+
+        # WHEN
+        process_due(_HookedSender(clock_goes_back, sent_result()), Claimant.SERVICE, clock)
+        # THEN
+        delivery = Delivery.objects.get()
+        assert fallback_sender.sent == []
+        assert delivery.status == DeliveryStatus.SENT
+        assert delivery.sent_by == Claimant.SERVICE
+
+    def test_a_date_a_few_seconds_ahead_is_not_a_jump(self) -> None:
+        """Another program may queue or claim right after this one read the clock: nothing is touched."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.CRY, START, now=START)
+        claim_due(Claimant.SERVICE, START)
+        waiting = enqueue(NotificationKind.WHIMPER, START, now=START)
+        # WHEN
+        claimed = claim_due(Claimant.DETECTION, START - timedelta(seconds=5))
+        # THEN
+        waiting.refresh_from_db()
+        assert claimed == []
+        assert waiting.created_at == START
+        assert Delivery.objects.get(status=DeliveryStatus.SENDING).claimed_at == START
+
+    def test_a_finished_notification_keeps_its_dates(self) -> None:
+        """A notification already sent is a trace: the jump does not rewrite it."""
+        # GIVEN
+        make_phone("iPhone")
+        alert = enqueue(NotificationKind.CRY, START, now=START)
+        process_due(FakePushSender(), Claimant.SERVICE, _clock([START]))
+        # WHEN
+        claim_due(Claimant.SERVICE, START - timedelta(hours=1))
+        # THEN
+        alert.refresh_from_db()
+        assert alert.created_at == START
+
+    @pytest.mark.parametrize(
+        "sender",
+        [
+            pytest.param(_BrokenSender(ConnectionError("no network")), id="no-network"),
+            pytest.param(_HookedSender(lambda _target: None, status_result(403)), id="token-refused"),
+        ],
+    )
+    def test_a_clock_ahead_for_a_moment_does_not_hold_an_alert(self, sender: PushSender) -> None:
+        """An alert tried once while the clock was one hour ahead is tried again as soon as the clock is right."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.CRY, START, now=START)
+        process_due(sender, Claimant.SERVICE, _clock([START + timedelta(hours=1)]))
+        # WHEN
+        attempted = process_due(FakePushSender(), Claimant.SERVICE, _clock([START + timedelta(seconds=1)]))
+        # THEN
+        assert attempted == 1
+        assert Delivery.objects.get().status == DeliveryStatus.SENT
+
+    def test_a_message_older_than_the_jump_leaves_at_once(self) -> None:
+        """Internet comes back after two hours and the clock goes back by one: the message does not wait one hour."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.MIC_FAILED, START, now=START)
+        now = [START + timedelta(hours=2)]
+        process_due(_BrokenSender(ConnectionError("no network")), Claimant.SERVICE, _clock(now))
+        now[0] -= timedelta(hours=1)
+        # WHEN
+        attempted = process_due(FakePushSender(), Claimant.SERVICE, _clock(now))
+        # THEN
+        assert attempted == 1
+
+    @pytest.mark.parametrize(
+        ("retry_after_s", "waited_s"),
+        [pytest.param(200.0, 200, id="before-the-deadline"), pytest.param(3600.0, 600, id="cut-at-the-deadline")],
+    )
+    def test_a_long_retry_after_is_kept(self, retry_after_s: float, waited_s: int) -> None:
+        """A wait asked for by the push service, up to the deadline, is not taken for a jump of the clock."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        enqueue(NotificationKind.CRY, START, now=START)
+        sender = FakePushSender()
+        sender.respond(IPHONE_ENDPOINT, status_result(503, retry_after_s=retry_after_s))
+        process_due(sender, Claimant.SERVICE, _clock([START]))
+        # WHEN
+        attempted = [
+            process_due(sender, Claimant.SERVICE, _clock([START + timedelta(seconds=elapsed_s)]))
+            for elapsed_s in (1, waited_s - 1, waited_s)
+        ]
+        # THEN
+        assert attempted == [0, 0, 1]
+
+    def test_the_backoff_without_a_network_is_kept(self) -> None:
+        """With the clock right and no network, the rounds of one minute do not try more often than the backoff."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.CRY, START, now=START)
+        sender = _BrokenSender(ConnectionError("no network"))
+        # WHEN
+        attempted = [
+            process_due(sender, Claimant.SERVICE, _clock([START + timedelta(seconds=step * 0.25)]))
+            for step in range(240)
+        ]
+        # THEN
+        # At 0, 1, 3, 7, 15 and 31 s.
+        assert sum(attempted) == 6
+
+    def test_a_round_with_nothing_to_do_writes_nothing(self) -> None:
+        """An idle round only reads: it neither waits for the write lock nor fails on a read-only card."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.CRY, START, now=START)
+        process_due(FakePushSender(), Claimant.SERVICE, _clock([START]))
+        # WHEN
+        with CaptureQueriesContext(connection) as queries:
+            claim_due(Claimant.SERVICE, START + timedelta(seconds=1))
+        # THEN
+        assert [query["sql"] for query in queries if not query["sql"].startswith("SELECT")] == []
+
+    def test_a_wait_planned_by_another_program_is_kept(self) -> None:
+        """The safety net corrected the dates, tried and failed since the lookup: its wait before the next try stays."""
+        # GIVEN
+        make_phone("iPhone", endpoint=IPHONE_ENDPOINT)
+        enqueue(NotificationKind.CRY, START, now=START)
+        set_back = START - timedelta(hours=1)
+        fallback_sender = FakePushSender()
+        fallback_sender.respond(IPHONE_ENDPOINT, status_result(503))
+        interfering = [True]
+
+        def detection_goes_first(execute: Callable, sql: str, params: object, many: bool, context: object) -> object:
+            """Let the safety net make a whole round right before the first write of the service."""
+            if sql.startswith("UPDATE") and interfering:
+                interfering.clear()
+                process_due(fallback_sender, Claimant.DETECTION, _clock([set_back]))
+            return execute(sql, params, many, context)
+
+        # WHEN
+        with connection.execute_wrapper(detection_goes_first):
+            claimed = claim_due(Claimant.SERVICE, set_back)
+        # THEN
+        assert len(fallback_sender.sent) == 1
+        assert claimed == []
+        assert Delivery.objects.get().next_attempt_at == set_back + timedelta(seconds=1)
