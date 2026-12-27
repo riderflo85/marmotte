@@ -667,7 +667,7 @@ Avec le code du lot sur le Pi, et un réseau local en IPv4 seul, dont on ne pouv
 | 2. Redémarrage au même endroit | Réussi | |
 | 3. Box et Pi coupés pendant une Sieste | Pas essayé | |
 | 4. Box relancée pendant une Sieste | Pas essayé | |
-| 5. Partage de connexion | Échec | Partage enregistré, allumé pendant « Marmotte » : jamais rejoint. L'heure de Sieste n'est pas essayée |
+| 5. Partage de connexion | Échec | Partage enregistré, allumé pendant « Marmotte » : jamais rejoint seul, deux essais (« Essai du soir », plus bas). L'heure de Sieste n'est pas essayée |
 | 6. App sur « Marmotte » | En partie | App ouverte, Sieste refusée ; le choix d'un réseau depuis l'app n'est pas essayé |
 | 7. Réseau supprimé dans l'app | Réussi | |
 | 8. Le câble | En partie | Panne d'internet imitée sur le Pi ; deux cas pas essayés (plus bas) |
@@ -677,7 +677,7 @@ Avec le code du lot sur le Pi, et un réseau local en IPv4 seul, dont on ne pouv
 
 - **Préparation** : `just prepare-pi`, `just deploy` (deux fois), essai `hardware` (1 réussi, première version du test), `just setup-wifi` : profil conforme, QR code affiché, aucun fichier laissé.
 - **Écriture**, avec deux réseaux inventés : mot de passe (63 octets, « Error: », guillemets, « \ », accents, espaces au bord) intact ; nom (espaces au bord, « : », « \ », emoji) intact ; réseau caché conforme.
-- **Un défaut trouvé et corrigé** : le nom du réseau rejoint n'était pas lu (commit `f0fa0ca`).
+- **Un défaut trouvé et corrigé** : le nom du réseau rejoint n'était pas lu.
 - **Lieu inconnu** : « Marmotte » est là 51 s après le démarrage ; l'iPhone s'y connecte 30 s après, par QR code. Deux mots de passe faux refusés (le second était une faute de frappe), « Marmotte » de retour environ 30 s après le choix. Le bon : connecté en 8,5 s, sur le profil 5 GHz (canal 44). App rouverte par son nom.
 - **Redémarrage au même endroit** : Wi-Fi rejoint seul à 16 s, « Marmotte » jamais ouvert.
 - **Câble** : branché, Wi-Fi éteint après 71 s ; débranché, Wi-Fi de nouveau connecté après 16 s. L'auteur a retrouvé l'app en 1 minute environ dans les deux cas (durée de vie du nom : 60 s).
@@ -685,8 +685,18 @@ Avec le code du lot sur le Pi, et un réseau local en IPv4 seul, dont on ne pouv
 - **La même panne, Wi-Fi déjà éteint** : Wi-Fi reconnecté 5 min 30 après la coupure, alerte acceptée pendant la panne (201, 302 ms) et reçue sur l'iPhone. Internet rétabli : Wi-Fi éteint 89 s après.
 - **`--replace`** : un seul profil, ancien mot de passe refusé, nouveau accepté.
 - **Dans l'app** : un réseau supprimé n'est pas rejoint. Sur « Marmotte », l'app s'ouvre par son nom, live compris, et la Sieste est refusée.
-- **Partage de l'iPhone (échec)** : enregistré puis allumé pendant « Marmotte », il n'est pas rejoint en plus de 10 min. Pour le Pi, un téléphone est resté connecté à « Marmotte » tout ce temps (de 103 s à 1010 s), or il attend 5 min sans téléphone. Pas établi : l'iPhone est-il vraiment resté connecté, ou compté à tort ? On ne sait pas non plus si les recherches du Pi ont vu le partage : sans l'avoir vu, il garde « Marmotte » ouvert, téléphone présent ou non. La première cause suffit à expliquer l'échec (simulé : rien en service, un téléphone compté, « Marmotte » ne se fermait jamais) ; corrigée depuis, essai à refaire.
+- **Partage de l'iPhone (échec)** : enregistré puis allumé pendant « Marmotte », il n'est pas rejoint en plus de 10 min. Pour le Pi, un téléphone est resté connecté à « Marmotte » tout ce temps (de 103 s à 1010 s), or il attend 5 min sans téléphone. Pas établi : l'iPhone est-il vraiment resté connecté, ou compté à tort ? On ne sait pas non plus si les recherches du Pi ont vu le partage : sans l'avoir vu, il garde « Marmotte » ouvert, téléphone présent ou non. La première cause suffit à expliquer l'échec (simulé : rien en service, un téléphone compté, « Marmotte » ne se fermait jamais) ; corrigée depuis, et essayée le soir (plus bas).
 - **Bouton** : nid effacé, notification acceptée par Apple (réception pas confirmée), réseaux supprimés, « Marmotte » rouvert en 4 s. L'iPhone n'a ensuite pas pu le rejoindre (« connexion impossible », avec le bon mot de passe, aucune trace sur le Pi pendant 16 min). Un Mac l'a rejoint, puis l'iPhone éteint et rallumé aussi. Cause inconnue. La suite (page, réseau, appairage) n'est pas faite.
-- **Hors du lot** : au dernier démarrage, le micro ne s'ouvrait plus et la détection redémarrait en boucle (cause inconnue, noté au backlog). Les essais de ce démarrage (`--replace`, app sur « Marmotte », partage, bouton) ont donc été faits sans détection. Les alertes citées plus haut datent des démarrages précédents.
+- **Hors du lot** : au dernier démarrage, le micro ne s'ouvrait plus et la détection redémarrait en boucle (cause inconnue, noté au backlog). Les essais de ce démarrage (`--replace`, app sur « Marmotte », partage, bouton) ont donc été faits sans détection. Les alertes citées plus haut datent des démarrages précédents. Le micro s'ouvrait de nouveau au démarrage suivant, le soir.
+
+**Essai du soir (27 décembre 2026)**, avec le code final du lot (règle changée, `main` intégré)
+
+- **Avant** : Pi allumé avec le câble, micro ouvert dès le démarrage et aucune relance de la détection ; déploiement sans erreur ; nid recréé, notification de test envoyée, partage de l'iPhone choisi dans la liste de l'app et enregistré.
+- **Déroulé** : câble débranché, « Marmotte » visible au bout de 5 min, rejoint par l'iPhone, qui allume ensuite son partage (2,4 GHz, canal 6, « Maximiser la compatibilité »).
+- **La règle changée marche** : l'iPhone est resté connecté à « Marmotte » jusqu'à sa fermeture (ce que le matin n'avait pas permis d'établir) ; le Pi a vu le partage, puis a fermé « Marmotte » après 10 min sans geste, et encore deux fois ensuite, après 5 min sans téléphone.
+- **La connexion échoue quand même** : 15 demandes en trois passages, 15 rejets (`CTRL-EVENT-ASSOC-REJECT`, code 16), environ 0,4 s après chaque demande, avant la vérification du mot de passe.
+- **Causes écartées** (service web arrêté, jonction à la main) : le Wi-Fi tout juste sorti de l'émission (même rejet plusieurs minutes après) ; l'adresse matérielle du Pi, la même que celle de « Marmotte » (même rejet avec une adresse au hasard).
+- **Ce qui a débloqué** : le partage éteint puis rallumé sur l'iPhone. Encore rejeté à 22:36:01, le Pi est connecté à 22:36:12, avec internet, sans changement de son côté. C'est donc très probablement l'iPhone qui refusait le Pi ; pourquoi n'est pas établi, et le geste n'a été essayé qu'une fois.
+- **Pas vu** : le Pi qui rejoint le partage tout seul après ce geste.
 
 **Jamais essayés** : points 3 et 4 ; du point 5, l'heure de Sieste sur un partage ; du point 8, la page de configuration sans réseau connu après la panne, et le Pi rallumé sans câble avec un réseau connu après une nuit au câble ; la suite du point 9 ; le relais du 5 GHz vers toutes bandes (seul le départ en 5 GHz est vu) ; la page sur un réseau sans internet ; une connexion abandonnée ; un réseau WPA3 seul ; un nom de réseau non UTF-8 ; Android.

@@ -1,6 +1,6 @@
 # Fonction : le réseau autonome (Wi-Fi de configuration, réseaux enregistrés, câble)
 
-Dernière vérification : 2026-12-27 · f0fa0ca
+Dernière vérification : 2026-12-27 · 9910ac5
 
 > **État** : écrit d'après le code de la branche `feat/11-autonomous-network` (lot 9, pas encore fusionnée). Le code a tourné en simulation sur un PC, dans les tests et, le 2026-12-27, **sur le Pi**, avec un iPhone. Le lieu inconnu, le redémarrage, le câble et la panne d'internet imitée marchent. Le livrable n'est essayé qu'en partie (`docs/plans/resultats-tests-prealables.md`, « Lot 9 », « Livrable »).
 
@@ -260,7 +260,7 @@ La page s'essaie avec `npm run dev`, à `http://localhost:5173/wifi.html` : Vite
 ## Points d'attention
 
 - **Essayé en partie sur le Pi** : pas de coupure de box pendant une Sieste, pas de réseau WPA3 seul, pas d'Android, entre autres (liste dans les résultats). Les tests de nginx ne tournent que dans la CI ou sur le Pi.
-- **Le partage d'un iPhone allumé pendant « Marmotte » n'a pas été rejoint** en plus de 10 min (2026-12-27). La règle a changé après cet essai : un téléphone compté présent sur « Marmotte », rien en service, le gardait ouvert sans limite ; il se ferme maintenant après 10 min sans geste dès qu'un réseau enregistré est vu. **Pas encore essayé sur le Pi.** L'autre cause possible reste : un partage que les recherches du Pi ne voient pas. Conseil au parent : depuis un autre appareil sur « Marmotte », toucher ↻ et choisir le partage, l'écran « Partage de connexion » restant ouvert sur l'iPhone (un même iPhone ne peut pas montrer la liste et cet écran à la fois). Avec un seul iPhone, allumer le partage, garder son écran ouvert et attendre environ 10 minutes. Aucune des deux façons n'a été essayée.
+- **Un partage d'iPhone, allumé pendant que ce même iPhone était sur « Marmotte », n'a pas accepté le Pi** (2026-12-27, sur un iPhone, cause inconnue). Le Pi fait sa part : il voit le partage, ferme « Marmotte » après 10 min sans geste et essaie de le rejoindre ; toutes ses demandes de connexion ont été rejetées, avant même le mot de passe. **Éteindre puis rallumer le partage sur l'iPhone a suffi** : le Pi, relancé à la main en boucle, s'est ensuite connecté, sans autre changement. Conseil au parent, partage déjà enregistré : sur « Marmotte », allumer le partage avec « Maximiser la compatibilité », rester sur son écran et ne plus toucher à la page de « Marmotte ». Au bout d'environ 10 minutes, « Marmotte » se ferme et le babyphone essaie de rejoindre le partage. S'il n'y arrive pas (l'iPhone n'affiche aucune connexion au partage), éteindre puis rallumer le partage, ne pas revenir sur « Marmotte », rester sur l'écran du partage et attendre encore environ 6 minutes. **Pas essayé** : ce déroulé en entier, sans rien faire à la main sur le Pi ; quitter « Marmotte » avant d'allumer le partage ; choisir le partage depuis un autre appareil sur « Marmotte » (↻, l'écran « Partage de connexion » ouvert sur l'iPhone).
 - **Un iPhone a une fois refusé « Marmotte »** (« connexion impossible ») avec le bon mot de passe, après le bouton. L'éteindre et le rallumer a suffi. Cause inconnue.
 - **Sans le profil du Wi-Fi de configuration**, l'app lit les réseaux, mais ajouter, supprimer et chercher répondent 503 (`network_unavailable`).
 - **Une box rallumée que la recherche ne verrait pas** pendant l'émission laisserait le Pi sur son Wi-Fi de configuration : à vérifier sur le Pi.
@@ -272,7 +272,7 @@ La page s'essaie avec `npm run dev`, à `http://localhost:5173/wifi.html` : Vite
 - **Un bug du réseau peut rendre le Pi injoignable en Wi-Fi** : le câble marche toujours, et le bouton efface les Wi-Fi.
 - **Un Android en « DNS privé »** pourrait ne pas trouver le babyphone par son nom sur ce Wi-Fi : utiliser `http://10.42.0.1`.
 - **La caméra peut se figer en 2,4 GHz** quand le lieu n'a que cela.
-- **Le partage de connexion d'un iPhone** se cache quand personne n'y est relié : F-51 n'est pas déclarée tenue avant l'essai.
+- **Le partage de connexion d'un iPhone** se cache quand personne n'y est relié : F-51 n'est pas déclarée tenue avant une Sieste d'une heure sur un partage, pas encore essayée.
 
 ## Tests & Vérification
 

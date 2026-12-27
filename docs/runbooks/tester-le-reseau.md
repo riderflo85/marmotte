@@ -1,6 +1,6 @@
 # Procédure : essayer le réseau autonome (sur le PC, puis sur le Pi)
 
-Dernière vérification : 2026-12-27 · f0fa0ca
+Dernière vérification : 2026-12-27 · 9910ac5
 
 > **Partie A (PC)** : suivie le 2026-12-26 sur un Mac, étapes 1 à 12 dans l'ordre, les écrans dans Chromium. Entre les étapes 10 et 11, `just web` a été relancé ; l'attendu de l'étape 11 a été constaté par l'API, pas à l'écran. La recherche sans fermer le Wi-Fi de configuration est venue après : l'attendu de l'étape 3 qui en parle est écrit d'après le code, **pas rejoué**.
 >
@@ -225,7 +225,7 @@ Un redémarrage du Pi retire aussi la table. Session perdue : rebrancher le câb
 **À regarder en plus** (case vide : pas vu, ou vu en partie) :
 
 - [ ] Wi-Fi de configuration ouvert, une box enregistrée rallumée : le Pi la voit et la rejoint (après 5 min sans téléphone).
-- [ ] Le même, un téléphone resté connecté : après 10 min sans toucher l'écran, le Pi la rejoint.
+- [ ] Le même, un téléphone resté connecté : après 10 min sans toucher l'écran, le Pi la rejoint. Vu avec le partage de l'iPhone. Le Pi le voit, ferme son Wi-Fi à l'heure et essaie de le rejoindre. La connexion elle-même n'a pas été vue, très probablement parce que l'iPhone l'a refusée.
 - [ ] Box en 5 GHz : départ sur le profil 5 GHz, puis relais par le profil toutes bandes (question 11 du « Lot 9 »). Seul le départ en 5 GHz est vu.
 - [x] Un mot de passe de 63 octets est bien enregistré (`nmcli` ne le répète pas tel quel).
 - [ ] Un réseau dont le nom a des espaces au début ou à la fin ; un profil au nom non UTF-8.
@@ -266,6 +266,7 @@ Un redémarrage du Pi retire aussi la table. Session perdue : rebrancher le câb
 
 Autres points :
 
+- **Le Pi ne rejoint pas le partage de l'iPhone**, alors que « Marmotte » s'est fermé puis rouvert : éteindre et rallumer le partage sur l'iPhone, puis rester sur son écran. Le Pi réessaie à la fermeture suivante de « Marmotte », environ 6 minutes après la précédente si aucun téléphone n'y revient. Le journal de `wpa_supplicant` montre alors des `CTRL-EVENT-ASSOC-REJECT` (`journalctl -b -u wpa_supplicant`). Vu sur un iPhone qui était sur « Marmotte » en allumant son partage, cause inconnue.
 - **« Connexion impossible » sur `Marmotte` avec le bon mot de passe** : éteindre et rallumer le téléphone. Vu une fois, sur un iPhone, cause inconnue ; un Mac se connectait.
 - **Ports** : si 8000 ou 5173 est pris, `just web` ou `npm run dev` ne sert pas ce qu'on croit.
 - **`curl`** sur les autres routes demande la clé d'un appareil : `docs/features/appairage.md`, « Appeler l'API à la main ».
