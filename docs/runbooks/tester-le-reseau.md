@@ -83,7 +83,7 @@ flowchart LR
    curl --max-time 5 http://localhost:8000/api/pairing   # "setup_open": true
    ```
 
-   Après `simulate reboot`, l'app reste sur « Démarrage… » jusqu'à 2 min. Ensuite : le bandeau avec « Choisir un réseau » ; dans « Mise en place », la Sieste est grisée. Le Wi-Fi de configuration reste ouvert, car les recherches ne voient aucun réseau enregistré. Si un réseau enregistré est à portée, il se ferme 60 s toutes les 5 min, sauf quand un téléphone y est connecté (`setup-phone on`).
+   Après `simulate reboot`, l'app reste sur « Démarrage… » jusqu'à 2 min. Ensuite : le bandeau avec « Choisir un réseau » ; dans « Mise en place », la Sieste est grisée. Le Wi-Fi de configuration reste ouvert, car les recherches ne voient aucun réseau enregistré. Si un réseau enregistré est à portée, il se ferme 60 s toutes les 5 min ; avec un téléphone connecté (`setup-phone on`), seulement après 10 min sans geste sur l'écran.
 
 4. **Ouvrir la page de configuration** : `http://localhost:5173/wifi.html`. Attendu : `Livebox-1234`, `Voisins`, `Cave`, `Café`, `Bureau` (grisé) ; pas `Maison`.
 
@@ -225,6 +225,7 @@ Un redémarrage du Pi retire aussi la table. Session perdue : rebrancher le câb
 **À regarder en plus** (case vide : pas vu, ou vu en partie) :
 
 - [ ] Wi-Fi de configuration ouvert, une box enregistrée rallumée : le Pi la voit et la rejoint (après 5 min sans téléphone).
+- [ ] Le même, un téléphone resté connecté : après 10 min sans toucher l'écran, le Pi la rejoint.
 - [ ] Box en 5 GHz : départ sur le profil 5 GHz, puis relais par le profil toutes bandes (question 11 du « Lot 9 »). Seul le départ en 5 GHz est vu.
 - [x] Un mot de passe de 63 octets est bien enregistré (`nmcli` ne le répète pas tel quel).
 - [ ] Un réseau dont le nom a des espaces au début ou à la fin ; un profil au nom non UTF-8.

@@ -1365,6 +1365,90 @@ class TestNetworkWatcherSetupSearch:
 
         run(scenario)
 
+    @pytest.mark.parametrize("touched", [False, True])
+    def test_a_known_network_appearing_with_a_phone_on(self, rig: Rig, touched: bool) -> None:
+        """Nothing in service, a phone on: a saved network that appears is joined, unless a parent uses the screen."""
+        # GIVEN
+        rig.control.save(HOME)
+        rig.control.add(OTHERS)
+        rig.control.phone_count = 1
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.add(HOME)
+            # WHEN
+            for _ in range(6):
+                if touched:
+                    rig.watcher.touch()
+                await rig.rounds(300)
+            # THEN
+            assert ("close_setup" in rig.control.names()) is not touched
+            assert rig.control.joined == (None if touched else HOME)
+
+        run(scenario)
+
+    def test_a_hidden_saved_network_does_not_hide_the_one_seen(self, rig: Rig) -> None:
+        """One saved network hidden and another seen, a phone on, nothing in service: the seen one is joined."""
+        # GIVEN
+        hide_a_saved_network(rig)
+        rig.control.save(BOX)
+        rig.control.add(OTHERS)
+        rig.control.phone_count = 1
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.control.add(BOX)
+            # WHEN / THEN
+            await rig.until(lambda: rig.control.joined == BOX, 700)
+
+        run(scenario)
+
+    def test_its_own_search_fills_an_empty_list(self, rig: Rig) -> None:
+        """A restarted web service has no list: its own search gives one."""
+        # GIVEN
+        rig.control.add(BOX)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            rig.new_watcher()
+            await rig.round()
+            assert rig.watcher.nearby() == []
+            # WHEN
+            await rig.rounds(200)
+            # THEN
+            assert [network.ssid for network in rig.watcher.nearby()] == [BOX]
+
+        run(scenario)
+
+    def test_says_what_keeps_the_setup_wifi_open_once_per_change(
+        self, rig: Rig, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The log follows the phones counted and what the searches say, with no name and no address."""
+        # GIVEN
+        rig.control.save(HOME)
+        rig.control.add(OTHERS)
+
+        async def scenario() -> None:
+            await rig.open_setup()
+            caplog.clear()
+            # WHEN
+            await rig.rounds(200)
+            rig.control.phone_count = 1
+            await rig.rounds(100)
+            # THEN
+            said = [record for record in caplog.records if record.message.startswith("Setup Wi-Fi:")]
+            assert [record.message for record in said] == [
+                "Setup Wi-Fi: phones connected: 0, known network seen: None",
+                "Setup Wi-Fi: phones connected: 0, known network seen: False",
+                "Setup Wi-Fi: phones connected: 1, known network seen: False",
+            ]
+            # Under Uvicorn, nothing below a warning reaches the journal.
+            assert {record.levelno for record in said} == {logging.WARNING}
+            assert HOME not in caplog.text
+            assert OTHERS not in caplog.text
+
+        run(scenario)
+
     def test_hidden_saved_network_keeps_the_alternation(self, rig: Rig) -> None:
         """A search does not show a hidden network: the setup Wi-Fi still closes to try."""
         # GIVEN

@@ -287,7 +287,7 @@ class TestScenarios:
         assert _done(actions) == [(45, OPEN)]
 
     def test_nothing_in_service_keeps_it_open(self) -> None:
-        """With nothing in service, a connected phone keeps it open without limit."""
+        """Nothing in service, no saved network seen or none can be told: a connected phone keeps it open."""
         # WHEN
         actions = play([Step(phone=True)] * 7200)
         # THEN
@@ -310,24 +310,36 @@ class TestScenarios:
         # THEN
         assert _done(actions) == [(45, OPEN)] + ([(closed_at, SEARCH)] if closed_at else [])
 
-    @pytest.mark.parametrize(("known_seen", "closed_at"), [(False, None), (True, 645), (None, 645)])
-    def test_untouched_in_service_closes_unless_no_known_network_is_seen(
-        self, known_seen: bool | None, closed_at: int | None
-    ) -> None:
-        """A phone never touched in service: the same, after 10 minutes."""
+    @pytest.mark.parametrize(
+        ("in_service", "known_seen", "closed_at"),
+        [
+            (True, True, 645),
+            (True, None, 645),
+            (True, False, None),
+            (False, True, 645),
+            (False, None, None),
+            (False, False, None),
+        ],
+    )
+    def test_untouched_phone(self, in_service: bool, known_seen: bool | None, closed_at: int | None) -> None:
+        """A phone never touched is left after 10 minutes, in service or when a known network is seen."""
         # WHEN
-        actions = play([Step(in_service=True, phone=True, known_seen=known_seen)] * 646)
+        actions = play([Step(in_service=in_service, phone=True, known_seen=known_seen)] * 646)
         # THEN
         assert _done(actions) == [(45, OPEN)] + ([(closed_at, SEARCH)] if closed_at else [])
 
+    @pytest.mark.parametrize("in_service", [True, False])
     @pytest.mark.parametrize("known_seen", [False, True, None])
-    def test_kept_open_by_a_phone_whatever_is_seen(self, known_seen: bool | None) -> None:
-        """A phone in use, or nothing in service, keeps it open in every case."""
+    def test_touched_phone_keeps_it_open(self, in_service: bool, known_seen: bool | None) -> None:
+        """A phone in use keeps it open in every case."""
+        # GIVEN
+        steps = [
+            Step(in_service=in_service, phone=True, touch=t % 540 == 0, known_seen=known_seen) for t in range(7200)
+        ]
         # WHEN
-        used = play([Step(in_service=True, phone=True, touch=t % 540 == 0, known_seen=known_seen) for t in range(7200)])
-        idle = play([Step(phone=t != 645, known_seen=known_seen) for t in range(3000)])
+        actions = play(steps)
         # THEN
-        assert _done(used) == _done(idle) == [(45, OPEN)]
+        assert _done(actions) == [(45, OPEN)]
 
     def test_known_network_seen_again_closes_at_once(self) -> None:
         """Deserted for long with nothing known around, then one is seen: closed right away."""

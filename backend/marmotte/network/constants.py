@@ -9,7 +9,7 @@ SETUP_OPEN_S = 300.0
 SEARCH_S = 60.0
 """Length of a search between two openings of the setup Wi-Fi."""
 UNTOUCHED_S = 600.0
-"""In service, time without a gesture of a parent before the setup Wi-Fi closes to search."""
+"""In service or with a known network seen, time without a gesture before the setup Wi-Fi closes to search."""
 CABLE_ONLINE_S = 60.0
 """Time the cable has internet without a break before the Wi-Fi is turned off."""
 CABLE_LOST_S = 300.0

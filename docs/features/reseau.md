@@ -60,7 +60,7 @@ flowchart TD
 | 2 | Le câble a internet depuis 1 min | Éteint son Wi-Fi ; le Pi est « connecté » |
 | 3 | Wi-Fi connu rejoint, et soit aucun câble, soit ce Wi-Fi a internet | Ne change rien ; le Pi est « connecté » |
 | 4 | Wi-Fi rejoint, câble sans internet, test du Wi-Fi pas encore répondu | Attend |
-| 5 | Wi-Fi de configuration ouvert | Le laisse ouvert. Le ferme pour chercher si personne n'y est depuis 5 min, ou, sieste ou surveillance en service, si l'écran n'est pas touché depuis 10 min. **Jamais** tant que les recherches faites pendant l'émission ne voient aucun réseau enregistré |
+| 5 | Wi-Fi de configuration ouvert | Le laisse ouvert. Le ferme pour chercher si personne n'y est depuis 5 min, ou si l'écran n'est pas touché depuis 10 min alors qu'une sieste ou une surveillance est en service, ou qu'un réseau enregistré est vu. **Jamais** tant que les recherches faites pendant l'émission ne voient aucun réseau enregistré |
 | 6 | Le Wi-Fi de configuration alterne avec des recherches | Le rouvre après 60 s de recherche |
 | 7 | Câble branché sans internet (dès l'allumage compris) | Ne change rien pendant 5 min, puis cherche les réseaux connus : la règle 6 prend la suite |
 | 8 | Câble débranché après avoir servi, Wi-Fi éteint | Rallume le Wi-Fi et cherche tout de suite |
@@ -75,7 +75,7 @@ stateDiagram-v2
     [*] --> Recherche
     Recherche --> Connecte : réseau connu ou câble
     Recherche --> Configuration : 45 s sans rien
-    Configuration --> Recherche : personne 5 min ou écran pas touché 10 min en service, et un réseau connu peut-être là
+    Configuration --> Recherche : personne 5 min, ou écran pas touché 10 min (en service ou réseau connu vu)
     Recherche --> Configuration : 60 s sans rien
     Configuration --> Essai : un réseau est choisi
     Essai --> Connecte : réussi
@@ -91,13 +91,17 @@ stateDiagram-v2
 
 Pendant que le Wi-Fi de configuration est ouvert, le Pi cherche les réseaux autour toutes les 60 s (la première fois 60 s après l'ouverture), sans le fermer. Le résultat (`known_seen`) décide de la règle 5 :
 
-| La recherche | Le Pi ferme-t-il ensuite (personne 5 min, ou 10 min sans geste en service) ? |
+| La recherche | Le Pi ferme-t-il ensuite (personne 5 min, ou 10 min sans geste) ? |
 |---|---|
-| voit un réseau enregistré | Oui |
-| voit d'autres réseaux, aucun enregistré (ou rien n'est enregistré) | **Non**, il reste ouvert |
-| échoue, ne voit aucun réseau, ou un réseau masqué est enregistré (il ne se montre jamais) | Oui : on ne peut rien dire |
+| voit un réseau enregistré | Oui, en service ou non |
+| voit d'autres réseaux, aucun enregistré (ou rien n'est enregistré), et aucun réseau masqué n'est enregistré | **Non**, il reste ouvert |
+| échoue, ou ne voit aucun réseau enregistré alors qu'elle ne voit rien du tout ou qu'un réseau masqué est enregistré (il ne se montre jamais) | Oui si personne n'y est ; avec un téléphone, seulement en service : on ne peut rien dire |
 
-La liste de la page ne bouge pas avec ces recherches-là : seulement avec celles que le parent demande (↻).
+La liste de la page ne bouge pas avec ces recherches-là : seulement avec celles que le parent demande (↻). Seule une liste vide (après un redémarrage du web) se remplit avec elles.
+
+Un réseau enregistré visible mais dont le mot de passe a changé ferme donc le Wi-Fi de configuration environ une minute toutes les 11 minutes quand personne ne touche l'écran. De même avec un câble sans internet quand le Wi-Fi enregistré de la même box est à portée, et un parent qui regarde la vidéo sans toucher l'écran est alors coupé.
+
+À chaque changement, le journal du web dit le nombre de téléphones comptés sur le Wi-Fi de configuration et ce que voient les recherches (`Setup Wi-Fi: …`), sans nom de réseau ni adresse.
 
 ### Le câble
 
@@ -130,7 +134,7 @@ sequenceDiagram
 - **Échec** : mot de passe refusé, réseau introuvable, pas d'adresse, pas d'internet (câble sans internet seulement : le réseau reste alors enregistré), ou « la connexion a échoué ». Un réseau déjà enregistré qui marchait n'est jamais détruit par un mauvais mot de passe.
 - **La page de configuration** dit ce qui est arrivé dans tous les cas, quand le Wi-Fi réapparaît.
 - **L'app** ne le dit que tant que l'écran des Réglages reste ouvert. Elle attend que deux lectures disent la même chose pendant 10 s (`SETTLE_MS`) : cela suppose que le babyphone finit son test d'internet bien avant.
-- **« Ajouter un réseau »** sur le Wi-Fi de configuration montre la dernière liste sans chercher ; ↻ cherche, sans fermer ce Wi-Fi. Ailleurs, l'app cherche à l'ouverture.
+- **« Ajouter un réseau »** sur le Wi-Fi de configuration cherche à l'ouverture, comme ailleurs, sans fermer ce Wi-Fi ; la dernière liste est montrée pendant la recherche.
 
 ### Dans l'app
 
@@ -256,7 +260,7 @@ La page s'essaie avec `npm run dev`, à `http://localhost:5173/wifi.html` : Vite
 ## Points d'attention
 
 - **Essayé en partie sur le Pi** : pas de coupure de box pendant une Sieste, pas de réseau WPA3 seul, pas d'Android, entre autres (liste dans les résultats). Les tests de nginx ne tournent que dans la CI ou sur le Pi.
-- **Le partage d'un iPhone allumé pendant « Marmotte » n'a pas été rejoint** en plus de 10 min (2026-12-27). Deux causes possibles, aucune établie : un téléphone compté présent sur « Marmotte » (l'iPhone vraiment resté connecté, ou compté à tort) ; des recherches du Pi qui n'ont pas vu le partage, car sans réseau enregistré vu il garde « Marmotte » ouvert, téléphone présent ou non.
+- **Le partage d'un iPhone allumé pendant « Marmotte » n'a pas été rejoint** en plus de 10 min (2026-12-27). La règle a changé après cet essai : un téléphone compté présent sur « Marmotte », rien en service, le gardait ouvert sans limite ; il se ferme maintenant après 10 min sans geste dès qu'un réseau enregistré est vu. **Pas encore essayé sur le Pi.** L'autre cause possible reste : un partage que les recherches du Pi ne voient pas. Conseil au parent : depuis un autre appareil sur « Marmotte », toucher ↻ et choisir le partage, l'écran « Partage de connexion » restant ouvert sur l'iPhone (un même iPhone ne peut pas montrer la liste et cet écran à la fois). Avec un seul iPhone, allumer le partage, garder son écran ouvert et attendre environ 10 minutes. Aucune des deux façons n'a été essayée.
 - **Un iPhone a une fois refusé « Marmotte »** (« connexion impossible ») avec le bon mot de passe, après le bouton. L'éteindre et le rallumer a suffi. Cause inconnue.
 - **Sans le profil du Wi-Fi de configuration**, l'app lit les réseaux, mais ajouter, supprimer et chercher répondent 503 (`network_unavailable`).
 - **Une box rallumée que la recherche ne verrait pas** pendant l'émission laisserait le Pi sur son Wi-Fi de configuration : à vérifier sur le Pi.

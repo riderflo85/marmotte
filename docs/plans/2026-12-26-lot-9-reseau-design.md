@@ -118,7 +118,7 @@ Un module `marmotte/network/` porte la tâche, l'interface vers NetworkManager (
 | Situation | Ce que fait le Pi |
 |---|---|
 | Personne n'y est connecté depuis 5 minutes | Fermé 60 s pour chercher, puis rouvert 5 minutes, et ainsi de suite |
-| Un téléphone connecté, rien en service | Reste ouvert, sans limite |
+| Un téléphone connecté, rien en service | Reste ouvert, sans limite. *Amendé le 27 décembre 2026* : sauf si les recherches voient un réseau enregistré et que l'écran n'est pas touché depuis 10 minutes ; il est alors fermé 60 s pour chercher |
 | Un téléphone connecté, sieste, compte à rebours ou surveillance en service, écran de l'app ou de la page touché il y a moins de 10 minutes | Reste ouvert |
 | Le même, écran pas touché depuis 10 minutes (ou depuis l'ouverture) | Fermé 60 s pour chercher, puis rouvert si rien n'est trouvé |
 | Le câble a internet depuis 1 minute | Fermé, téléphone connecté ou non, et le Wi-Fi du Pi s'éteint |

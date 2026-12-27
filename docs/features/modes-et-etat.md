@@ -12,7 +12,7 @@ Les parents doivent toujours savoir dans quel mode est le babyphone et s'il peut
 
 Les décisions viennent de la conception du lot (D100 à D108, P74, D88 complété) ; elles sont reportées dans les specs (F-08, F-11 à F-14, F-32 à F-35, F-56 à F-60). Le détail de la conception est dans `docs/plans/2026-11-30-lot-4-web-socle-design.md`.
 
-Ce que le lot 4 ne fait pas : les écrans de l'app (lot 6), la vraie caméra (faite au lot 5 : `docs/features/live.md`), le vrai état du réseau (lot 9 : `docs/features/reseau.md`), la relance des services en panne et la notification « IA en panne » (lot 10), les services systemd (lot 11), la protection de l'API par la clé d'appareil (lot 8), l'entrée en Maintenance par une mise à jour (lot 11), le capteur de température (lot 10). Le réseau était simulé à ce lot ; la caméra l'était au lot 4, et vient de go2rtc depuis le lot 5.
+Ce que le lot 4 ne fait pas : les écrans de l'app (lot 6), la vraie caméra (faite au lot 5 : `docs/features/live.md`), le vrai état du réseau (lot 9 : `docs/features/reseau.md`), la relance des services en panne et la notification « IA en panne » (lot 10), les services systemd (lot 9), la protection de l'API par la clé d'appareil (lot 8), l'entrée en Maintenance par une mise à jour (lot 11), le capteur de température (lot 10). Le réseau était simulé à ce lot ; la caméra l'était au lot 4, et vient de go2rtc depuis le lot 5.
 
 *Amendé le 2026-12-24 (lot 8)* : l'API demande la clé d'un appareil appairé, les écritures viennent de la même origine, et les destinataires sont les appareils du nid (`docs/features/appairage.md`).
 
@@ -463,7 +463,7 @@ Limites connues du lot 4 :
 - **Les journaux INFO de `marmotte.*` n'apparaissent pas sous Uvicorn** (« The web loop runs in this process », les lignes de « Le journal »…) : la configuration des journaux vient avec le lot 11. Les avertissements et les erreurs s'affichent.
 - **Arrêter ou recharger Uvicorn avec un téléphone connecté** journalise une ligne d'erreur d'Uvicorn (`ERROR: Cancel 1 running task(s), timeout graceful shutdown exceeded`, observée) : il coupe la connexion SSE restée ouverte au bout de 3 s. C'est attendu, pas un défaut de Marmotte.
 - **Une erreur de la source de l'état termine un flux SSE** ; le navigateur se reconnecte (`EventSource`).
-- **`RUN_DIR` sur le Pi** (lot 9) : les services et les programmes lancés à la main partagent `/run/marmotte`, en mémoire vive (à vérifier sur le Pi).
+- **`RUN_DIR` sur le Pi** (lot 9) : les services et les programmes lancés à la main partagent `/run/marmotte`, en mémoire vive (vu sur le Pi : dossier en `0700`, les trois services actifs ; le partage avec un programme lancé à la main n'a pas été relevé).
 - **Une seule instance de l'application web par Pi** : la boucle et l'état du flux vivent dans le processus. Une seconde instance sert l'API sans boucle (ligne d'avertissement).
 - **Le seuil de 12 dB et les 5 s de retour du micro** sont à régler sur le Pi avec le vrai micro.
 

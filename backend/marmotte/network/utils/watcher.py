@@ -153,6 +153,8 @@ class NetworkWatcher:
         """Last search of this opening, or the first reading of it; ``None`` with the setup Wi-Fi closed."""
         self._setup_search_failed = False
         """Whether the last of these searches failed: a run of failures is logged once."""
+        self._setup_said: tuple[int, bool | None] | None = None
+        """The phones counted and ``_known_seen`` as last logged."""
         self._saved_names: set[str] = set()
         self._joining: str | None = None
         self._last_failure: JoinFailure | None = None
@@ -279,8 +281,11 @@ class NetworkWatcher:
             reading = await self._observe()
             if await self._test_due():
                 reading = await self._observe()
-            if reading.wifi == WifiState.SETUP and await self._control.phones() > 0:
-                self._last_phone_s = self._now()
+            if reading.wifi == WifiState.SETUP:
+                phones = await self._control.phones()
+                if phones > 0:
+                    self._last_phone_s = self._now()
+                self._say_setup(phones)
         except NetworkUnavailable as error:
             self._lose(error)
             return
@@ -371,6 +376,13 @@ class NetworkWatcher:
             elif self._setup_searched_at is None:
                 self._setup_searched_at = self._now()
         return reading
+
+    def _say_setup(self, phones: int) -> None:
+        """Log what keeps the setup Wi-Fi open, at each change; no name and no address."""
+        if (phones, self._known_seen) != self._setup_said:
+            self._setup_said = (phones, self._known_seen)
+            # A warning: under Uvicorn nothing below reaches the journal.
+            logger.warning("Setup Wi-Fi: phones connected: %s, known network seen: %s", phones, self._known_seen)
 
     def _cable_offline(self, reading: NetworkReading) -> bool:
         """Whether a cable is there without internet, or not tested yet."""
@@ -646,8 +658,8 @@ class NetworkWatcher:
         self._setup_searched_at = self._now()
         try:
             points = await self._control.scan(rescan=True)
-            # Its own search does not move the list under the finger of a parent.
-            if self.scanning:
+            # Its own search does not move the list under the finger of a parent; an empty list has nothing to move.
+            if self.scanning or not self._points:
                 self._points = points
             else:
                 self._unpublished = points
@@ -659,12 +671,14 @@ class NetworkWatcher:
             self._setup_search_failed = True
             return
         self._setup_search_failed = False
-        if not points or any(network.hidden for network in saved):
+        seen = {point.ssid for point in points}
+        if any(network.ssid in seen for network in saved):
+            self._known_seen = True
+        elif not points or any(network.hidden for network in saved):
             # Nothing at all may be a search not made, and a hidden network never shows: nothing can be said.
             self._known_seen = None
         else:
-            seen = {point.ssid for point in points}
-            self._known_seen = any(network.ssid in seen for network in saved)
+            self._known_seen = False
 
     async def _wipe_all(self) -> None:
         reading = await self._observe()

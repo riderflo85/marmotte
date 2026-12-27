@@ -141,15 +141,17 @@ def _note_cable(view: NetworkView, memory: NetworkMemory) -> NetworkMemory:
 
 
 def _decide_setup(view: NetworkView, memory: NetworkMemory) -> tuple[NetworkAction, NetworkMemory]:
-    """Close the open setup Wi-Fi to search when nobody is there, or in service when nobody touches it.
+    """Close the open setup Wi-Fi to search when nobody is there, or when nobody touches it and it matters.
 
-    Never while the searches made with it open see no known network.
+    Untouched matters in service, and once the searches made with it open see a known network. Never while they see
+    none.
     """
     if view.known_seen is False:
         return NetworkAction.KEEP, memory
     now = view.uptime_s
     deserted = now - max(memory.phase_since_s, view.last_phone_s or 0.0) >= SETUP_OPEN_S
-    untouched = view.in_service and now - max(memory.phase_since_s, view.last_touch_s or 0.0) >= UNTOUCHED_S
+    matters = view.in_service or view.known_seen is True
+    untouched = matters and now - max(memory.phase_since_s, view.last_touch_s or 0.0) >= UNTOUCHED_S
     if deserted or untouched:
         return NetworkAction.SEARCH, replace(memory, phase_since_s=now)
     return NetworkAction.KEEP, memory
