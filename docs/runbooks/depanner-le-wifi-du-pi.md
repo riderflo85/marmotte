@@ -6,7 +6,7 @@ Dernière vérification : 2026-12-25 · df52d1d
 
 Les commandes `nmcli` à retenir, et la marche à suivre quand le Pi ne se reconnecte pas seul à un partage de connexion, ou le perd après une ou deux minutes. La cause de ces coupures n'est **pas connue** : les réglages ci-dessous visent les suspects habituels. Aucune commande de cette page n'a été rejouée sur le Pi. Pour un réseau jamais enregistré, voir `ajouter-un-reseau-wifi-au-pi-sans-ecran.md`.
 
-*Amendé le 2026-12-26 (lot 9)* : le web pilotera lui-même le Wi-Fi (`docs/features/reseau.md`, `nmcli` à venir) : faire `systemctl stop marmotte-web` avant d'agir à la main, sinon il peut défaire le réglage, et ne pas toucher au profil du Wi-Fi de configuration.
+*Amendé le 2026-12-26 (lot 9)* : le web pilote lui-même le Wi-Fi (`docs/features/reseau.md` ; essayé en partie sur le Pi) : faire `systemctl stop marmotte-web` avant d'agir à la main, sinon il peut défaire le réglage, et ne pas toucher au profil du Wi-Fi de configuration.
 
 ## Prérequis
 

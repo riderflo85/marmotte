@@ -234,7 +234,7 @@ Elle est servie par le même serveur que l'API : sur le Pi, derrière nginx, en 
 
 *Amendé le 2026-12-20 (lot 7)* : le script a sept étapes de plus, pour nginx, le pare-feu, certbot et sa minuterie (`docs/features/nom-et-https.md`, « Préparation du Pi »), et l'unité de go2rtc attend `network-online.target` (go2rtc n'ouvre ses sockets que sur les adresses présentes à son démarrage).
 
-Depuis le lot 9, `prepare-pi.sh` installe aussi nos trois services (web, détection, notifications), lancés par systemd. Le reste (l'utilisateur dédié de Marmotte, les droits sur le GPIO, l'image) vient au lot 11 ; NetworkManager, au lot 9 (à venir).
+Depuis le lot 9, `prepare-pi.sh` installe aussi nos trois services (web, détection, notifications), lancés par systemd. Il prépare aussi le réseau (`docs/features/reseau.md`, essayé en partie sur le Pi). Le reste (l'utilisateur dédié de Marmotte, les droits sur le GPIO, l'image) vient au lot 11.
 
 ### Le journal
 
@@ -306,7 +306,7 @@ Limites connues du lot 5 :
 
   *Amendé le 2026-12-22 (relecture finale, décision de l'auteur)* : go2rtc n'est relancé que si l'IPv4 du Pi change (voir « Après un changement de réseau »).
 - **`rpicam-vid` figé n'est pas relancé** : go2rtc le lit sans délai d'attente, donc un `rpicam-vid` vivant qui n'écrit plus n'est jamais remplacé. La surveillance l'affiche `failed` (compteur figé) ; la relance attend le lot 10 (entrée 23). `POST /api/restart` de go2rtc peut laisser un `rpicam-vid` orphelin : préférer `systemctl restart go2rtc`.
-- **La caméra se fige quand le Pi émet en Wi-Fi 2,4 GHz** (constat du lot 7, pas encore corrigé : `docs/plans/resultats-tests-prealables.md`, section « Lot 7 : nom et HTTPS », entrée 39 du backlog) ; en attendant, 5 GHz, ou radio coupée quand le câble porte le Pi.
+- **La caméra se fige quand le Pi émet en Wi-Fi 2,4 GHz** (constat du lot 7, pas encore corrigé : `docs/plans/resultats-tests-prealables.md`, section « Lot 7 : nom et HTTPS », entrée 39 du backlog) ; en attendant, 5 GHz, ou le câble avec internet : une fois le lot 9 déployé et le profil `marmotte-setup` créé, le web lâche alors le Wi-Fi (vu sur le Pi le 2026-12-27).
 - **Le flux brut est rose la nuit** : le gris n'existe que dans nos écrans (CSS). Tout autre lecteur du flux le verrait rose.
 - **Un `pinctrl` qui échoue est réessayé à chaque tour, sans pause** : l'erreur n'est journalisée qu'une fois par minute, mais un `pinctrl` qui se bloque retarde chaque tour de la boucle jusqu'à 2 s (`PINCTRL_TIMEOUT_S`).
 - **Sans STUN**, un navigateur cache ses adresses derrière mDNS ; la connexion passe par les adresses vues en chemin (candidats `prflx`) ou par le nom mDNS du navigateur (`….local`, candidat `host`). C'est le cas dans Firefox, sur Safari (iPhone) et dans Chrome (MacBook) ; un vrai Android n'a pas été essayé. Si un navigateur ne s'y prêtait pas : un STUN **local** (celui que go2rtc répond sur son port 8555) ou un candidat fixe, jamais un STUN externe.

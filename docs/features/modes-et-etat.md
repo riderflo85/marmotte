@@ -106,7 +106,7 @@ Les actions des parents (`modes/utils/actions.py`) sont chacune une transaction 
 
 | Action | Écrit | Refusée (code) si | Message |
 |---|---|---|---|
-| Lancer la Sieste | `service=sieste`, `boot_id` courant, `countdown_s` (celui du corps, sinon le réglage), fin du compte à rebours = `uptime_s` + `countdown_s` | `maintenance` ; `already_running` (`countdown` ou `sieste`) ; `setup_network` (Wi-Fi de configuration ouvert, lot 9 ; sur le Pi, à venir avec `nmcli`) ; `mic_not_ok` (le micro n'est pas `ok`) ; `no_recipient` ou `no_valid_recipient` | « Sieste lancée » |
+| Lancer la Sieste | `service=sieste`, `boot_id` courant, `countdown_s` (celui du corps, sinon le réglage), fin du compte à rebours = `uptime_s` + `countdown_s` | `maintenance` ; `already_running` (`countdown` ou `sieste`) ; `setup_network` (Wi-Fi de configuration ouvert, lot 9 ; vu sur le Pi le 2026-12-27) ; `mic_not_ok` (le micro n'est pas `ok`) ; `no_recipient` ou `no_valid_recipient` | « Sieste lancée » |
 | Lancer la Surveillance | `service=silent`, fin vidée, `boot_id` courant | `maintenance` ; `already_running` (`silent`) ; `no_recipient` ou `no_valid_recipient` | « Surveillance silencieuse » |
 | Terminer | `service=none`, fin vidée | `maintenance` ; `not_in_service` | « Sieste terminée » ou « Surveillance terminée » |
 
@@ -212,7 +212,7 @@ sequenceDiagram
 
 - **La caméra** (lot 5) vient du `CameraWatcher`, une tâche du web qui interroge go2rtc chaque seconde, sur le PC comme sur le Pi (`docs/features/live.md`, section « La caméra : états et règles »). `standby` est une caméra à la demande qui dort : **une veille n'est pas une panne**, et elle compte comme prête au démarrage. Sans le verrou de la boucle (une seconde instance du web), la caméra est `unknown`. En simulation, la caméra du PC est une fausse caméra servie par go2rtc, qui suit `simulation.json` : sans `just go2rtc`, elle est `failed` et le démarrage simulé attend ses 2 minutes.
 - **Le certificat** (lot 7) vient du `CertificateWatcher`, une autre tâche du web, de la même forme (`docs/features/nom-et-https.md`) ; en simulation, un faux certificat dont `manage.py simulate certificate <jours>` fixe les jours restants.
-- **Le réseau** (lot 9) vient du `NetworkWatcher`, une tâche du web de la même forme (`docs/features/reseau.md`) : `status`, `link` (`ethernet`, `wifi`, `setup`, `none`), `ssid` et `band`. Le démarrage attend qu'il soit `ok`, 2 min au plus. Tant que la version `nmcli` manque (à venir), il reste `unknown` hors simulation. Sur le Wi-Fi de configuration (`setup`), la Sieste est refusée (`setup_network`, aussi dans `sieste_blocked_by`) ; une Sieste déjà en service continue.
+- **Le réseau** (lot 9) vient du `NetworkWatcher`, une tâche du web de la même forme (`docs/features/reseau.md`) : `status`, `link` (`ethernet`, `wifi`, `setup`, `none`), `ssid` et `band`. Le démarrage attend qu'il soit `ok`, 2 min au plus. Sur le Pi, il est lu par `nmcli` (essayé en partie sur le Pi) ; il reste `unknown` quand `nmcli` ne répond pas. Sur le Wi-Fi de configuration (`setup`), la Sieste est refusée (`setup_network`, aussi dans `sieste_blocked_by`) ; une Sieste déjà en service continue.
 
 Une caméra en panne s'affiche et **ne bloque jamais la Sieste** (D104). `POST /api/camera/accept-failure` pose `camera_failure_accepted` (409 `camera_not_failed` si la caméra n'est pas `failed` : `standby` compris) ; la boucle du web le remet à faux dès que la caméra redevient `ok` (pas sur `standby`).
 

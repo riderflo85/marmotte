@@ -221,9 +221,9 @@ stateDiagram-v2
 - **Câblage** : GPIO 27 (broche 13) vers la masse (broche 14), tirage interne vers le haut (`gpio=27=ip,pu`, posé par `prepare-pi.sh`). La broche 11 (GPIO 17, filtre de la caméra) est à côté.
 - Une lecture par seconde par `pinctrl get 27`, par une tâche de `marmotte-web`, donc seulement quand le web tourne.
 - Le bouton doit avoir été vu **relâché** depuis le démarrage du web, puis de nouveau avant un second effacement.
-- **Effet**, en une transaction : le service en cours est terminé (avec sa notification), chaque appareil reçoit « Le nid a été effacé » et est retiré, le nid, les personnes et les invitations sont supprimés ; puis go2rtc est relancé si besoin et les flux se ferment. Ensuite (lot 9 ; sur le Pi, à venir avec `nmcli`), **tous les Wi-Fi enregistrés sont effacés**, sauf le Wi-Fi de configuration, après le départ des notifications (20 s au plus) ; le Wi-Fi de configuration s'ouvre, sauf si le câble a internet (`docs/features/reseau.md`).
+- **Effet**, en une transaction : le service en cours est terminé (avec sa notification), chaque appareil reçoit « Le nid a été effacé » et est retiré, le nid, les personnes et les invitations sont supprimés ; puis go2rtc est relancé si besoin et les flux se ferment. Ensuite (lot 9 ; vu sur le Pi avec un nid), **tous les Wi-Fi enregistrés sont effacés**, sauf le Wi-Fi de configuration, après le départ des notifications (20 s au plus) ; le Wi-Fi de configuration s'ouvre, sauf si le câble a internet (`docs/features/reseau.md`).
 - **Gardé** : les réglages, le code de l'étiquette, les clés VAPID, le nom et le certificat.
-- **En maintenance**, l'appui est ignoré et journalisé. Sans nid, il n'efface aucun nid ; l'effacement des seuls Wi-Fi vaut en simulation, et sur le Pi est à venir avec `nmcli` (lot 9).
+- **En maintenance**, l'appui est ignoré et journalisé. Sans nid, il n'efface aucun nid ; les Wi-Fi sont quand même effacés (lot 9 ; effacement des Wi-Fi vu sur le Pi le 2026-12-27 avec un nid, pas sans nid).
 
 ### Partager l'invitation
 

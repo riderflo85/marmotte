@@ -147,7 +147,7 @@ Sans téléphone, `MARMOTTE_PUSH_TEST_PAGE=true` sert la page `/push-test/` du s
 
 ## Réseau
 
-Le web suit et pilote le réseau (module `network`) ; sur le PC, des réseaux fictifs avec `MARMOTTE_SIMULATION=true`. Hors simulation, le réseau n'est pas encore lu (version `nmcli` à venir). Fonctionnement : `docs/features/reseau.md` ; essai : `docs/runbooks/tester-le-reseau.md`.
+Le web suit et pilote le réseau (module `network`) ; sur le PC, des réseaux fictifs avec `MARMOTTE_SIMULATION=true`. Sur le Pi, il passe par `nmcli` (essayé en partie sur le Pi) ; `manage.py create_setup_wifi` crée le Wi-Fi de configuration (`just setup-wifi` depuis le PC). Fonctionnement : `docs/features/reseau.md` ; essai : `docs/runbooks/tester-le-reseau.md`.
 
 ## L'app et le client de l'API
 

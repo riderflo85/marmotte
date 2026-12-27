@@ -16,7 +16,7 @@ Avant le lot 7, tout cela se faisait à la main : Uvicorn servait le HTTPS sur l
 
 Ce que le lot 7 ne fait pas : l'appairage, la clé d'appareil et le plafond exact de 6 appareils (lot 8), le choix du Wi-Fi dans l'app et le DNS local (lot 9), l'affichage d'une heure non synchronisée (lot 10, D126), les services systemd du web, de la détection et des notifications (lot 11 : au lot 7 ils se lancent à la main), l'accès depuis internet (V2, tunnel WireGuard).
 
-*Amendé le 2026-12-26 (lot 9)* : le choix du Wi-Fi et les services des trois programmes sont faits (`docs/features/reseau.md`). Le port 80 sert aussi, sur `10.42.0.1` seulement, la page de configuration, et le pare-feu a deux règles de plus (ci-dessous). Sur le Pi, le choix du Wi-Fi et cette page sont à venir avec `nmcli`.
+*Amendé le 2026-12-26 (lot 9)* : le choix du Wi-Fi et les services des trois programmes sont faits (`docs/features/reseau.md`). Le port 80 sert aussi, sur `10.42.0.1` seulement, la page de configuration, et le pare-feu a deux règles de plus (ci-dessous). Le choix du Wi-Fi et cette page sont essayés en partie sur le Pi (2026-12-27).
 
 Ce qu'il s'interdit :
 
@@ -254,7 +254,7 @@ Mesuré à la tâche 11 (Pi sur la box, adresse changée en pleine Sieste, live 
 
 ### La préparation du Pi
 
-`just prepare-pi` (`system/prepare-pi.sh`, relançable : chaque étape vérifie avant d'agir et dit ce qu'elle a fait) a sept étapes de plus, après celles de go2rtc (`docs/features/live.md`), toutes sans `apt upgrade` (D71) :
+`just prepare-pi` (`system/prepare-pi.sh`, relançable : chaque étape vérifie avant d'agir et dit ce qu'elle a fait) a neuf étapes de plus (sept du lot 7, deux du lot 9), après celles de go2rtc (`docs/features/live.md`), toutes sans `apt upgrade` (D71) :
 
 | Étape | Ce qu'elle fait |
 |---|---|
@@ -264,9 +264,11 @@ Mesuré à la tâche 11 (Pi sur la box, adresse changée en pleine Sieste, live 
 | 11. Pare-feu | `nft --check` sur le fichier **avant** de remplacer `/etc/nftables.conf` (l'ancien gardé une seule fois en `.bak`) ; service `nftables` activé ; **rechargé** (jamais redémarré : cela viderait les règles de NetworkManager). Le script demande d'ouvrir une seconde session SSH avant de fermer la première |
 | 12. certbot | `uv tool install certbot==5.10.0 --with certbot-dns-infomaniak==0.3.3`, sous l'utilisateur |
 | 13. Minuterie | Unité et minuterie installées (l'utilisateur et son dossier remplis), minuterie activée |
-| 14. nginx | Lit la seule ligne `MARMOTTE_APP_URL` du `.env` du Pi (`~/marmotte/backend/.env`) ; **sautée en le disant** si la variable manque, si l'adresse a un port ou un chemin, ou si le premier certificat n'existe pas encore (renvoi vers le runbook). Sinon, la configuration est remplie dans un fichier temporaire, vérifiée par `nginx -t -c` **avant** la copie (ancienne gardée une seule fois en `.bak`, un fichier refusé laisse l'ancien en service), puis nginx est activé et rechargé ou démarré |
+| 14. Services (lot 9) | `marmotte-web`, `marmotte-detection`, `marmotte-notifications`, `/run/marmotte` et la règle polkit |
+| 15. Réseau (lot 9) | `iw`, `dnsmasq-base`, pays du Wi-Fi, radio, redirection des noms (`docs/features/reseau.md`) |
+| 16. nginx | Lit la seule ligne `MARMOTTE_APP_URL` du `.env` du Pi (`~/marmotte/backend/.env`) ; **sautée en le disant** si la variable manque, si l'adresse a un port ou un chemin, ou si le premier certificat n'existe pas encore (renvoi vers le runbook). Sinon, la configuration est remplie dans un fichier temporaire, vérifiée par `nginx -t -c` **avant** la copie (ancienne gardée une seule fois en `.bak`, un fichier refusé laisse l'ancien en service), puis nginx est activé et rechargé ou démarré |
 
-Tant que l'étape 14 est sautée, le script finit par « TERMINÉ, mais nginx reste à configurer » et non plus par « terminé, rien d'autre à faire ». `just deploy` envoie ensuite l'app dans `/srv/marmotte/frontend/` (`rsync -a --delete --chmod=D755,F644`) et s'arrête **avant de construire** si ce dossier n'est pas modifiable.
+Tant que l'étape 16 est sautée, le script finit par « TERMINÉ, mais nginx reste à configurer » et non plus par « terminé, rien d'autre à faire ». `just deploy` envoie ensuite l'app dans `/srv/marmotte/frontend/` (`rsync -a --delete --chmod=D755,F644`) et s'arrête **avant de construire** si ce dossier n'est pas modifiable.
 
 ### Sur le PC
 
@@ -381,7 +383,7 @@ Vérifié sur le Pi à la tâche 1 (2026-12-21) : une copie du fichier de règle
 | `system/nftables/nftables.conf` | Les règles du pare-feu, table `inet marmotte` |
 | `system/sysctl/60-marmotte.conf` | `net.ipv4.tcp_retries2 = 8` |
 | `system/certbot/marmotte-certbot.service`, `.timer` | Le renouvellement du certificat et sa minuterie |
-| `system/prepare-pi.sh` | Les étapes 8 à 14 : paquets, dossier de l'app, noyau, pare-feu, certbot, minuterie, nginx |
+| `system/prepare-pi.sh` | Les étapes 8 à 16 : paquets, dossier de l'app, noyau, pare-feu, certbot, minuterie, services, réseau, nginx |
 | `system/go2rtc/go2rtc.service`, `go2rtc.yaml` | `network-online.target` ; `/api/exit` permis |
 | `backend/marmotte/naming/utils/name_watch.py` | `NameWatcher` |
 | `backend/marmotte/naming/utils/infomaniak.py`, `dns64.py` | Le client de l'API DNS ; le test d'un DNS64 |

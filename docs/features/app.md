@@ -268,10 +268,10 @@ Trois étapes, avec le paramètre `?step=` : chaque pas ajoute une entrée à l'
 
 ### Les réseaux (lot 9)
 
-Sur le Pi, tout ceci est **à venir avec `nmcli`** : en attendant, le réseau n'y est pas lu.
+Sur le Pi, le réseau passe par `nmcli` : essayé en partie le 2026-12-27 (`docs/plans/resultats-tests-prealables.md`, « Lot 9 », « Livrable »).
 
 - **Réglages, « Réseaux du babyphone »**, pour tous les appareils : la liste enregistrée (le réseau utilisé, sa bande, sans bouton « Supprimer »), la suppression après confirmation, « Ajouter un réseau ».
-- **« Ajouter un réseau »** : la liste de la page de configuration. Hors du Wi-Fi de configuration, l'app cherche à l'ouverture et **enregistre** sans essayer. Sur ce Wi-Fi, elle montre la dernière liste **sans chercher** (chercher couperait le Wi-Fi du téléphone), ↻ cherche, et le réseau choisi est rejoint.
+- **« Ajouter un réseau »** : la liste de la page de configuration. Hors du Wi-Fi de configuration, l'app cherche à l'ouverture et **enregistre** sans essayer. Sur ce Wi-Fi, elle montre la dernière liste **sans chercher**, ↻ cherche sans fermer ce Wi-Fi, et le réseau choisi est rejoint.
 - **Ce qui est arrivé** à un choix n'est dit que tant que les Réglages restent ouverts ; la page de `10.42.0.1` le dit dans tous les cas. L'app attend 10 s de lectures identiques (`SETTLE_MS`), en supposant que le test d'internet du babyphone finit bien avant.
 - **Sur le Wi-Fi de configuration** : un bandeau (« Choisir un réseau »), la Sieste grisée, et, pour un appareil non appairé, « Choisis d'abord le Wi-Fi du lieu » avec un lien vers la page. Chaque geste est signalé au plus une fois toutes les 30 s.
 - **Limite** : le live d'un téléphone en paysage cache le bandeau.

@@ -207,7 +207,7 @@ Tout est réversible.
 - **Câble et Wi-Fi ensemble** : NetworkManager préfère l'Ethernet pour sortir (métrique 100 contre 600 pour le Wi-Fi). Tant que le câble porte une adresse distribuée par l'ordinateur, le Pi passe donc par lui, d'où `--interface wlan0` à l'étape 9. La voie stable se défait à la fin et **ne reste jamais active** si le câble va ensuite sur une box : deux serveurs DHCP sur un même réseau le perturbent.
 - **Plusieurs réseaux connus** : NetworkManager se connecte seul à l'un de ceux qui sont à portée. Pour en préférer un, `sudo nmcli connection modify "<nom du profil>" connection.autoconnect-priority 10` (0 par défaut, le plus grand gagne ; non rejouée ici).
 - **Changer de réseau par SSH sans câble** : la session passe par le réseau qu'on coupe. Poser d'abord le filet de `docs/runbooks/tester-le-nom-et-le-https.md` (une minuterie qui ramène le Pi sur un réseau connu) ; avec le câble branché, il n'est pas utile.
-- **Depuis le lot 9** : un réseau s'ajoute depuis l'app ou la page de configuration (`docs/features/reseau.md` ; sur le Pi, à venir avec `nmcli`). Cette procédure reste le recours sans app. Le Pi prendra alors la main sur son Wi-Fi : `systemctl stop marmotte-web` avant d'agir à la main.
+- **Depuis le lot 9** : un réseau s'ajoute depuis l'app ou la page de configuration (`docs/features/reseau.md` ; essayé en partie sur le Pi). Cette procédure reste le recours sans app. Le Pi prend alors la main sur son Wi-Fi : `systemctl stop marmotte-web` avant d'agir à la main.
 
 ## Références
 
