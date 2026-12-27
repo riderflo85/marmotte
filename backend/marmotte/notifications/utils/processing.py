@@ -11,6 +11,9 @@ its notification: a wait is cut at the deadline but never made shorter than one 
 try at the deadline or after it means the schedule has run out, and a next try still before it means retries remain,
 whatever the clock says. That is what makes a jump of the clock harmless (the Pi starts with a late clock, the push
 service refuses the tokens, then the time is set right: the alert is delayed, not lost).
+
+A clock set back leaves the waiting deliveries dated in the future: each claim first brings them back to its own time
+(``_follow_clock_back``), so they do not wait for the clock to catch up.
 """
 
 import logging
@@ -35,9 +38,11 @@ from django.db.models import Value
 from django.db.models import When
 
 from marmotte.common.enums import NotificationKind
+from marmotte.notifications.models import UNFINISHED_STATUSES
 from marmotte.notifications.models import Claimant
 from marmotte.notifications.models import Delivery
 from marmotte.notifications.models import DeliveryStatus
+from marmotte.notifications.models import Notification
 from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.models import Urgency
 from marmotte.notifications.utils.payload import build_message
@@ -55,6 +60,9 @@ logger = logging.getLogger(__name__)
 
 RESERVATION = timedelta(seconds=10)
 """How long a claim holds a delivery (HTTP timeouts of 8 s, plus a margin); an older claim is taken over by anyone."""
+CLOCK_SET_BACK_MIN = timedelta(seconds=10)
+"""How far ahead a date must be to show that the clock was set back: below, another program wrote it a moment after this
+one read the clock."""
 BACKOFF_S = (1, 2, 4, 8, 16, 32, 60)
 """Wait after the 1st, 2nd… failed attempt before the next one, in seconds; 60 s from the 7th on."""
 MIN_ATTEMPTS_BEFORE_EXPIRY = 3
@@ -128,8 +136,10 @@ def claim_due(
 
     Each claim is stamped ``claimed_at=now``, the alerts first, then the longest due. The service claims with a
     ``min_due_age`` of 0; the safety net of the detection with 2 s, so it only takes what the service left.
-    ``notification_ids`` limits the claim to these notifications.
+    ``notification_ids`` limits the claim to these notifications. What a clock set back left in the future is first
+    dated ``now``.
     """
+    _follow_clock_back(now)
     claimable = Q(status=DeliveryStatus.PENDING, next_attempt_at__lte=now - min_due_age) | _stale_claim(now)
     candidates = Delivery.objects.filter(claimable)
     if notification_ids is not None:
@@ -195,6 +205,46 @@ def process_due(
         # Raises the error of a send here, once every send has ended.
         attempts = [future.result() for future in futures]
     return sum(attempt is not None for attempt in attempts)
+
+
+def _follow_clock_back(now: datetime) -> None:
+    """Date ``now`` the unfinished notifications, next tries and claims that a clock set back left in the future.
+
+    Nothing is written when nothing is ahead: an idle round needs no write lock, and passes on a read-only card.
+    """
+    ahead = now + CLOCK_SET_BACK_MIN
+    # Not free at once: its sender may be in the middle of the send, and has one reservation to end it.
+    claims_ahead = Delivery.objects.filter(status=DeliveryStatus.SENDING, claimed_at__gt=ahead)
+    claims = claims_ahead.update(claimed_at=now) if claims_ahead.exists() else 0
+    queued_ahead = Notification.objects.filter(created_at__gt=ahead)
+    notifications = 0
+    for notification in queued_ahead.filter(deliveries__status__in=UNFINISHED_STATUSES).distinct():
+        with transaction.atomic():
+            # The same condition again: another sender may have done it since the lookup, and planned a next try.
+            if queued_ahead.filter(pk=notification.pk).update(
+                created_at=now, deadline_at=now + timedelta(seconds=notification.ttl_s)
+            ):
+                notifications += 1
+                Delivery.objects.filter(notification=notification, status__in=UNFINISHED_STATUSES).update(
+                    next_attempt_at=now
+                )
+    # A notification older than the jump. Without an HTTP answer, or past the deadline, no wait exceeds the longest
+    # backoff (``retry_delay_s``): a longer one comes from the jump.
+    # shortcut: after an HTTP answer, a long wait before the deadline may be a Retry-After, and is kept: late by the
+    # length of the jump, but never past the deadline; store the wait asked for if that is ever too long.
+    tries_ahead = Delivery.objects.filter(
+        Q(last_http_status=None) | Q(next_attempt_at__gt=F("notification__deadline_at")),
+        status=DeliveryStatus.PENDING,
+        next_attempt_at__gt=ahead + timedelta(seconds=BACKOFF_S[-1]),
+    )
+    tries = tries_ahead.update(next_attempt_at=now) if tries_ahead.exists() else 0
+    if notifications or tries or claims:
+        logger.warning(
+            "The clock was set back, now dated of this moment: %d notifications, %d next tries, %d claims",
+            notifications,
+            tries,
+            claims,
+        )
 
 
 def _stale_claim(now: datetime) -> Q:
