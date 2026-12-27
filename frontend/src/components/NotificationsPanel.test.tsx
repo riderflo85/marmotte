@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getVapidKeyOptions } from "../api/generated/@tanstack/react-query.gen";
 import { setSubscribed } from "../device/identity.ts";
+import { SUBSCRIBE_TIMEOUT_MS } from "../device/notifications.ts";
 import type { Platform } from "../device/platform.ts";
 import { useFakeApi } from "../test/fakeApi.ts";
 import { makeFakePush, type FakePushOptions, pushRoutes, VAPID_KEY } from "../test/fakePush.ts";
@@ -97,6 +98,56 @@ describe("NotificationsPanel", () => {
 
     // THEN the button waits, so that a second tap does not ask again
     expect(screen.getByRole("button", { name: "Activer" })).toBeDisabled();
+  });
+
+  it("says that the browser does not answer, and gives the button back", async () => {
+    // GIVEN a browser whose push service never answers
+    vi.useFakeTimers();
+    const { subscribe } = renderPanel();
+    subscribe.mockReturnValue(new Promise(() => {}));
+
+    // WHEN the parent taps "Activer", and the delay goes by
+    fireEvent.click(screen.getByRole("button", { name: "Activer" }));
+    await act(() => vi.advanceTimersByTimeAsync(SUBSCRIBE_TIMEOUT_MS));
+
+    // THEN the panel says it, and "Activer" can be tapped again
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Le navigateur n'a pas répondu. Vérifie que cet appareil a internet, puis réessaie.",
+    );
+    expect(screen.getByRole("button", { name: "Activer" })).toBeEnabled();
+  });
+
+  it("shows the notifications as on, and no failure, when the browser answers after the delay", async () => {
+    // GIVEN a parent who was told that the browser did not answer, and a babyphone that takes 100 ms to register: the
+    // panel has nothing else to render for by then
+    vi.useFakeTimers();
+    const { subscribe, getSubscription, created } = renderPanel({}, DESKTOP, {
+      ...pushRoutes(),
+      "POST /api/notifications/subscriptions": () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve(Response.json({ phone_id: 7, receives_alerts: true }, { status: 201 })), 100),
+        ),
+    });
+    let answer = (): void => {};
+    subscribe.mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => {
+          getSubscription.mockResolvedValue(created);
+          resolve(created);
+        };
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Activer" }));
+    await act(() => vi.advanceTimersByTimeAsync(SUBSCRIBE_TIMEOUT_MS));
+    expect(screen.getByRole("alert")).toHaveTextContent("Le navigateur n'a pas répondu");
+
+    // WHEN the browser answers at last
+    answer();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    // THEN the panel follows: the notifications are on, and nothing says otherwise
+    expect(screen.getByRole("status")).toHaveTextContent("Les notifications sont activées sur cet appareil.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows the notifications as on when the device already has the permission and is registered", () => {

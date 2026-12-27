@@ -9,8 +9,10 @@ import {
   enableNotifications,
   notificationsEnabled,
   type PushEnv,
+  type PushSubscriptionLike,
   pushSupport,
   resendSubscription,
+  SUBSCRIBE_TIMEOUT_MS,
   urlBase64ToUint8Array,
 } from "./notifications.ts";
 import { subscribeToNotificationsChange } from "./notificationsChange.ts";
@@ -26,6 +28,20 @@ function recordingRoute(requests: Request[], body: unknown, status = 200): (requ
     requests.push(request.clone());
     return Response.json(body, { status });
   };
+}
+
+/** A browser that gives `subscription` after `delayMs`, and holds it from then on in place of any other. */
+function subscribedAfter(
+  delayMs: number,
+  subscription: PushSubscriptionLike,
+  getSubscription: ReturnType<typeof makeFakePush>["getSubscription"],
+): Promise<PushSubscriptionLike> {
+  return new Promise((resolve) =>
+    setTimeout(() => {
+      getSubscription.mockResolvedValue(subscription);
+      resolve(subscription);
+    }, delayMs),
+  );
 }
 
 /** What a screen that offers "Activer" does as it shows: the key of the babyphone goes into the cache of the answers. */
@@ -325,7 +341,7 @@ describe("enableNotifications", () => {
     expect(await enableNotifications(env)).toEqual({ ok: false, reason: "unsupported" });
   });
 
-  it("a service worker that never comes ready is unsupported after the timeout", async () => {
+  it("a service worker that never comes ready is a browser that does not answer, after the timeout", async () => {
     // GIVEN a page with no active service worker (`npm run dev` has none): `ready` never resolves
     vi.useFakeTimers();
     useFakeApi({});
@@ -344,9 +360,127 @@ describe("enableNotifications", () => {
     await vi.advanceTimersByTimeAsync(1);
 
     // THEN it gave up instead of hanging, having asked the permission first
-    await expect(result).resolves.toEqual({ ok: false, reason: "unsupported" });
+    await expect(result).resolves.toEqual({ ok: false, reason: "browser-silent" });
     expect(notification.requestPermission).toHaveBeenCalledTimes(1);
     expect(subscribe).not.toHaveBeenCalled();
+  });
+
+  it.each(["getSubscription", "unsubscribe", "subscribe"] as const)(
+    "a browser whose %s never answers says so after the timeout, and nothing is registered",
+    async (silent) => {
+      // GIVEN a browser subscribed with another key, one step of which waits for ever on its push service
+      vi.useFakeTimers();
+      const requests: Request[] = [];
+      useFakeApi({ ...pushRoutes(), "POST /api/notifications/subscriptions": recordingRoute(requests, {}) });
+      const existing = fakeSubscription({ keyBytes: new Uint8Array([9]) });
+      const { env, getSubscription, subscribe } = makeFakePush({ existing });
+      await preloadKey(env);
+      const step = { getSubscription, unsubscribe: existing.unsubscribe, subscribe }[silent];
+      step.mockReturnValue(new Promise<never>(() => {}));
+
+      // WHEN the notifications are enabled, and the delay goes by
+      const settled = vi.fn();
+      const result = enableNotifications(env);
+      void result.then(settled);
+      await vi.advanceTimersByTimeAsync(SUBSCRIBE_TIMEOUT_MS - 1);
+      // THEN it still waits, one millisecond before the end
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      // THEN it gave up, and the babyphone was told nothing
+      await expect(result).resolves.toEqual({ ok: false, reason: "browser-silent" });
+      expect(step).toHaveBeenCalledTimes(1);
+      expect(requests).toHaveLength(0);
+      expect(isSubscribed(localStorage)).toBe(false);
+    },
+  );
+
+  it("the time the parent takes to answer the prompt does not count", async () => {
+    // GIVEN a prompt that the parent leaves open for longer than every delay
+    vi.useFakeTimers();
+    useFakeApi(pushRoutes());
+    const { env, notification } = makeFakePush();
+    notification.requestPermission.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve("granted"), 10 * SUBSCRIBE_TIMEOUT_MS)),
+    );
+
+    // WHEN the parent allows the notifications at last
+    const result = enableNotifications(env);
+    await vi.advanceTimersByTimeAsync(10 * SUBSCRIBE_TIMEOUT_MS);
+
+    // THEN they are enabled
+    await expect(result).resolves.toEqual({ ok: true });
+  });
+
+  it("a subscription that comes after the delay is registered without another tap", async () => {
+    // GIVEN a push service that answers one second after the delay
+    vi.useFakeTimers();
+    const requests: Request[] = [];
+    useFakeApi({ ...pushRoutes(), "POST /api/notifications/subscriptions": recordingRoute(requests, { phone_id: 7 }) });
+    const { env, getSubscription, subscribe, created } = makeFakePush();
+    subscribe.mockImplementation(() => subscribedAfter(SUBSCRIBE_TIMEOUT_MS + 1000, created, getSubscription));
+
+    // WHEN the notifications are enabled: the delay goes by, then the browser answers
+    const result = enableNotifications(env);
+    await vi.advanceTimersByTimeAsync(SUBSCRIBE_TIMEOUT_MS);
+    await expect(result).resolves.toEqual({ ok: false, reason: "browser-silent" });
+    expect(requests).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    // THEN the babyphone has the subscription, and the device remembers it
+    expect(requests).toHaveLength(1);
+    expect(await requests[0].json()).toMatchObject({ endpoint: "https://push.example/abc" });
+    expect(isSubscribed(localStorage)).toBe(true);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("a late subscription that replaces the one of the next try is the one the babyphone keeps", async () => {
+    // GIVEN a first try that the browser answers after the delay, and a second one that it answers at once
+    vi.useFakeTimers();
+    const requests: Request[] = [];
+    useFakeApi({ ...pushRoutes(), "POST /api/notifications/subscriptions": recordingRoute(requests, { phone_id: 7 }) });
+    const { env, getSubscription, subscribe } = makeFakePush();
+    const late = fakeSubscription({ endpoint: "https://push.example/late" });
+    const quick = fakeSubscription({ endpoint: "https://push.example/quick" });
+    subscribe
+      .mockImplementationOnce(() => subscribedAfter(SUBSCRIBE_TIMEOUT_MS + 5000, late, getSubscription))
+      .mockImplementationOnce(() => subscribedAfter(0, quick, getSubscription));
+    const first = enableNotifications(env);
+    await vi.advanceTimersByTimeAsync(SUBSCRIBE_TIMEOUT_MS);
+    await expect(first).resolves.toEqual({ ok: false, reason: "browser-silent" });
+
+    // WHEN the parent tries again and it works, then the first subscription comes and replaces the second
+    const second = enableNotifications(env);
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(second).resolves.toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(5000);
+
+    // THEN the last one the babyphone was given is the one the browser holds
+    const endpoints = await Promise.all(requests.map(async (request) => (await request.json()).endpoint));
+    expect(endpoints).toEqual(["https://push.example/quick", "https://push.example/late"]);
+  });
+
+  it("a refusal that comes after the delay changes nothing", async () => {
+    // GIVEN a push service that refuses one second after the delay
+    vi.useFakeTimers();
+    const requests: Request[] = [];
+    useFakeApi({ ...pushRoutes(), "POST /api/notifications/subscriptions": recordingRoute(requests, { phone_id: 7 }) });
+    const { env, subscribe } = makeFakePush();
+    subscribe.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) =>
+          setTimeout(() => reject(new DOMException("push service error", "AbortError")), SUBSCRIBE_TIMEOUT_MS + 1000),
+        ),
+    );
+
+    // WHEN the notifications are enabled: the delay goes by, then the refusal comes
+    const result = enableNotifications(env);
+    await vi.advanceTimersByTimeAsync(SUBSCRIBE_TIMEOUT_MS + 1000);
+
+    // THEN the parent was told once, and nothing is sent (an unhandled rejection would fail the run)
+    await expect(result).resolves.toEqual({ ok: false, reason: "browser-silent" });
+    expect(requests).toHaveLength(0);
+    expect(subscribe).toHaveBeenCalledTimes(1);
   });
 
   it("leaves no timer behind when the service worker is ready", async () => {
@@ -722,6 +856,38 @@ describe("resendSubscription", () => {
 
     // THEN it ended, and says that it failed
     await expect(done).resolves.toBe("failed");
+  });
+
+  it("resend gives up after the timeout when the push service does not answer", async () => {
+    // GIVEN a granted permission and a browser whose push service never answers
+    vi.useFakeTimers();
+    useFakeApi(pushRoutes());
+    const { env, subscribe } = makeFakePush({ permission: "granted" });
+    subscribe.mockReturnValue(new Promise(() => {}));
+
+    // WHEN the subscription is sent again, and the delay goes by
+    const done = resendSubscription(env);
+    await vi.advanceTimersByTimeAsync(SUBSCRIBE_TIMEOUT_MS);
+
+    // THEN it ended, and says that it failed
+    await expect(done).resolves.toBe("failed");
+  });
+
+  it("resend registers the new subscription when it comes after the delay", async () => {
+    // GIVEN a browser that lost its subscription, and a push service that answers one second after the delay
+    vi.useFakeTimers();
+    const requests: Request[] = [];
+    useFakeApi({ ...pushRoutes(), "POST /api/notifications/subscriptions": recordingRoute(requests, { phone_id: 7 }) });
+    const { env, getSubscription, subscribe, created } = makeFakePush({ permission: "granted" });
+    subscribe.mockImplementation(() => subscribedAfter(SUBSCRIBE_TIMEOUT_MS + 1000, created, getSubscription));
+
+    // WHEN the subscription is sent again, and the browser answers late
+    const done = resendSubscription(env);
+    await vi.advanceTimersByTimeAsync(SUBSCRIBE_TIMEOUT_MS + 1000);
+
+    // THEN it had given up, and the babyphone has the subscription all the same
+    await expect(done).resolves.toBe("failed");
+    expect(requests).toHaveLength(1);
   });
 });
 
