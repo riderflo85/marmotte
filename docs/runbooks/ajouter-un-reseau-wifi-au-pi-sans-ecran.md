@@ -21,7 +21,7 @@ Suivie le 2026-12-20 depuis un Mac, vers le partage de connexion d'un iPhone don
 
 ## Vue d'ensemble
 
-Sur un câble direct, il n'y a pas de box pour distribuer des adresses IPv4. Chaque côté se donne pourtant tout seul une adresse IPv6 « locale au lien » (`fe80::…`), valable sur ce câble seulement, et le Pi annonce son nom par mDNS (avahi-daemon sur le Pi, Bonjour sur un Mac, avahi et libnss-mdns sous Linux) : `marmotte-dev.local` se résout sans annuaire, et SSH passe. Réserve sous Linux (non vérifiée ici) : la ligne `mdns4_minimal` que `libnss-mdns` pose par défaut dans `/etc/nsswitch.conf` ne résout que l'IPv4, donc, sur le câble seul où il n'y a pas d'IPv4, le nom ne passera probablement pas : prendre le secours `fe80` (étape 2) ou la voie stable (`10.42.0.x`). Deux façons de tenir cette session :
+Sur un câble direct, il n'y a pas de box pour distribuer des adresses IPv4. Chaque côté se donne pourtant tout seul une adresse IPv6 « locale au lien » (`fe80::…`), valable sur ce câble seulement, et le Pi annonce son nom par mDNS (avahi-daemon sur le Pi, Bonjour sur un Mac, avahi et libnss-mdns sous Linux) : `marmotte-dev.local` se résout sans annuaire, et SSH passe. Réserve sous Linux (non vérifiée ici) : la ligne `mdns4_minimal` que `libnss-mdns` pose par défaut dans `/etc/nsswitch.conf` ne résout que l'IPv4, donc, sur le câble seul où il n'y a pas d'IPv4, le nom ne passera probablement pas : prendre le secours `fe80` (étape 2) ou la voie stable (`10.43.0.x`). Deux façons de tenir cette session :
 
 | | Rapide | Stable |
 |---|---|---|
@@ -82,7 +82,7 @@ Commandes qui changent selon l'ordinateur, que les étapes désignent par la lig
 | Résoudre `.local` | Bonjour, déjà là | `avahi-daemon` et `libnss-mdns` (`sudo apt install avahi-daemon libnss-mdns` s'ils manquent) |
 | Appareils du lien | `ping6 -c 2 ff02::1%<interface>` puis `ndp -an` | `ping -6 -c 2 ff02::1%<interface>` puis `ip -6 neigh show dev <interface>` |
 | Adresse `fe80` de l'ordinateur | `ifconfig <interface>` | `ip -6 addr show dev <interface>` |
-| Distribuer une adresse (étape 3) | Partage Internet | `nmcli connection add type ethernet ifname <interface> con-name cable-pi ipv4.method shared ipv6.method link-local`, puis `nmcli connection up cable-pi` (`sudo` si le système le demande ; `<interface>` = le câble vers le Pi seulement, voir l'étape 3) |
+| Distribuer une adresse (étape 3) | Partage Internet | `nmcli connection add type ethernet ifname <interface> con-name cable-pi ipv4.method shared ipv4.addresses 10.43.0.1/24 ipv6.method link-local`, puis `nmcli connection up cable-pi` (`sudo` si le système le demande ; `<interface>` = le câble vers le Pi seulement, voir l'étape 3) |
 | Défaire la voie stable | couper le partage | `nmcli connection delete cable-pi` |
 
 1. **Brancher le câble** entre l'ordinateur et le port Ethernet du Pi, puis allumer le Pi et attendre une minute. Relever le nom de l'interface du câble (tableau, ligne « Interface du câble »).
@@ -108,7 +108,7 @@ Commandes qui changent selon l'ordinateur, que les étapes désignent par la lig
    - Linux : la commande du tableau (ligne « Distribuer une adresse »). `<interface>` est le câble vers le Pi, **jamais** la liaison du PC vers sa box : sinon le PC perd sa connexion et distribue des adresses sur le réseau de la maison. NetworkManager sert l'adresse avec dnsmasq. Un PC dont NetworkManager lance lui-même un client DHCP sur ce port peut renoncer comme le Pi ; le profil `shared` l'évite.
 
    Attendre une minute et revenir à l'étape 2.
-   Attendu : le Pi reçoit une adresse (`192.168.2.x` avec le Partage Internet d'un Mac, `10.42.0.x` avec NetworkManager, sa plage par défaut), SSH répond par le nom, et la session devrait tenir. À défaire à la fin (Rollback).
+   Attendu : le Pi reçoit une adresse (`192.168.2.x` avec le Partage Internet d'un Mac, `10.43.0.x` avec la commande NetworkManager du tableau : sa plage par défaut, `10.42.0.0/24`, est celle du Wi-Fi de configuration du babyphone), SSH répond par le nom, et la session devrait tenir. À défaire à la fin (Rollback).
 
 4. **Regarder l'état du Wi-Fi** sur le Pi :
 
@@ -207,7 +207,7 @@ Tout est réversible.
 - **Câble et Wi-Fi ensemble** : NetworkManager préfère l'Ethernet pour sortir (métrique 100 contre 600 pour le Wi-Fi). Tant que le câble porte une adresse distribuée par l'ordinateur, le Pi passe donc par lui, d'où `--interface wlan0` à l'étape 9. La voie stable se défait à la fin et **ne reste jamais active** si le câble va ensuite sur une box : deux serveurs DHCP sur un même réseau le perturbent.
 - **Plusieurs réseaux connus** : NetworkManager se connecte seul à l'un de ceux qui sont à portée. Pour en préférer un, `sudo nmcli connection modify "<nom du profil>" connection.autoconnect-priority 10` (0 par défaut, le plus grand gagne ; non rejouée ici).
 - **Changer de réseau par SSH sans câble** : la session passe par le réseau qu'on coupe. Poser d'abord le filet de `docs/runbooks/tester-le-nom-et-le-https.md` (une minuterie qui ramène le Pi sur un réseau connu) ; avec le câble branché, il n'est pas utile.
-- **À terme** : le lot 9 (réseau autonome) doit permettre d'ajouter un réseau depuis l'app ; cette procédure reste le recours sans app.
+- **Depuis le lot 9** : un réseau s'ajoute depuis l'app ou la page de configuration (`docs/features/reseau.md` ; essayé en partie sur le Pi). Cette procédure reste le recours sans app. Le Pi prend alors la main sur son Wi-Fi : `systemctl stop marmotte-web` avant d'agir à la main.
 
 ## Références
 

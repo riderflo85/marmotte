@@ -21,6 +21,10 @@ La règle d'arrêt n'a jamais été déclenchée.
 
 *Ajouté le 2026-12-25 (lot 8)* : le livrable de l'appairage est réussi sur le Pi, avec deux réserves : la limite des essais n'est pas prouvée depuis une seconde adresse, et l'alarme n'a pas été entendue avec un mode Concentration (un seul essai). La durée de l'appairage reste à observer. Détail : section « Lot 8 : appairage et sécurité (essais sur le Pi) ».
 
+*Ajouté le 2026-12-26 (lot 9)* : les essais à la main du réseau sont faits : NetworkManager se pilote sans mot de passe depuis un service, une page s'ouvre seule sur l'iPhone et l'app marche par le Wi-Fi du babyphone. Reste à voir le passage du 5 GHz au 2,4 GHz sur une box. Détail : « Lot 9 » plus bas.
+
+*Ajouté le 2026-12-27 (lot 9)* : le livrable est essayé en partie sur le Pi avec le code du lot. Le lieu inconnu, le redémarrage, le câble et la panne d'internet imitée marchent. Le partage d'un iPhone allumé pendant que « Marmotte » est ouvert n'est pas rejoint. Plusieurs points restent à essayer. Détail : « Lot 9 », « Livrable ».
+
 ## Tâche 1 : achats
 
 - **Micro** : 3 INMP441, broches à souder.
@@ -611,3 +615,88 @@ Fait par l'auteur le 25 décembre 2026, d'après la tâche 12 du plan `docs/plan
 - Le **bouton silencieux** de l'iPhone ne coupe pas l'alarme : la question laissée ouverte au lot 6 est tranchée.
 - Avec un mode **Concentration**, ne pas compter sur le son de l'alarme tant que l'essai n'est pas refait (`docs/features/app.md`, « Points d'attention »).
 - À refaire : la limite des essais avec un appareil à une autre adresse, et l'alarme avec un mode Concentration.
+
+## Lot 9 : réseau autonome (essais à la main sur le Pi)
+
+Faits avec l'auteur le 26 décembre 2026, d'après la tâche 1 du plan `docs/plans/2026-12-26-lot-9-reseau.md`. Matériel : le Pi 4 de dev (Debian 13, NetworkManager 1.52.1, dnsmasq 2.91), branché par câble à un réseau local en IPv4 seul, un iPhone (iOS 18.7) et un Mac. Le code du lot n'était pas installé : tout a été fait avec `nmcli`, une page jetable à la place de nginx, puis la version du lot 8 de l'app.
+
+Quelques mots : **polkit** décide qui peut donner des ordres à NetworkManager ; **`managed no`** demande à NetworkManager de lâcher une interface, donc d'éteindre la radio ; **`route-metric`** est la priorité d'un chemin vers internet, la plus petite gagne ; un **profil** est un réseau enregistré, « 5 GHz » s'il n'accepte que cette bande, « toutes bandes » sinon.
+
+| # | Question | Réponse |
+|---|---|---|
+| 1 | Un service pilote-t-il NetworkManager sans mot de passe ? | **Oui**, avec les quatre droits polkit prévus : `up`, `down`, `add`, `edit`, `delete`, `rescan`, `device modify`, `device set managed`. Droits lus depuis un service du système ; ordres donnés depuis un service de l'utilisateur, sans session ni `sudo` |
+| 2 | Compter les téléphones sans root ? | **Oui**, `iw dev wlan0 station dump`, depuis un service |
+| 3 | Mot de passe par l'entrée standard ? | **Oui**, intact : espaces au bord, guillemets, `#`, `\` (même à la fin), accents, 64 chiffres hexadécimaux. Voir les pièges plus bas |
+| 4 | Socket lié à une interface sans root ? | **Oui**, par l'option `SO_BINDTODEVICE` (le socket ne sort que par l'interface nommée), sur `eth0` et `wlan0` |
+| 5 | La page s'ouvre-t-elle seule sur l'iPhone ? | **Oui**. Au journal : 70 s après la connexion avec le réglage DNS du plan, 4 s avec le réglage corrigé (environ 10 s vues par l'auteur). Un seul essai de chaque, et le premier a peut-être été fait par QR code, le second en tapant le mot de passe |
+| 6 | L'app par ce Wi-Fi, 4G allumée ? | **Oui** : app installée, par son nom, en HTTPS, live compris |
+| 7 | Une recherche garde-t-elle l'iPhone connecté ? | **Oui** : trois recherches de 3,7 s, 0,5 s de silence au plus, 5 à 9 points d'accès en 5 GHz vus |
+| 8 | L'iPhone revient-il tout seul ? | **Non concluant** : pas revenu 45 s après la réouverture, mais il connaissait un autre Wi-Fi sur place, et le Wi-Fi n'a été fermé que 61 s (2 min prévues). Rien n'en dépend |
+| 9 | `managed no` arrête-t-il l'émission, et la caméra reste-t-elle fluide ? | **Oui** : 0 paquet émis en 10 min, plus long silence de la vidéo 0,5 s, aucun gel |
+| 10 | Câble sans internet : les alertes passent-elles par le Wi-Fi ? | **Oui pour joindre les serveurs** d'Infomaniak et d'Apple (aucune alerte envoyée). En IPv4, rien en 6 s avant `route-metric 700`, réponse en 0,3 à 0,6 s après. En IPv6, que seul le partage de l'iPhone avait, tout passait déjà. Coupure imitée par une règle nftables sur le Pi |
+| 11 | Deux profils d'un même nom se relaient-ils ? | **Relais non vu**. Partage en 2,4 GHz, les deux profils présents : le profil toutes bandes se connecte en 3 s. Le profil 5 GHz ne s'est jamais connecté (le partage de l'iPhone en 5 GHz n'était pas capté). *Ajouté le 2026-12-27* : départ sur le profil 5 GHz vu (canal 44), relais vers le profil toutes bandes toujours pas vu |
+| 12 | La remise à l'heure relance-t-elle certbot ? | **Oui** : 0,03 s après la correction de l'heure |
+| 13 | Un réseau bloqué se débloque-t-il ? | **Pas seul** (5 min après l'échec), ni par une simple recherche. **`nmcli connection up` le ramène en 3 s** : c'est ce que fera la recherche du babyphone, toutes les 2 min (règle écrite, version `nmcli` écrite, pas encore essayée sur le Pi) |
+| 14 | Un téléphone sur ce Wi-Fi atteint-il le réseau de la maison ? | **Oui sans la règle** du pare-feu, **non avec elle** ; la page reste joignable |
+
+**Corrections au plan**
+
+- **DNS** : `address=/#/10.42.0.1` seul ne détourne que les adresses IPv4 ; les autres demandes (`AAAA`, l'adresse IPv6 d'un nom, et `HTTPS`, ses réglages de connexion) partent vers internet par le câble et reviennent avec les vraies réponses (mesuré). C'est la cause probable, pas prouvée, des 70 s de la question 5. Le fichier devient `address=/#/10.42.0.1`, `local=/#/`, `no-resolv`.
+- **`nmcli connection edit` rend 0 même quand l'enregistrement échoue** : il faut lire « Error: » dans sa sortie. Cette sortie répète le mot de passe, donc elle n'est jamais journalisée.
+- **Longueur du mot de passe** : NetworkManager compte des octets, pas des caractères (63 « é » sont refusés).
+- **Échecs de connexion** : `nmcli connection up` rend 4 dans tous les cas vus ; la raison est sur la sortie d'erreur (celle que gardent les deux fichiers `activate_*.txt`), et un mauvais mot de passe écrit en plus une ligne sur la sortie standard.
+- **Langue** : avec `LC_ALL=C.UTF-8`, les raisons d'échec de `nmcli` sont en anglais, mais les détails venus de NetworkManager restent dans la langue du Pi.
+- **Liste des réseaux** : pendant l'émission, le Pi y voit son propre Wi-Fi ; il faut l'en retirer.
+- **Test d'internet** : essayer toutes les adresses d'un serveur, car une box sans IPv6 refuse la première.
+- **Canal** : le Pi a choisi seul le canal 13, que des téléphones achetés hors d'Europe ne voient pas. Prévoir un canal fixe (1, 6 ou 11).
+
+**Conséquences**
+
+- **Partage d'un iPhone** : sans « Maximiser la compatibilité », il n'a pas été capté (il l'avait été plus tôt dans la soirée, sur le canal 44) ; avec, le Pi le rejoint seul en quelques secondes, mais en 2,4 GHz, où la caméra peut se figer (entrée 39 du backlog). F-51 reste à prouver. *Ajouté le 2026-12-27* : avec le code du lot, le partage allumé pendant « Marmotte » n'a pas été rejoint (« Livrable »).
+- **À refaire sur une box** (pas fait à la tâche 14) : la question 11 en entier.
+- Les sorties réelles de `nmcli` et `iw`, noms et adresses remplacés, sont dans `backend/marmotte/network/tests/fixtures/`.
+
+### Livrable (tâche 14, 27 décembre 2026)
+
+Avec le code du lot sur le Pi, et un réseau local en IPv4 seul, dont on ne pouvait pas couper internet à la box. Les numéros sont ceux de la partie B de `docs/runbooks/tester-le-reseau.md`.
+
+| Point | Résultat | Détail |
+|---|---|---|
+| 0. Services après un redémarrage | En partie | Déploiement et redémarrages faits ; un service tué n'a pas été essayé |
+| 1. Lieu inconnu | Réussi | Avec un iPhone |
+| 2. Redémarrage au même endroit | Réussi | |
+| 3. Box et Pi coupés pendant une Sieste | Pas essayé | |
+| 4. Box relancée pendant une Sieste | Pas essayé | |
+| 5. Partage de connexion | Échec | Partage enregistré, allumé pendant « Marmotte » : jamais rejoint seul, deux essais (« Essai du soir », plus bas). L'heure de Sieste n'est pas essayée |
+| 6. App sur « Marmotte » | En partie | App ouverte, Sieste refusée ; le choix d'un réseau depuis l'app n'est pas essayé |
+| 7. Réseau supprimé dans l'app | Réussi | |
+| 8. Le câble | En partie | Panne d'internet imitée sur le Pi ; deux cas pas essayés (plus bas) |
+| 9. Bouton | En partie | Effacement vu ; la suite n'est pas faite |
+
+**Constats**
+
+- **Préparation** : `just prepare-pi`, `just deploy` (deux fois), essai `hardware` (1 réussi, première version du test), `just setup-wifi` : profil conforme, QR code affiché, aucun fichier laissé.
+- **Écriture**, avec deux réseaux inventés : mot de passe (63 octets, « Error: », guillemets, « \ », accents, espaces au bord) intact ; nom (espaces au bord, « : », « \ », emoji) intact ; réseau caché conforme.
+- **Un défaut trouvé et corrigé** : le nom du réseau rejoint n'était pas lu.
+- **Lieu inconnu** : « Marmotte » est là 51 s après le démarrage ; l'iPhone s'y connecte 30 s après, par QR code. Deux mots de passe faux refusés (le second était une faute de frappe), « Marmotte » de retour environ 30 s après le choix. Le bon : connecté en 8,5 s, sur le profil 5 GHz (canal 44). App rouverte par son nom.
+- **Redémarrage au même endroit** : Wi-Fi rejoint seul à 16 s, « Marmotte » jamais ouvert.
+- **Câble** : branché, Wi-Fi éteint après 71 s ; débranché, Wi-Fi de nouveau connecté après 16 s. L'auteur a retrouvé l'app en 1 minute environ dans les deux cas (durée de vie du nom : 60 s).
+- **Panne d'internet par le câble** (imitée par une table nftables), Wi-Fi encore connecté : sortie par le Wi-Fi en 12 s, alerte de pleurs acceptée par Apple (201) pendant la panne.
+- **La même panne, Wi-Fi déjà éteint** : Wi-Fi reconnecté 5 min 30 après la coupure, alerte acceptée pendant la panne (201, 302 ms) et reçue sur l'iPhone. Internet rétabli : Wi-Fi éteint 89 s après.
+- **`--replace`** : un seul profil, ancien mot de passe refusé, nouveau accepté.
+- **Dans l'app** : un réseau supprimé n'est pas rejoint. Sur « Marmotte », l'app s'ouvre par son nom, live compris, et la Sieste est refusée.
+- **Partage de l'iPhone (échec)** : enregistré puis allumé pendant « Marmotte », il n'est pas rejoint en plus de 10 min. Pour le Pi, un téléphone est resté connecté à « Marmotte » tout ce temps (de 103 s à 1010 s), or il attend 5 min sans téléphone. Pas établi : l'iPhone est-il vraiment resté connecté, ou compté à tort ? On ne sait pas non plus si les recherches du Pi ont vu le partage : sans l'avoir vu, il garde « Marmotte » ouvert, téléphone présent ou non. La première cause suffit à expliquer l'échec (simulé : rien en service, un téléphone compté, « Marmotte » ne se fermait jamais) ; corrigée depuis, et essayée le soir (plus bas).
+- **Bouton** : nid effacé, notification acceptée par Apple (réception pas confirmée), réseaux supprimés, « Marmotte » rouvert en 4 s. L'iPhone n'a ensuite pas pu le rejoindre (« connexion impossible », avec le bon mot de passe, aucune trace sur le Pi pendant 16 min). Un Mac l'a rejoint, puis l'iPhone éteint et rallumé aussi. Cause inconnue. La suite (page, réseau, appairage) n'est pas faite.
+- **Hors du lot** : au dernier démarrage, le micro ne s'ouvrait plus et la détection redémarrait en boucle (cause inconnue, noté au backlog). Les essais de ce démarrage (`--replace`, app sur « Marmotte », partage, bouton) ont donc été faits sans détection. Les alertes citées plus haut datent des démarrages précédents. Le micro s'ouvrait de nouveau au démarrage suivant, le soir.
+
+**Essai du soir (27 décembre 2026)**, avec le code final du lot (règle changée, `main` intégré)
+
+- **Avant** : Pi allumé avec le câble, micro ouvert dès le démarrage et aucune relance de la détection ; déploiement sans erreur ; nid recréé, notification de test envoyée, partage de l'iPhone choisi dans la liste de l'app et enregistré.
+- **Déroulé** : câble débranché, « Marmotte » visible au bout de 5 min, rejoint par l'iPhone, qui allume ensuite son partage (2,4 GHz, canal 6, « Maximiser la compatibilité »).
+- **La règle changée marche** : l'iPhone est resté connecté à « Marmotte » jusqu'à sa fermeture (ce que le matin n'avait pas permis d'établir) ; le Pi a vu le partage, puis a fermé « Marmotte » après 10 min sans geste, et encore deux fois ensuite, après 5 min sans téléphone.
+- **La connexion échoue quand même** : 15 demandes en trois passages, 15 rejets (`CTRL-EVENT-ASSOC-REJECT`, code 16), environ 0,4 s après chaque demande, avant la vérification du mot de passe.
+- **Causes écartées** (service web arrêté, jonction à la main) : le Wi-Fi tout juste sorti de l'émission (même rejet plusieurs minutes après) ; l'adresse matérielle du Pi, la même que celle de « Marmotte » (même rejet avec une adresse au hasard).
+- **Ce qui a débloqué** : le partage éteint puis rallumé sur l'iPhone. Encore rejeté à 22:36:01, le Pi est connecté à 22:36:12, avec internet, sans changement de son côté. C'est donc très probablement l'iPhone qui refusait le Pi ; pourquoi n'est pas établi, et le geste n'a été essayé qu'une fois.
+- **Pas vu** : le Pi qui rejoint le partage tout seul après ce geste.
+
+**Jamais essayés** : points 3 et 4 ; du point 5, l'heure de Sieste sur un partage ; du point 8, la page de configuration sans réseau connu après la panne, et le Pi rallumé sans câble avec un réseau connu après une nuit au câble ; la suite du point 9 ; le relais du 5 GHz vers toutes bandes (seul le départ en 5 GHz est vu) ; la page sur un réseau sans internet ; une connexion abandonnée ; un réseau WPA3 seul ; un nom de réseau non UTF-8 ; Android.

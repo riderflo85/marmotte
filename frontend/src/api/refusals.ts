@@ -62,6 +62,18 @@ function textOfRefusalCode(code: RefusalCode): string {
       return "C'est le dernier appareil du super admin : il reste dans le nid.";
     case RefusalCode.WRONG_SECURITY_CODE:
       return "Le code de sécurité ne convient pas.";
+    case RefusalCode.SETUP_NETWORK:
+      return "Le babyphone est sur son propre Wi-Fi : aucune alerte ne peut partir. Choisis un réseau.";
+    case RefusalCode.NETWORK_IN_USE:
+      return "Le babyphone utilise ce réseau : il le garde.";
+    case RefusalCode.NETWORK_KNOWN:
+      return "Ce réseau est déjà enregistré : supprime-le pour changer son mot de passe.";
+    case RefusalCode.NETWORK_BUSY:
+      return "Le babyphone s'occupe déjà de son réseau : réessaie dans un instant.";
+    case RefusalCode.NETWORK_UNAVAILABLE:
+      return "Le réseau du babyphone ne répond pas.";
+    case RefusalCode.SETUP_WIFI_CLOSED:
+      return "Cette page ne sert que sur le Wi-Fi du babyphone.";
     default: {
       const unhandled: never = code;
       return unhandled;

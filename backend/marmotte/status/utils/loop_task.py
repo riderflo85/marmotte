@@ -152,6 +152,7 @@ async def start_web_loop() -> None:
             runtime.name_watcher,
             runtime.live_sessions,
             runtime.reset_button,
+            runtime.network_watcher,
         )
         if watcher is not None
     ]

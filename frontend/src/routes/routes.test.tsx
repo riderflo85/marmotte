@@ -11,7 +11,7 @@ import { stubLive } from "../test/fakeLive.ts";
 import { stubMatchMedia } from "../test/fakeMatchMedia.ts";
 import { stubDocumentVisibility } from "../test/fakePage.ts";
 import { renderApp } from "../test/renderApp.tsx";
-import { makePreferences, makeState } from "../test/stateFixture.ts";
+import { makeNetworks, makePreferences, makeState } from "../test/stateFixture.ts";
 
 /** The babyphone in the Sieste: in service, whatever it shows. */
 const IN_SERVICE = makeState({ mode: "sieste", service: "sieste" });
@@ -30,7 +30,7 @@ async function renderAt(
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   const screenSize = stubMatchMedia({ [WIDE_QUERY]: options.wide ?? false });
   // The fake live comes first: it sets the address of the client, which is part of the key of the state in the cache.
-  const live = stubLive(options.routes);
+  const live = stubLive({ "GET /api/networks": { body: makeNetworks() }, ...options.routes });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(getStateQueryKey(), options.state ?? makeState());
   const { router } = await renderApp(path, { queryClient });
@@ -215,7 +215,7 @@ describe("the pairing in the first launch", () => {
     pairing.markUnpaired();
     const routes = {
       "GET /api/state": { body: makeState() },
-      "GET /api/pairing": { body: { nest_exists: true } },
+      "GET /api/pairing": { body: { nest_exists: true, setup_open: false } },
       "POST /api/pairing/join": { status: 201, body: { phone_id: 2, receives_alerts: false } },
     };
     const { router } = await renderAt("/welcome", { routes });

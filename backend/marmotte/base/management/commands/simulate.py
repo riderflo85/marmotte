@@ -12,6 +12,7 @@ from django.core.management.base import BaseCommand
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import SimulatedBootClock
 from marmotte.common.enums import ComponentStatus
+from marmotte.common.simulation import CABLE_STATES
 from marmotte.common.simulation import SimulationState
 from marmotte.common.simulation import new_boot
 from marmotte.common.simulation import read_simulation
@@ -21,7 +22,10 @@ RESET_BUTTON_HOLD_S = 12.0
 """Seconds ``reset-button`` holds the simulated button: more than the 10 readings the web service asks for."""
 
 CHOICES = [ComponentStatus.OK.value, ComponentStatus.FAILED.value]
-"""The states that a simulated camera or network can be put in."""
+"""The states that a simulated camera can be put in."""
+
+ON_OFF = ["on", "off"]
+"""The values of the simulated things that are there or not."""
 
 
 def _describe(days: int | None) -> str:
@@ -52,9 +56,15 @@ class Command(BaseCommand):
         subparsers.add_parser("reboot", help="start a new simulated boot (new identifier, uptime back to zero)")
         subparsers.add_parser("show", help="show the simulated state")
         subparsers.add_parser("reset-button", help="hold the hidden button long enough to wipe the nest")
-        for name in ("camera", "network"):
-            subparser = subparsers.add_parser(name, help=f"set the state of the simulated {name}")
-            subparser.add_argument("status", choices=CHOICES)
+        camera = subparsers.add_parser("camera", help="set the state of the simulated camera")
+        camera.add_argument("status", choices=CHOICES)
+        cable = subparsers.add_parser("cable", help="plug the simulated cable, with or without internet, or unplug it")
+        cable.add_argument("status", choices=CABLE_STATES)
+        for name, text in (
+            ("home-wifi", "bring the simulated home network around, or remove it"),
+            ("setup-phone", "connect a phone to the simulated setup Wi-Fi, or disconnect it"),
+        ):
+            subparsers.add_parser(name, help=text).add_argument("status", choices=ON_OFF)
         certificate = subparsers.add_parser("certificate", help="set the days left of the simulated certificate")
         certificate.add_argument(
             "days", type=_certificate_days, help="days left (0: expired), or 'none' for no certificate"
@@ -73,10 +83,19 @@ class Command(BaseCommand):
                 state = new_boot(state)
                 write_simulation(run_dir, state)
                 self.stdout.write(f"Rebooted: boot {state.boot_id}")
-            case "camera" | "network":
+            case "camera":
                 status = ComponentStatus(str(options["status"]))
-                write_simulation(run_dir, replace(state, **{what: status}))
-                self.stdout.write(f"{what}: {status.value}")
+                write_simulation(run_dir, replace(state, camera=status))
+                self.stdout.write(f"camera: {status.value}")
+            case "cable":
+                write_simulation(run_dir, replace(state, cable=str(options["status"])))
+                self.stdout.write(f"cable: {options['status']}")
+            case "home-wifi":
+                write_simulation(run_dir, replace(state, home_wifi=options["status"] == "on"))
+                self.stdout.write(f"home wifi: {options['status']}")
+            case "setup-phone":
+                write_simulation(run_dir, replace(state, setup_phones=int(options["status"] == "on")))
+                self.stdout.write(f"setup phone: {options['status']}")
             case "certificate":
                 days = cast("int | None", options["days"])  # already read by _certificate_days
                 write_simulation(run_dir, replace(state, certificate_days=days))
@@ -92,5 +111,8 @@ class Command(BaseCommand):
         self.stdout.write(f"boot: {reading.boot_id}")
         self.stdout.write(f"uptime: {reading.uptime_s:.0f} s")
         self.stdout.write(f"camera: {state.camera.value}")
-        self.stdout.write(f"network: {state.network.value}")
+        self.stdout.write(f"cable: {state.cable}")
+        self.stdout.write(f"home wifi: {'on' if state.home_wifi else 'off'}")
+        self.stdout.write(f"setup phone: {'on' if state.setup_phones else 'off'}")
+        self.stdout.write(f"saved wifi: {', '.join(state.saved_wifi) or 'none'}")
         self.stdout.write(f"certificate: {_describe(state.certificate_days)}")

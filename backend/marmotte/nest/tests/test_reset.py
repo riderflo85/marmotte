@@ -98,6 +98,15 @@ class TestResetNest:
         assert ModeState.load().service == Service.SIESTE.value
         assert not Notification.objects.exists()
 
+    def test_maintenance_without_a_nest_is_refused(self) -> None:
+        """The maintenance is checked first: the button, which also wipes the networks, does nothing during one."""
+        # GIVEN
+        set_mode_state(maintenance=True)
+        # WHEN / THEN
+        with pytest.raises(ActionRefused) as refusal:
+            reset_nest(BOOT)
+        assert refusal.value.code == RefusalCode.MAINTENANCE
+
     def test_without_a_nest_does_nothing(self) -> None:
         """With no nest there is nothing to erase, and the service and the devices are left as they are."""
         # GIVEN

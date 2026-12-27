@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetNestData, GetNestErrors, GetNestResponses, GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchNestData, PatchNestErrors, PatchNestResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostPhoneRemovalData, PostPhoneRemovalErrors, PostPhoneRemovalResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
+import type { GetNearbyNetworksData, GetNearbyNetworksErrors, GetNearbyNetworksResponses, GetNestData, GetNestErrors, GetNestResponses, GetNetworksData, GetNetworksErrors, GetNetworksResponses, GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetSetupWifiData, GetSetupWifiErrors, GetSetupWifiResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchNestData, PatchNestErrors, PatchNestResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostNetworkData, PostNetworkErrors, PostNetworkRemovalData, PostNetworkRemovalErrors, PostNetworkRemovalResponses, PostNetworkResponses, PostNetworkScanData, PostNetworkScanErrors, PostNetworkScanResponses, PostNetworkTouchData, PostNetworkTouchErrors, PostNetworkTouchResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostPhoneRemovalData, PostPhoneRemovalErrors, PostPhoneRemovalResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSetupWifiJoinData, PostSetupWifiJoinErrors, PostSetupWifiJoinResponses, PostSetupWifiScanData, PostSetupWifiScanErrors, PostSetupWifiScanResponses, PostSetupWifiTouchData, PostSetupWifiTouchErrors, PostSetupWifiTouchResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -109,8 +109,9 @@ export const postEnd = <ThrowOnError extends boolean = false>(options?: Options<
  *
  * Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.
  *
- * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not
- * working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).
+ * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the setup Wi-Fi
+ * is open, when the micro is not working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds
+ * is refused (422).
  */
 export const postSieste = <ThrowOnError extends boolean = false>(options: Options<PostSiesteData, ThrowOnError>): RequestResult<PostSiesteResponses, PostSiesteErrors, ThrowOnError> => (options.client ?? client).post<PostSiesteResponses, PostSiesteErrors, ThrowOnError>({
     security: [{
@@ -201,6 +202,100 @@ export const postInvitation = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
+ * Get Networks
+ *
+ * Give the saved networks, the one in use first then by name, and what became of the last choice.
+ */
+export const getNetworks = <ThrowOnError extends boolean = false>(options?: Options<GetNetworksData, ThrowOnError>): RequestResult<GetNetworksResponses, GetNetworksErrors, ThrowOnError> => (options?.client ?? client).get<GetNetworksResponses, GetNetworksErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/networks',
+    ...options
+});
+
+/**
+ * Post Network
+ *
+ * Join the network when the setup Wi-Fi is open (the answer comes first), else save it without trying it.
+ */
+export const postNetwork = <ThrowOnError extends boolean = false>(options: Options<PostNetworkData, ThrowOnError>): RequestResult<PostNetworkResponses, PostNetworkErrors, ThrowOnError> => (options.client ?? client).post<PostNetworkResponses, PostNetworkErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/networks',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Nearby Networks
+ *
+ * Give the networks of the last search, without starting one.
+ */
+export const getNearbyNetworks = <ThrowOnError extends boolean = false>(options?: Options<GetNearbyNetworksData, ThrowOnError>): RequestResult<GetNearbyNetworksResponses, GetNearbyNetworksErrors, ThrowOnError> => (options?.client ?? client).get<GetNearbyNetworksResponses, GetNearbyNetworksErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/networks/nearby',
+    ...options
+});
+
+/**
+ * Post Network Scan
+ *
+ * Start a search and answer at once: it lasts longer than the app waits.
+ */
+export const postNetworkScan = <ThrowOnError extends boolean = false>(options?: Options<PostNetworkScanData, ThrowOnError>): RequestResult<PostNetworkScanResponses, PostNetworkScanErrors, ThrowOnError> => (options?.client ?? client).post<PostNetworkScanResponses, PostNetworkScanErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/networks/scan',
+    ...options
+});
+
+/**
+ * Post Network Touch
+ *
+ * Note that a parent just touched the screen of the networks.
+ */
+export const postNetworkTouch = <ThrowOnError extends boolean = false>(options?: Options<PostNetworkTouchData, ThrowOnError>): RequestResult<PostNetworkTouchResponses, PostNetworkTouchErrors, ThrowOnError> => (options?.client ?? client).post<PostNetworkTouchResponses, PostNetworkTouchErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/networks/touch',
+    ...options
+});
+
+/**
+ * Post Network Removal
+ *
+ * Delete a saved network; refused (409, ``network_in_use``) for the one the babyphone is on.
+ */
+export const postNetworkRemoval = <ThrowOnError extends boolean = false>(options: Options<PostNetworkRemovalData, ThrowOnError>): RequestResult<PostNetworkRemovalResponses, PostNetworkRemovalErrors, ThrowOnError> => (options.client ?? client).post<PostNetworkRemovalResponses, PostNetworkRemovalErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/networks/{network_id}/remove',
+    ...options
+});
+
+/**
  * Register Subscription
  *
  * Register the push subscription of the calling device (201), or refresh the one it already has (200).
@@ -257,7 +352,7 @@ export const getVapidKey = <ThrowOnError extends boolean = false>(options?: Opti
 /**
  * Get Pairing
  *
- * Say whether a nest exists, and nothing else about it.
+ * Say whether a nest exists, and nothing else about it, and whether the setup Wi-Fi is open.
  */
 export const getPairing = <ThrowOnError extends boolean = false>(options?: Options<GetPairingData, ThrowOnError>): RequestResult<GetPairingResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetPairingResponses, unknown, ThrowOnError>({ url: '/api/pairing', ...options });
 
@@ -416,6 +511,41 @@ export const patchPreferences = <ThrowOnError extends boolean = false>(options: 
         ...options.headers
     }
 });
+
+/**
+ * Get Setup Wifi
+ *
+ * Give what the setup page shows: nothing about the nest, the devices or the networks out of range.
+ */
+export const getSetupWifi = <ThrowOnError extends boolean = false>(options?: Options<GetSetupWifiData, ThrowOnError>): RequestResult<GetSetupWifiResponses, GetSetupWifiErrors, ThrowOnError> => (options?.client ?? client).get<GetSetupWifiResponses, GetSetupWifiErrors, ThrowOnError>({ url: '/api/setup-wifi', ...options });
+
+/**
+ * Post Setup Wifi Join
+ *
+ * Join the chosen network: the answer comes first, then the setup Wi-Fi closes.
+ */
+export const postSetupWifiJoin = <ThrowOnError extends boolean = false>(options: Options<PostSetupWifiJoinData, ThrowOnError>): RequestResult<PostSetupWifiJoinResponses, PostSetupWifiJoinErrors, ThrowOnError> => (options.client ?? client).post<PostSetupWifiJoinResponses, PostSetupWifiJoinErrors, ThrowOnError>({
+    url: '/api/setup-wifi/join',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Post Setup Wifi Scan
+ *
+ * Start a search and answer at once; the setup Wi-Fi stays open meanwhile.
+ */
+export const postSetupWifiScan = <ThrowOnError extends boolean = false>(options?: Options<PostSetupWifiScanData, ThrowOnError>): RequestResult<PostSetupWifiScanResponses, PostSetupWifiScanErrors, ThrowOnError> => (options?.client ?? client).post<PostSetupWifiScanResponses, PostSetupWifiScanErrors, ThrowOnError>({ url: '/api/setup-wifi/scan', ...options });
+
+/**
+ * Post Setup Wifi Touch
+ *
+ * Note that a parent just touched the setup page.
+ */
+export const postSetupWifiTouch = <ThrowOnError extends boolean = false>(options?: Options<PostSetupWifiTouchData, ThrowOnError>): RequestResult<PostSetupWifiTouchResponses, PostSetupWifiTouchErrors, ThrowOnError> => (options?.client ?? client).post<PostSetupWifiTouchResponses, PostSetupWifiTouchErrors, ThrowOnError>({ url: '/api/setup-wifi/touch', ...options });
 
 /**
  * Get State

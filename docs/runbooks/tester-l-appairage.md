@@ -82,7 +82,7 @@ flowchart TD
 
    **Noter une ligne « relâché » et une ligne « appuyé »** : le code n'accepte qu'une réponse de la forme `27: ip pu | hi // …`. Une autre forme est journalisée en erreur et le bouton ne fait rien.
 
-3. **Mettre à jour le Pi**, depuis la branche `feat/10-pairing` (à la racine du dépôt sur le PC). D'abord, sur le Pi, arrêter une Sieste en cours, puis le web, la détection, le service des notifications et tout go2rtc lancé à la main, et **copier la base** :
+3. **Mettre à jour le Pi**, depuis la branche `feat/10-pairing` (à la racine du dépôt sur le PC). D'abord, sur le Pi, arrêter une Sieste en cours, puis le web, la détection, le service des notifications (depuis le lot 9 : `systemctl stop marmotte-web marmotte-detection marmotte-notifications`, sans `sudo`) et tout go2rtc lancé à la main, et **copier la base** :
 
    ```bash
    cp -a ~/marmotte/backend/.data ~/marmotte-data-avant-lot8
@@ -100,7 +100,7 @@ flowchart TD
 
    Attendu : `prepare-pi` ajoute `gpio=27=ip,pu` à `config.txt` et annonce un redémarrage nécessaire ; `just deploy` applique la migration `phones.0002_forget_unpaired_phones` et les migrations du nid, sans toucher à `.data/` sinon. Une app déjà installée sur l'iPhone : la fermer complètement et la rouvrir.
 
-4. **Relancer les services, puis créer le code de l'étiquette**, sur le Pi (une session par programme, `docs/runbooks/tester-le-live-sur-le-pi.md`, étape 7, « Lancer le web, la détection et le service des notifications ») : le web, la détection et le service des notifications. Puis :
+4. **Relancer les services, puis créer le code de l'étiquette**, sur le Pi (une session par programme, `docs/runbooks/tester-le-live-sur-le-pi.md`, étape 7, « Lancer le web, la détection et le service des notifications ») : le web, la détection et le service des notifications. *Amendé le 2026-12-26 (lot 9)* : `just deploy` les a déjà relancés comme services : rien à lancer à la main. Puis :
 
    ```bash
    cd ~/marmotte/backend
@@ -147,7 +147,7 @@ flowchart TD
 ## Rollback / Annulation
 
 - **Le nid** : le bouton l'efface ; le code de l'étiquette en recrée un. Un nouveau code d'étiquette : `create_label_code --replace`.
-- **Revenir à `main`** : **d'abord**, sur le Pi, services arrêtés et le code du lot 8 **encore en place** :
+- **Revenir à `main`** : **d'abord**, sur le Pi, services arrêtés (`systemctl stop marmotte-<nom>`) et le code du lot 8 **encore en place** :
 
   ```bash
   cd ~/marmotte/backend && uv run python manage.py migrate phones 0001

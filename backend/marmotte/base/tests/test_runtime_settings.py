@@ -3,7 +3,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from pytest_django import Settings
+
+from marmotte.settings.project import runtime
+
+NO_SYSTEM_RUN_DIR = pytest.mark.skipif(
+    Path("/run/marmotte").is_dir(), reason="/run/marmotte wins over the defaults on a prepared Pi"
+)
+"""Skips a test of the defaults used on a machine without the system run folder."""
 
 PRINT_RUNTIME = (
     "import django; django.setup(); from django.conf import settings; print(settings.RUN_DIR, settings.SIMULATION)"
@@ -18,6 +26,7 @@ def _run_django(**changes: str) -> subprocess.CompletedProcess[str]:
 
 
 class TestRuntimeSettings:
+    @NO_SYSTEM_RUN_DIR
     def test_run_dir_defaults_to_xdg_runtime_dir(self) -> None:
         """Without MARMOTTE_RUN_DIR, the run folder is "marmotte" in the user's runtime folder."""
         # WHEN
@@ -25,12 +34,23 @@ class TestRuntimeSettings:
         # THEN
         assert result.stdout.split() == ["/x/marmotte", "False"], result.stderr
 
+    @NO_SYSTEM_RUN_DIR
     def test_run_dir_falls_back_to_data_dir(self, tmp_path: Path) -> None:
         """Without MARMOTTE_RUN_DIR nor XDG_RUNTIME_DIR, the run folder is "run" in the data folder."""
         # WHEN
         result = _run_django(MARMOTTE_RUN_DIR="", XDG_RUNTIME_DIR="", MARMOTTE_DATA_DIR=str(tmp_path))
         # THEN
         assert result.stdout.split() == [str(tmp_path / "run"), "False"], result.stderr
+
+    def test_run_dir_is_the_system_one_when_it_exists(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The system run folder, once created, comes before the user's runtime folder."""
+        # GIVEN
+        monkeypatch.setattr(runtime, "SYSTEM_RUN_DIR", tmp_path)
+        monkeypatch.setenv("XDG_RUNTIME_DIR", "/x")
+        # WHEN
+        run_dir = runtime._default_run_dir()
+        # THEN
+        assert run_dir == str(tmp_path)
 
     def test_run_dir_from_the_environment_wins(self) -> None:
         """MARMOTTE_RUN_DIR is used instead of the default."""

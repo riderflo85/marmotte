@@ -80,6 +80,22 @@ class NotificationKind(StrEnum):
     DEVICE_ABSENT = "device_absent"
 
 
+class NetworkLink(StrEnum):
+    """How the babyphone is reached on the network."""
+
+    ETHERNET = "ethernet"
+    WIFI = "wifi"
+    SETUP = "setup"
+    NONE = "none"
+
+
+class WifiBand(StrEnum):
+    """Radio band of a Wi-Fi network, in GHz."""
+
+    GHZ_2_4 = "2.4"
+    GHZ_5 = "5"
+
+
 class ComponentStatus(StrEnum):
     """State of a part of the babyphone that the web service cannot see for itself (camera, network)."""
 
@@ -142,3 +158,9 @@ class RefusalCode(StrEnum):
     NAME_TAKEN = "name_taken"
     LAST_ADMIN_DEVICE = "last_admin_device"
     WRONG_SECURITY_CODE = "wrong_security_code"
+    SETUP_NETWORK = "setup_network"
+    NETWORK_IN_USE = "network_in_use"
+    NETWORK_KNOWN = "network_known"
+    NETWORK_BUSY = "network_busy"
+    NETWORK_UNAVAILABLE = "network_unavailable"
+    SETUP_WIFI_CLOSED = "setup_wifi_closed"

@@ -110,7 +110,7 @@ class WebLoop:
         row = ModeState.load()
         live = read_live(runtime, boot)
         camera = runtime.camera.status()
-        network = runtime.network.status()
+        network = runtime.network.status().status
         mic = mic_status(live, row.mic_test_failed)
 
         if row.boot_id != boot.boot_id and (is_ready(mic, camera, network) or boot.uptime_s >= STARTUP_MAX_S):

@@ -41,7 +41,12 @@ export default defineConfig({
       injectRegister: false,
       // The files that the service worker keeps: the pages, scripts, styles and images of the build, and the manifest.
       // https://vite-pwa-org.netlify.app/workbox/inject-manifest.html
-      injectManifest: { globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"] },
+      // The setup page (`wifi.html` and its own chunks) is only served on the setup Wi-Fi: the app does not keep it.
+      // `globIgnores` replaces the default of the plugin, repeated first.
+      injectManifest: {
+        globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"],
+        globIgnores: ["**/node_modules/**/*", "wifi.html", "assets/wifi-*"],
+      },
       // The patterns above already take the icons of the manifest: without this, the plugin lists them a second time.
       includeManifestIcons: false,
       // No service worker with `npm run dev`: a cache would hide the changes. To try it: `npm run build`, then
@@ -66,11 +71,36 @@ export default defineConfig({
         ],
       },
     }),
+    // VitePWA links the manifest in every page: the setup page is served `/assets/` only, and is not installed.
+    // https://vite.dev/guide/api-plugin#transformindexhtml
+    {
+      name: "marmotte:no-manifest-on-the-setup-page",
+      enforce: "post",
+      transformIndexHtml: {
+        order: "post",
+        handler: (html, { filename }) =>
+          filename.endsWith("wifi.html") ? html.replace(/<link rel="manifest"[^>]*>/, "") : html,
+      },
+    },
   ],
+  build: {
+    // Two pages: the app, and the setup page of the Wi-Fi of the babyphone.
+    // https://vite.dev/guide/build#multi-page-app
+    rolldownOptions: { input: { main: "index.html", wifi: "wifi.html" } },
+  },
   server: {
     // The web service (`just web`) serves the API on port 8000: the dev server asks it, so the app calls `/api/...`
     // on its own origin, as in production.
-    proxy: { "/api": "http://localhost:8000" },
+    proxy: {
+      // The setup page, tried on the PC: nginx sets this header on the setup Wi-Fi of the Pi, and the browser would
+      // send this origin there. Before `/api`: the first entry that matches wins.
+      // https://vite.dev/config/server-options#server-proxy
+      "/api/setup-wifi": {
+        target: "http://localhost:8000",
+        headers: { "x-marmotte-setup": "1", origin: "http://10.42.0.1" },
+      },
+      "/api": "http://localhost:8000",
+    },
   },
   preview: {
     // `npm run preview` takes the proxy of `server` (`preview.proxy` defaults to `server.proxy`): by hand, it sends `/api` to

@@ -20,7 +20,7 @@ ENCODER_START_TIMEOUT_S = 10.0
 
 def _state(camera: ComponentStatus) -> SimulationState:
     """A simulated state with the given camera."""
-    return SimulationState(boot_id="a" * 32, boot_monotonic_s=0.0, camera=camera, network=ComponentStatus.OK)
+    return SimulationState(boot_id="a" * 32, boot_monotonic_s=0.0, camera=camera)
 
 
 def _encoder(pid_file: Path, *, ignore_sigterm: bool = False, exit_when: Path | None = None) -> list[str]:

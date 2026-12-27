@@ -7,9 +7,16 @@ from marmotte.settings import get_config_value
 from marmotte.settings import to_bool
 from marmotte.settings.project.data import DATA_DIR
 
+SYSTEM_RUN_DIR = Path("/run/marmotte")
+"""Run folder of the Pi, in RAM, created at each boot by systemd-tmpfiles (``system/marmotte``): shared by the services
+and the programs launched by hand."""
+
 
 def _default_run_dir() -> str:
-    """The "marmotte" folder of the user's runtime folder (in RAM on Linux), else "run" in the data folder."""
+    """The system run folder if it exists, else "marmotte" in the user's runtime folder (in RAM on Linux), else "run"
+    in the data folder."""
+    if SYSTEM_RUN_DIR.is_dir():
+        return str(SYSTEM_RUN_DIR)
     xdg_runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
     return str(Path(xdg_runtime_dir) / "marmotte") if xdg_runtime_dir.strip() else str(DATA_DIR / "run")
 

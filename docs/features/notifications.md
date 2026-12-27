@@ -12,7 +12,7 @@ Le service de notifications est un intermédiaire de plus sur le chemin d'un ple
 
 Les textes sont écrits par le Pi : l'iPhone affiche un message Web Push **déclaratif** sans exécuter le code de l'app (D98). C'est pourquoi `.claude/rules/api.md` fait une exception à « les textes montrés aux parents viennent de l'app ». Le détail de la conception est dans `docs/plans/2026-11-26-lot-3-notifications-design.md` ; la spec de référence est la § 8.3 de `docs/technique/choix-techniques-et-architecture.md`.
 
-Ce que le lot 3 ne fait pas : l'appairage des téléphones (lot 8), l'affichage dans l'app et la grosse alerte sans destinataire valide (lot 6), les services systemd (lot 11). L'API des destinataires et la règle « au moins un en service » sont au lot 4 (`marmotte/phones/`, `docs/features/modes-et-etat.md`), qui met aussi en file les messages de mode et du micro. L'API de ce module n'était pas protégée avant le lot 8.
+Ce que le lot 3 ne fait pas : l'appairage des téléphones (lot 8), l'affichage dans l'app et la grosse alerte sans destinataire valide (lot 6), les services systemd (faits au lot 9 : `marmotte-notifications` et `marmotte-detection`). L'API des destinataires et la règle « au moins un en service » sont au lot 4 (`marmotte/phones/`, `docs/features/modes-et-etat.md`), qui met aussi en file les messages de mode et du micro. L'API de ce module n'était pas protégée avant le lot 8.
 
 *Amendé le 2026-12-24 (lot 8)* : les appareils sont appairés (`docs/features/appairage.md`) : l'API demande la clé d'appareil, un abonnement se rattache à l'appareil qui appelle, et le service supprime à sa purge les appareils retirés. La détection et l'envoi ne passent pas par l'authentification.
 
@@ -288,7 +288,7 @@ La page de test (`MARMOTTE_PUSH_TEST_PAGE=true`) est servie hors de l'API : `/pu
 - **`/push-test/`** : un appareil n'a qu'un abonnement ; celui de la page remplace celui de l'app, que l'app rétablit à sa prochaine ouverture. Le champ `help_text` de `Notification.navigate_path` cite encore `/push-test/` (entrée 28 du backlog).
 - **Appareils d'avant le lot 8** : supprimés par la migration ; chaque appareil est à appairer.
 - **Le filet suit les alertes de son processus** : après un redémarrage de la détection, celles déjà écrites ne dépendent plus que du service. Une alerte envoyée par le dernier recours n'a aucune ligne en base.
-- **Délai d'arrêt** : `close()` borne l'attente à 15 s, mais attend ensuite ses fils ; le délai d'arrêt de systemd (lot 11) devra en tenir compte.
+- **Délai d'arrêt** : `close()` borne l'attente à 15 s, mais attend ensuite ses fils ; les unités systemd (lot 9) gardent le délai d'arrêt par défaut, 90 s, au-dessus de ce pire cas.
 - **Un envoi lent retarde le tour suivant du service** (jusqu'à 8 s au total, connexion et réponse ensemble, DNS excepté ; un peu plus si le push service distille ses octets, voir « L'envoi ») ; le filet envoie alors les alertes.
 
 ## Tests & Vérification

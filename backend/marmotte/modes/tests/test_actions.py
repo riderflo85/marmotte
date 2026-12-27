@@ -151,6 +151,16 @@ class TestLaunchSieste:
         assert refusal.value.code is RefusalCode.MIC_NOT_OK
         _assert_nothing_changed(before)
 
+    def test_refused_on_the_setup_wifi(self) -> None:
+        """No alert would leave the setup Wi-Fi: the Sieste is refused, before the micro is looked at."""
+        # GIVEN
+        before = set_mode_state()
+        # WHEN / THEN
+        with pytest.raises(ActionRefused) as refusal:
+            launch_sieste(BOOT, MicStatus.SILENT, setup_open=True, now=NOW)
+        assert refusal.value.code is RefusalCode.SETUP_NETWORK
+        _assert_nothing_changed(before)
+
     def test_refused_without_recipient(self) -> None:
         """Without a phone that receives the alerts, the Sieste is refused."""
         # GIVEN

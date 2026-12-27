@@ -371,6 +371,8 @@ Aucun enregistrement d'image ni de son n'est stocké (D6).
 2. **Réseaux Wi-Fi connus**, retenus par NetworkManager (P3).
 3. Si rien ne répond **au démarrage** au bout d'environ **45 secondes**, le Pi ouvre son **réseau de configuration** (P48). Une coupure en cours de sieste ne l'ouvre pas : le Pi retente ses réseaux connus.
 
+*Amendé le 2026-12-26 (lot 9)* : le Pi alterne ensuite entre son Wi-Fi et la recherche des réseaux connus (la première phrase de P48 est amendée) ; le câble qui a internet éteint le Wi-Fi ; qui le remplace et quand : `docs/features/reseau.md`. Code écrit, pas encore essayé sur le Pi. *Amendé le 2026-12-27* : sur le Pi, le câble qui éteint le Wi-Fi est vu ; l'alternance avec la recherche n'est pas essayée.
+
 ### 10.2 Réseau de configuration
 
 - Point d'accès créé par NetworkManager en mode « partagé », protégé par un **mot de passe propre au boîtier**, imprimé sur l'étiquette (P49).
@@ -378,9 +380,13 @@ Aucun enregistrement d'image ni de son n'est stocké (D6).
 - **L'app fonctionne aussi** sur ce réseau (P50) : le DNS du Pi répond au nom public par l'adresse du Pi, et le certificat reste valide sans internet. Un téléphone déjà appairé peut donc choisir le Wi-Fi depuis l'app.
 - **Filet de sécurité** : l'étiquette (P47) donne un QR code pour rejoindre le réseau et l'adresse de la page, à ouvrir à la main.
 
+*Amendé le 2026-12-26 (lot 9, construit et essayé en simulation)* : une tâche de `marmotte-web` (module `network`) pilote NetworkManager ; la page est une seconde entrée Vite (`wifi.html`), que nginx sert en HTTP sur `10.42.0.1`, et le pare-feu isole ce Wi-Fi du reste de la maison. *Amendé le 2026-12-27* : la version `nmcli`, la création du Wi-Fi de configuration, le DNS qui répond à tous les noms et la règle polkit de NetworkManager sont écrits, mais n'ont jamais tourné sur le Pi (essais à la main seulement). *Amendé le 2026-12-27, après la tâche 14* : ils ont tourné sur le Pi ; livrable essayé en partie (`docs/plans/resultats-tests-prealables.md`, « Lot 9 »).
+
 ### 10.3 Réseaux ajoutés à l'avance (P46)
 
 Depuis l'app, à la maison, on enregistre le Wi-Fi des grands-parents et le **partage de connexion de chaque téléphone**. Sur place, il suffit de brancher. L'app liste les réseaux connus et permet d'en supprimer. **À vérifier** : un partage de connexion d'iPhone déjà connu est-il retrouvé sans ouvrir l'écran « Partage de connexion » ?
+
+*Amendé le 2026-12-26 (lot 9)* : l'app enregistre sans essayer ; le mot de passe reste dans NetworkManager, rien en base. L'essai du partage de connexion d'iPhone reste à faire avec ce code, qui n'a jamais tourné sur le Pi. *Amendé le 2026-12-27* : essayé sur le Pi ; le partage allumé pendant le Wi-Fi de configuration n'a pas été rejoint. À refaire.
 
 ---
 
@@ -415,6 +421,8 @@ L'explication pas à pas de ce mécanisme est au § 10.7 des notes (« Option A 
 - À l'appairage, le Pi crée une **clé d'appareil** aléatoire et longue, déposée dans un cookie **`HttpOnly`, `Secure`, `SameSite=Strict`, persistant** (ex. un an, prolongé à chaque usage). Le Pi n'en garde qu'une **empreinte** (D67).
 - Cette clé protège l'**API**, le **temps réel** et le **relais WebRTC**. Restent publics : les fichiers de l'app (sans secret), la page du portail captif (sur le réseau de configuration seulement) et l'appairage (limité contre les essais en série).
 - Raisons propres à l'iPhone : l'app installée a un stockage **séparé de Safari**, et Safari efface au bout de 7 jours ce qu'écrit le JavaScript, mais pas un cookie `HttpOnly` posé par le serveur. **L'appairage se fait donc dans l'app installée.** Un bug d'iOS 17 efface parfois les cookies de session : d'où un cookie **persistant**. Comportement **à tester sur la durée**.
+
+*Amendé le 2026-12-26 (lot 9)* : les quatre routes de la page de configuration (`/api/setup-wifi*`) sont publiques, mais ne répondent que sur le Wi-Fi de configuration (en-tête posé par nginx, origine de la page pour les écritures). *Amendé le 2026-12-27* : la page marche sur le Pi ; les refus ailleurs n'y sont pas essayés.
 
 ### 12.2 Accepter un téléphone (D68)
 
@@ -574,6 +582,8 @@ sequenceDiagram
 4. Le babyphone passe en **Sieste**.
    *Amendé le 2026-11-30 (D101)* : après le compte à rebours lancé par le parent, ou tout de suite en **Surveillance silencieuse** si c'est le mode choisi.
 5. Si aucun réseau n'est trouvé en ~45 s, il ouvre son réseau de configuration (§ 10.2).
+
+   *Amendé le 2026-12-26 (lot 9)* : la page de configuration permet de choisir le réseau du lieu ; l'appairage se fait ensuite, sur ce réseau. *Amendé le 2026-12-27* : le choix du réseau est essayé sur le Pi, pas l'appairage qui suit.
 
 ---
 

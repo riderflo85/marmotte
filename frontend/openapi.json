@@ -58,6 +58,48 @@
         "title": "CertificateOut",
         "type": "object"
       },
+      "ChooseNetworkIn": {
+        "properties": {
+          "hidden": {
+            "default": false,
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "ssid": {
+            "title": "Ssid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ssid"
+        ],
+        "title": "ChooseNetworkIn",
+        "type": "object"
+      },
+      "ChosenOut": {
+        "properties": {
+          "joining": {
+            "title": "Joining",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "joining"
+        ],
+        "title": "ChosenOut",
+        "type": "object"
+      },
       "ComponentStatus": {
         "description": "State of a part of the babyphone that the web service cannot see for itself (camera, network).",
         "enum": [
@@ -257,6 +299,23 @@
         "title": "InvitationOut",
         "type": "object"
       },
+      "JoinFailureOut": {
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/JoinReason"
+          },
+          "ssid": {
+            "title": "Ssid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ssid",
+          "reason"
+        ],
+        "title": "JoinFailureOut",
+        "type": "object"
+      },
       "JoinNestIn": {
         "properties": {
           "device_name": {
@@ -293,6 +352,18 @@
         ],
         "title": "JoinNestIn",
         "type": "object"
+      },
+      "JoinReason": {
+        "description": "Why a network chosen by a parent could not be used.",
+        "enum": [
+          "wrong_password",
+          "not_found",
+          "no_address",
+          "no_internet",
+          "failed"
+        ],
+        "title": "JoinReason",
+        "type": "string"
       },
       "LiveOfferIn": {
         "properties": {
@@ -410,6 +481,79 @@
         "title": "Mode",
         "type": "string"
       },
+      "NearbyNetworkOut": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "has_5ghz": {
+            "title": "Has 5Ghz",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WifiKind"
+          },
+          "rate": {
+            "title": "Rate",
+            "type": "string"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          },
+          "security": {
+            "title": "Security",
+            "type": "string"
+          },
+          "signal": {
+            "title": "Signal",
+            "type": "integer"
+          },
+          "ssid": {
+            "title": "Ssid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ssid",
+          "signal",
+          "has_5ghz",
+          "channel",
+          "rate",
+          "security",
+          "kind",
+          "saved"
+        ],
+        "title": "NearbyNetworkOut",
+        "type": "object"
+      },
+      "NearbyOut": {
+        "properties": {
+          "networks": {
+            "items": {
+              "$ref": "#/components/schemas/NearbyNetworkOut"
+            },
+            "title": "Networks",
+            "type": "array"
+          },
+          "scanning": {
+            "title": "Scanning",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "networks",
+          "scanning"
+        ],
+        "title": "NearbyOut",
+        "type": "object"
+      },
       "NestOut": {
         "properties": {
           "is_admin": {
@@ -492,16 +636,98 @@
         "title": "NestPatchIn",
         "type": "object"
       },
+      "NetworkLink": {
+        "description": "How the babyphone is reached on the network.",
+        "enum": [
+          "ethernet",
+          "wifi",
+          "setup",
+          "none"
+        ],
+        "title": "NetworkLink",
+        "type": "string"
+      },
       "NetworkOut": {
         "properties": {
+          "band": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WifiBand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link": {
+            "$ref": "#/components/schemas/NetworkLink"
+          },
+          "ssid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssid"
+          },
           "status": {
             "$ref": "#/components/schemas/ComponentStatus"
           }
         },
         "required": [
-          "status"
+          "status",
+          "link",
+          "ssid",
+          "band"
         ],
         "title": "NetworkOut",
+        "type": "object"
+      },
+      "NetworksOut": {
+        "properties": {
+          "joining": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Joining"
+          },
+          "last_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JoinFailureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved": {
+            "items": {
+              "$ref": "#/components/schemas/SavedNetworkOut"
+            },
+            "title": "Saved",
+            "type": "array"
+          },
+          "setup_open": {
+            "title": "Setup Open",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved",
+          "setup_open",
+          "joining",
+          "last_failure"
+        ],
+        "title": "NetworksOut",
         "type": "object"
       },
       "PairedOut": {
@@ -527,10 +753,15 @@
           "nest_exists": {
             "title": "Nest Exists",
             "type": "boolean"
+          },
+          "setup_open": {
+            "title": "Setup Open",
+            "type": "boolean"
           }
         },
         "required": [
-          "nest_exists"
+          "nest_exists",
+          "setup_open"
         ],
         "title": "PairingOut",
         "type": "object"
@@ -814,10 +1045,39 @@
           "nest_full",
           "name_taken",
           "last_admin_device",
-          "wrong_security_code"
+          "wrong_security_code",
+          "setup_network",
+          "network_in_use",
+          "network_known",
+          "network_busy",
+          "network_unavailable",
+          "setup_wifi_closed"
         ],
         "title": "RefusalCode",
         "type": "string"
+      },
+      "SavedNetworkOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "in_use": {
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "ssid": {
+            "title": "Ssid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ssid",
+          "in_use"
+        ],
+        "title": "SavedNetworkOut",
+        "type": "object"
       },
       "Sensitivity": {
         "description": "Detection sensitivity chosen in the app.",
@@ -838,6 +1098,68 @@
         ],
         "title": "Service",
         "type": "string"
+      },
+      "SetupWifiOut": {
+        "properties": {
+          "app_url": {
+            "title": "App Url",
+            "type": "string"
+          },
+          "certificate_ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certificate Ends At"
+          },
+          "joining": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Joining"
+          },
+          "last_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JoinFailureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "networks": {
+            "items": {
+              "$ref": "#/components/schemas/NearbyNetworkOut"
+            },
+            "title": "Networks",
+            "type": "array"
+          },
+          "scanning": {
+            "title": "Scanning",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "networks",
+          "scanning",
+          "joining",
+          "last_failure",
+          "app_url",
+          "certificate_ends_at"
+        ],
+        "title": "SetupWifiOut",
+        "type": "object"
       },
       "SiesteIn": {
         "properties": {
@@ -1036,6 +1358,25 @@
         ],
         "title": "VapidKeyOut",
         "type": "object"
+      },
+      "WifiBand": {
+        "description": "Radio band of a Wi-Fi network, in GHz.",
+        "enum": [
+          "2.4",
+          "5"
+        ],
+        "title": "WifiBand",
+        "type": "string"
+      },
+      "WifiKind": {
+        "description": "What joining a network takes.",
+        "enum": [
+          "open",
+          "password",
+          "unsupported"
+        ],
+        "title": "WifiKind",
+        "type": "string"
       }
     },
     "securitySchemes": {
@@ -1260,7 +1601,7 @@
     },
     "/api/modes/sieste": {
       "post": {
-        "description": "Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not\nworking, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).",
+        "description": "Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.\n\nRefused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the setup Wi-Fi\nis open, when the micro is not working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds\nis refused (422).",
         "operationId": "post_sieste",
         "parameters": [],
         "requestBody": {
@@ -1526,6 +1867,331 @@
         ]
       }
     },
+    "/api/networks": {
+      "get": {
+        "description": "Give the saved networks, the one in use first then by name, and what became of the last choice.",
+        "operationId": "get_networks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworksOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Get Networks",
+        "tags": [
+          "network"
+        ]
+      },
+      "post": {
+        "description": "Join the network when the setup Wi-Fi is open (the answer comes first), else save it without trying it.",
+        "operationId": "post_network",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseNetworkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChosenOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Post Network",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/api/networks/nearby": {
+      "get": {
+        "description": "Give the networks of the last search, without starting one.",
+        "operationId": "get_nearby_networks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearbyOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Get Nearby Networks",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/api/networks/scan": {
+      "post": {
+        "description": "Start a search and answer at once: it lasts longer than the app waits.",
+        "operationId": "post_network_scan",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Post Network Scan",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/api/networks/touch": {
+      "post": {
+        "description": "Note that a parent just touched the screen of the networks.",
+        "operationId": "post_network_touch",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Post Network Touch",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/api/networks/{network_id}/remove": {
+      "post": {
+        "description": "Delete a saved network; refused (409, ``network_in_use``) for the one the babyphone is on.",
+        "operationId": "post_network_removal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "network_id",
+            "required": true,
+            "schema": {
+              "title": "Network Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Post Network Removal",
+        "tags": [
+          "network"
+        ]
+      }
+    },
     "/api/notifications/subscriptions": {
       "post": {
         "description": "Register the push subscription of the calling device (201), or refresh the one it already has (200).\n\nThe endpoint must be the address of a known push service and the keys must be usable to encrypt a message (422\notherwise); the answer never repeats the endpoint, since it identifies the device.",
@@ -1632,7 +2298,7 @@
     },
     "/api/pairing": {
       "get": {
-        "description": "Say whether a nest exists, and nothing else about it.",
+        "description": "Say whether a nest exists, and nothing else about it, and whether the setup Wi-Fi is open.",
         "operationId": "get_pairing",
         "parameters": [],
         "responses": {
@@ -2126,6 +2792,194 @@
         "summary": "Patch Preferences",
         "tags": [
           "preferences"
+        ]
+      }
+    },
+    "/api/setup-wifi": {
+      "get": {
+        "description": "Give what the setup page shows: nothing about the nest, the devices or the networks out of range.",
+        "operationId": "get_setup_wifi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupWifiOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Setup Wifi",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/api/setup-wifi/join": {
+      "post": {
+        "description": "Join the chosen network: the answer comes first, then the setup Wi-Fi closes.",
+        "operationId": "post_setup_wifi_join",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseNetworkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChosenOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Setup Wifi Join",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/api/setup-wifi/scan": {
+      "post": {
+        "description": "Start a search and answer at once; the setup Wi-Fi stays open meanwhile.",
+        "operationId": "post_setup_wifi_scan",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Setup Wifi Scan",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/api/setup-wifi/touch": {
+      "post": {
+        "description": "Note that a parent just touched the setup page.",
+        "operationId": "post_setup_wifi_touch",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Setup Wifi Touch",
+        "tags": [
+          "network"
         ]
       }
     },

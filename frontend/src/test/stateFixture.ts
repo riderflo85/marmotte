@@ -1,4 +1,4 @@
-import type { NestOut, PhoneOut, PreferencesOut, StateOut } from "../api/generated";
+import type { NestOut, NetworksOut, PhoneOut, PreferencesOut, StateOut } from "../api/generated";
 
 /**
  * `T` with every field optional, down to the fields of the objects inside it. An array is given whole: its elements are
@@ -20,7 +20,7 @@ function setupState(): StateOut {
     camera: { status: "ok", day_night: "day", failure_accepted: false },
     mic: { status: "ok", level_db: -50 },
     mic_test: { state: "idle", remaining_s: null },
-    network: { status: "ok" },
+    network: { status: "ok", link: "ethernet", ssid: null, band: null },
     certificate: { expires_in_days: 60, renewal_late: false },
     recipients: [],
     sieste_blocked_by: [],
@@ -96,4 +96,9 @@ export function makePreferences(overrides: Partial<PreferencesOut> = {}): Prefer
     countdown_s: 45,
     ...overrides,
   };
+}
+
+/** The networks of a babyphone that saved none (`GET /api/networks`), `overrides` change what the test needs. */
+export function makeNetworks(overrides: Partial<NetworksOut> = {}): NetworksOut {
+  return { saved: [], setup_open: false, joining: null, last_failure: null, ...overrides };
 }

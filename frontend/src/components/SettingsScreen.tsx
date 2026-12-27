@@ -28,6 +28,7 @@ import {
   parseWholeSeconds,
 } from "../state/preferenceBounds.ts";
 import { NestSettings } from "./nest/NestSettings.tsx";
+import { NetworkSettings } from "./network/NetworkSettings.tsx";
 import { NotificationsPanel } from "./NotificationsPanel.tsx";
 import styles from "./SettingsScreen.module.css";
 import { Switch } from "./Switch.tsx";
@@ -409,6 +410,7 @@ export function SettingsScreen({ platform, env }: SettingsScreenProps) {
       <Section title="Babyphone">
         <BabyphoneSettings />
       </Section>
+      <NetworkSettings />
       <NestSettings />
       <Section title="Cet appareil">
         <DeviceNameSetting env={pushEnv} savedName={name} onSaved={setName} />

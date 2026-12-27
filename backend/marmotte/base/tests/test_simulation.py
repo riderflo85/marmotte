@@ -13,12 +13,13 @@ from marmotte.common.simulation import write_simulation
 
 class TestSimulation:
     def test_creates_a_default_state(self, tmp_path: Path) -> None:
-        """Without a file, a state is created and kept: new boot now, camera and network ok."""
+        """Without a file, a state is created and kept: new boot now, camera ok, cable online, home Wi-Fi saved."""
         # WHEN
         state = read_simulation(tmp_path)
         # THEN
         assert state.camera is ComponentStatus.OK
-        assert state.network is ComponentStatus.OK
+        assert (state.cable, state.home_wifi, state.setup_phones) == ("online", True, 0)
+        assert state.saved_wifi == ("Maison",)
         assert len(state.boot_id) == 32
         assert (tmp_path / SIMULATION_FILE_NAME).is_file()
         assert read_simulation(tmp_path) == state
@@ -30,8 +31,11 @@ class TestSimulation:
             boot_id="a" * 32,
             boot_monotonic_s=12.5,
             camera=ComponentStatus.FAILED,
-            network=ComponentStatus.UNKNOWN,
             certificate_days=7,
+            cable="unplugged",
+            home_wifi=False,
+            setup_phones=1,
+            saved_wifi=("Maison", "Café"),
         )
         # WHEN
         write_simulation(tmp_path, state)
@@ -39,11 +43,9 @@ class TestSimulation:
         assert read_simulation(tmp_path) == state
 
     def test_new_boot_changes_id_and_instant(self) -> None:
-        """A new boot has another identifier and a later instant, and keeps the camera and the network."""
+        """A new boot has another identifier and a later instant, and keeps the rest."""
         # GIVEN
-        state = SimulationState(
-            boot_id="a" * 32, boot_monotonic_s=0.0, camera=ComponentStatus.FAILED, network=ComponentStatus.OK
-        )
+        state = SimulationState(boot_id="a" * 32, boot_monotonic_s=0.0, camera=ComponentStatus.FAILED, cable="offline")
         # WHEN
         rebooted = new_boot(state)
         # THEN
@@ -90,10 +92,23 @@ class TestSimulation:
             boot_id="x",
             boot_monotonic_s=1.5,
             camera=ComponentStatus.FAILED,
-            network=ComponentStatus.OK,
             certificate_days=None,
         )
         assert '"boot_id": "x"' in path.read_text(encoding="utf-8")
+
+    def test_wrong_network_values_keep_the_boot(self, tmp_path: Path) -> None:
+        """A wrong value of a network field gives its default, without starting the simulated boot again."""
+        # GIVEN
+        path = tmp_path / SIMULATION_FILE_NAME
+        path.write_text(
+            '{"boot_id": "x", "boot_monotonic_s": 1.5, "camera": "ok", "cable": "cut", "home_wifi": "no",'
+            ' "setup_phones": "two", "saved_wifi": "Maison"}',
+            encoding="utf-8",
+        )
+        # WHEN
+        state = read_simulation(tmp_path)
+        # THEN
+        assert state == SimulationState(boot_id="x", boot_monotonic_s=1.5, camera=ComponentStatus.OK)
 
     @pytest.mark.parametrize(
         ("field", "expected"),

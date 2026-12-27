@@ -43,7 +43,7 @@ class TestSimulateCommand:
         assert err == ""
 
     def test_camera_failed(self, settings: Settings) -> None:
-        """The "camera failed" command breaks the simulated camera and leaves the network alone."""
+        """The "camera failed" command breaks the simulated camera and leaves the cable alone."""
         # GIVEN
         settings.SIMULATION = True
         # WHEN
@@ -51,23 +51,45 @@ class TestSimulateCommand:
         # THEN
         state = read_simulation(_run_dir(settings))
         assert state.camera is ComponentStatus.FAILED
-        assert state.network is ComponentStatus.OK
+        assert state.cable == "online"
 
-    def test_network_failed_then_ok(self, settings: Settings) -> None:
-        """The "network failed" command breaks the simulated network, "network ok" repairs it."""
+    @pytest.mark.parametrize("cable", ["offline", "unplugged", "online"])
+    def test_cable(self, settings: Settings, cable: str) -> None:
+        """The "cable" command sets the state of the simulated cable."""
         # GIVEN
         settings.SIMULATION = True
         # WHEN
-        _simulate("network", "failed")
-        broken = read_simulation(_run_dir(settings)).network
-        _simulate("network", "ok")
-        repaired = read_simulation(_run_dir(settings)).network
+        out, _err = _simulate("cable", cable)
         # THEN
-        assert broken is ComponentStatus.FAILED
-        assert repaired is ComponentStatus.OK
+        assert read_simulation(_run_dir(settings)).cable == cable
+        assert out.strip() == f"cable: {cable}"
+
+    def test_home_wifi(self, settings: Settings) -> None:
+        """The "home-wifi" command removes the simulated home network, or brings it back."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        _simulate("home-wifi", "off")
+        away = read_simulation(_run_dir(settings)).home_wifi
+        _simulate("home-wifi", "on")
+        # THEN
+        assert away is False
+        assert read_simulation(_run_dir(settings)).home_wifi is True
+
+    def test_setup_phone(self, settings: Settings) -> None:
+        """The "setup-phone" command connects a phone to the simulated setup Wi-Fi, or disconnects it."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        _simulate("setup-phone", "on")
+        connected = read_simulation(_run_dir(settings)).setup_phones
+        _simulate("setup-phone", "off")
+        # THEN
+        assert connected == 1
+        assert read_simulation(_run_dir(settings)).setup_phones == 0
 
     def test_show_prints_the_state(self, settings: Settings) -> None:
-        """The "show" command prints the boot identifier, the time since the boot, the camera and the network."""
+        """The "show" command prints the boot, the uptime, the camera and the network values."""
         # GIVEN: a boot that started 42 s ago, and a broken camera.
         settings.SIMULATION = True
         write_simulation(
@@ -76,7 +98,7 @@ class TestSimulateCommand:
                 boot_id="d" * 32,
                 boot_monotonic_s=time.monotonic() - 42.0,
                 camera=ComponentStatus.FAILED,
-                network=ComponentStatus.OK,
+                saved_wifi=("Maison", "Café"),
             ),
         )
         # WHEN
@@ -87,7 +109,10 @@ class TestSimulateCommand:
         assert 42 <= int(uptime.group(1)) <= 60
         assert f"boot: {'d' * 32}" in out
         assert "camera: failed" in out
-        assert "network: ok" in out
+        assert "cable: online" in out
+        assert "home wifi: on" in out
+        assert "setup phone: off" in out
+        assert "saved wifi: Maison, Café" in out
         assert err == ""
 
     def test_warns_when_simulation_is_off(self, settings: Settings) -> None:

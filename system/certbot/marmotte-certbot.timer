@@ -5,6 +5,8 @@ Description=Essai de renouvellement au démarrage, puis deux fois par jour
 [Timer]
 OnBootSec=2min
 OnUnitActiveSec=12h
+# Le Pi perd l'heure éteint : un nouvel essai quand l'horloge est remise à l'heure.
+OnClockChange=yes
 
 [Install]
 WantedBy=timers.target

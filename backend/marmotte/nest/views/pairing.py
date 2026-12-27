@@ -6,6 +6,7 @@ from ninja import Router
 from ninja import Status
 
 from marmotte.base.schemas import ErrorOut
+from marmotte.common.enums import NetworkLink
 from marmotte.common.enums import RefusalCode
 from marmotte.nest.models import Nest
 from marmotte.nest.schemas import CreateNestIn
@@ -21,6 +22,7 @@ from marmotte.nest.utils.pairing import create_nest
 from marmotte.nest.utils.pairing import join_nest
 from marmotte.nest.utils.pairing import recover_admin
 from marmotte.phones.models import Phone
+from marmotte.status.runtime import get_runtime
 
 router = Router(tags=["nest"])
 
@@ -30,8 +32,9 @@ ENTRY_RESPONSES = {201: PairedOut, 409: ErrorOut, 429: ErrorOut}
 
 @router.get("", auth=None, response=PairingOut)
 def get_pairing(request: HttpRequest) -> PairingOut:
-    """Say whether a nest exists, and nothing else about it."""
-    return PairingOut(nest_exists=Nest.current() is not None)
+    """Say whether a nest exists, and nothing else about it, and whether the setup Wi-Fi is open."""
+    setup_open = get_runtime().network.status().link == NetworkLink.SETUP
+    return PairingOut(nest_exists=Nest.current() is not None, setup_open=setup_open)
 
 
 @router.post("/nest", auth=PublicSameOrigin(), response=ENTRY_RESPONSES)

@@ -20,6 +20,7 @@ import { RecoverForm } from "./RecoverForm.tsx";
 function useNestExists() {
   const [nest, setNest] = useState<{ exists: boolean | null; appeared: boolean }>({ exists: null, appeared: false });
   const [failed, setFailed] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const asked = useRef(0);
   const setExists = useCallback((exists: boolean): void => {
     setNest((before) => ({ exists, appeared: exists && (before.appeared || before.exists === false) }));
@@ -31,6 +32,7 @@ function useNestExists() {
         if (mine === asked.current) {
           setFailed(false);
           setExists(data.nest_exists);
+          setSetupOpen(data.setup_open);
         }
       },
       // Shown only while nothing is known yet.
@@ -51,7 +53,7 @@ function useNestExists() {
     setFailed(false);
     reread();
   };
-  return { ...nest, failed, retry, reread, setExists };
+  return { ...nest, setupOpen, failed, retry, reread, setExists };
 }
 
 type PairingStepProps = {
@@ -69,7 +71,7 @@ type PairingStepProps = {
 
 /** The pairing of the device: create the nest when there is none, join it, or come back as super admin. */
 export function PairingStep({ platform, storage, onPaired, onInstall }: PairingStepProps) {
-  const { exists, appeared, failed, retry, reread, setExists } = useNestExists();
+  const { exists, appeared, setupOpen, failed, retry, reread, setExists } = useNestExists();
   /** A request is being sent: the form stays, its answer must not be lost. */
   const [busy, setBusy] = useState(false);
   const [recovering, setRecovering] = useState(false);
@@ -112,6 +114,25 @@ export function PairingStep({ platform, storage, onPaired, onInstall }: PairingS
   }
   if (exists === null) {
     return <p role="status">Recherche du babyphone…</p>;
+  }
+  // On the Wi-Fi of the babyphone, the network of the place comes first (the page is served there, in HTTP).
+  if (setupOpen) {
+    return (
+      <>
+        <StepTitle key="setup-wifi">Choisis d'abord le Wi-Fi du lieu</StepTitle>
+        <p>Le babyphone est sur son propre Wi-Fi. Reviens ensuite ici pour l'appairage.</p>
+        {failed && <p role="alert">Le babyphone ne répond pas.</p>}
+        <div className={styles.actions}>
+          <a className={styles.primaryLink} href="http://10.42.0.1/">
+            Choisir le Wi-Fi
+          </a>
+          {/* The reading on coming back may be too early: the babyphone takes about 2 minutes to join. */}
+          <button type="button" className={styles.secondary} onClick={retry}>
+            Réessayer
+          </button>
+        </div>
+      </>
+    );
   }
   // Creating the nest and coming back as super admin need the installed app on a phone or a tablet.
   if ((!exists || recovering) && mustInstallToOwn(platform)) {

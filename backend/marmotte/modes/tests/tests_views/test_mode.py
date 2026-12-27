@@ -5,6 +5,8 @@ from django.test import Client
 from django.utils import timezone
 from pytest_django import Settings
 
+from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import NetworkLink
 from marmotte.common.enums import NotificationKind
 from marmotte.common.enums import Service
 from marmotte.modes.models import ModeState
@@ -15,6 +17,7 @@ from marmotte.notifications.tests.factories import make_phone
 from marmotte.phones.models import Phone
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.tests.fakes import UPTIME_S
+from marmotte.status.tests.fakes import FakeProbe
 from marmotte.status.tests.fakes import install_runtime
 from marmotte.status.tests.fakes import make_live
 from marmotte.status.tests.fakes import write_live
@@ -168,6 +171,17 @@ class TestModeViews:
     def test_silent_does_not_need_the_micro(self, phone_client: Client, runtime: WebRuntime, recipient: Phone) -> None:
         """The silent watch is launched without the detection: it does not depend on the micro."""
         # GIVEN
+        set_mode_state()
+        # WHEN
+        response = phone_client.post("/api/modes/silent")
+        # THEN
+        assert response.status_code == 200
+        assert response.json()["mode"] == "silent"
+
+    def test_silent_watch_is_allowed_on_the_setup_wifi(self, phone_client: Client, recipient: Phone) -> None:
+        """The setup Wi-Fi refuses the Sieste only: the silent watch is launched."""
+        # GIVEN
+        install_runtime(network=FakeProbe(ComponentStatus.FAILED, link=NetworkLink.SETUP))
         set_mode_state()
         # WHEN
         response = phone_client.post("/api/modes/silent")

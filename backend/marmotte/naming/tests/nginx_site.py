@@ -43,6 +43,12 @@ SERVER_NAME = "marmotte.example"
 INDEX_HTML = "<!doctype html><title>Marmotte</title>"
 """Content of the ``index.html`` of the trial build."""
 
+WIFI_HTML = "<!doctype html><title>Wi-Fi</title>"
+"""Content of the ``wifi.html`` of the trial build: the setup page."""
+
+SETUP_ADDRESS = "10.42.0.1"
+"""The address of the Pi on its setup Wi-Fi: the one that nginx.conf serves the setup page on."""
+
 OUTSIDE_TEXT = "not for the app"
 """Content of a file next to the trial build, which nginx must never give."""
 
@@ -270,12 +276,13 @@ def _write_certificate(folder: Path) -> None:
 
 
 def _write_build(dist: Path) -> None:
-    """Write a trial build as big as the real one (36 files): the page, a service worker, a manifest, hashed assets.
+    """Write a trial build as big as the real one (37 files): two pages, a service worker, a manifest, hashed assets.
 
     A file of the real build is asked for once at the first visit of a device: a limit that counted them would show.
     """
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text(INDEX_HTML)
+    (dist / "wifi.html").write_text(WIFI_HTML)
     (dist / "sw.js").write_text("self.skipWaiting();")
     (dist / "manifest.webmanifest").write_text('{"name": "Marmotte"}')
     for number in range(32):
@@ -355,8 +362,10 @@ def _wait_for_ports(nginx: subprocess.Popen[bytes], ports: list[int], folder: Pa
 
 
 @contextmanager
-def running_nginx(folder: Path) -> Generator[Site]:
+def running_nginx(folder: Path, *, setup_wifi: bool = False) -> Generator[Site]:
     """Run the ``nginx.conf`` of the repository in the empty folder ``folder``, with a fake web; stop all when done.
+
+    With ``setup_wifi``, the address that the site listens on here is taken for the one of the setup Wi-Fi.
 
     Meant for a normal user: the ``user`` line is removed, so run as root the workers would become ``nobody`` and could
     not read the folder of the test (a private folder of pytest). The CI and the Pi run the tests as a normal user.
@@ -369,7 +378,11 @@ def running_nginx(folder: Path) -> Generator[Site]:
     _write_certificate(folder / "certificate")
     http_port, https_port = _free_ports(2)
     conf = folder / "nginx.conf"
-    conf.write_text(fill_conf(NGINX_CONF.read_text(), folder, http_port, https_port, web.port))
+    text = fill_conf(NGINX_CONF.read_text(), folder, http_port, https_port, web.port)
+    if setup_wifi:
+        # Only the line of the `map` (with its indent): the expected `Host` and the redirect keep the real address.
+        text = _replace(text, f"    {SETUP_ADDRESS} 1;", "    127.0.0.1 1;")
+    conf.write_text(text)
     # In the foreground, so that stopping it is a signal to this process. `-e`: the error log before the file is read.
     nginx = subprocess.Popen(
         [program, "-p", str(folder), "-e", str(folder / "error.log"), "-c", str(conf), "-g", "daemon off;"],

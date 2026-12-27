@@ -57,18 +57,40 @@ go2rtc:
     exec "$bin" -config "$config"
 
 # Arguments dans l'ordre : `just deploy <hôte> <clé ssh>`. Une clé absente est ignorée (avec un avertissement) : ssh essaie alors ses clés habituelles.
-# Construit l'app et l'envoie, puis envoie le back sur le Pi de dev (sans le .env ni le modèle YAMNet du PC), installe ses dépendances, applique les migrations et affiche la version
+# Construit l'app et l'envoie, puis envoie le back sur le Pi de dev (sans le .env ni le modèle YAMNet du PC), services arrêtés, installe ses dépendances, applique les migrations, affiche la version et relance les services
 deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     #!/usr/bin/env bash
     set -euo pipefail
-    # nginx sert l'app depuis /srv/marmotte/frontend, un dossier de fichiers ordinaires (nginx refuse les liens symboliques), créé par `just prepare-pi` : on s'arrête avant de construire s'il n'est pas modifiable ; si ssh échoue, son propre message est affiché au-dessus.
-    if ! ssh -i "{{key}}" "{{host}}" 'test -w /srv/marmotte/frontend'; then
-        echo "/srv/marmotte/frontend n'est pas modifiable sur {{host}} : lancer d'abord \`just prepare-pi\`." >&2
+    # nginx sert l'app depuis /srv/marmotte/frontend, un dossier de fichiers ordinaires (nginx refuse les liens symboliques), et les services tournent par systemd, les deux mis en place par `just prepare-pi` : on s'arrête avant de construire s'il manque l'un des deux ; si ssh échoue, son propre message est affiché au-dessus.
+    if ! ssh -i "{{key}}" "{{host}}" 'test -w /srv/marmotte/frontend && test -e /etc/systemd/system/marmotte-web.service'; then
+        echo "/srv/marmotte/frontend n'est pas modifiable ou les services manquent sur {{host}} : lancer d'abord \`just prepare-pi\`." >&2
         exit 1
     fi
     # L'app est construite sur le PC (le Pi n'a pas Node.js), puis envoyée à nginx.
     (cd frontend && npm ci && npm run build)
     rsync -a --delete --chmod=D755,F644 -e "ssh -i {{key}}" frontend/dist/ "{{host}}:/srv/marmotte/frontend/"
+    # Les services sont arrêtés pendant l'envoi du back et les migrations, puis relancés à la sortie de la recette, échec compris. La règle polkit de `just prepare-pi` évite le mot de passe.
+    restart_services() {
+        status=$?
+        # Un programme qui plante en boucle paraît actif entre deux relances : NRestarts le trahit.
+        if ! ssh -i "{{key}}" "{{host}}" bash -s <<'EOF'
+    systemctl start marmotte-web marmotte-detection marmotte-notifications
+    sleep 10
+    for service in marmotte-web marmotte-detection marmotte-notifications; do
+        if [ "$(systemctl is-active "$service")" != active ] || [ "$(systemctl show -p NRestarts --value "$service")" != 0 ]; then
+            echo "ATTENTION : $service ne reste pas actif : journalctl -u $service -n 30 --no-pager" >&2
+        fi
+    done
+    EOF
+        then
+            echo "Les services n'ont pas pu être relancés ni vérifiés sur {{host}}." >&2
+            # Le code de sortie reste celui du premier échec.
+            if [ "$status" -eq 0 ]; then status=1; fi
+        fi
+        exit "$status"
+    }
+    trap restart_services EXIT
+    ssh -i "{{key}}" "{{host}}" 'systemctl stop marmotte-web marmotte-detection marmotte-notifications'
     # Les fichiers exclus ne sont ni envoyés ni effacés par --delete : le Pi garde son modèle téléchargé.
     rsync -a --delete --mkpath -e "ssh -i {{key}}" \
         --exclude .venv --exclude .data --exclude .env --exclude __pycache__ \
@@ -85,10 +107,34 @@ deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     EOF
 
 # Arguments dans l'ordre : `just prepare-pi <hôte> <clé ssh>`. Le mot de passe de sudo, s'il est demandé, se tape dans ce terminal.
-# Envoie system/ sur le Pi de dev et y lance le script de préparation (ffmpeg, go2rtc, micro partagé, config.txt, nginx, pare-feu, certbot et sa minuterie, dossier de l'app) ; relançable sans risque
+# Envoie system/ sur le Pi de dev et y lance le script de préparation (ffmpeg, go2rtc, micro partagé, config.txt, nginx, pare-feu, certbot et sa minuterie, dossier de l'app, nos trois services, réseau) ; relançable sans risque
 prepare-pi host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
     #!/usr/bin/env bash
     set -euo pipefail
     rsync -a --delete --mkpath -e "ssh -i {{key}}" system/ "{{host}}:marmotte/system/"
     # -t : un terminal pour sudo et pour la sortie du script.
     ssh -t -i "{{key}}" "{{host}}" "sudo bash marmotte/system/prepare-pi.sh"
+
+# Arguments dans l'ordre : `just setup-wifi <hôte> <clé ssh> [--replace]` (--replace : un nouveau mot de passe s'il est perdu).
+# Node dans le shell, comme pour `just deploy`. À lancer par le câble ou le réseau de la maison, jamais par le Wi-Fi du Pi
+# lui-même : la session serait coupée avant l'affichage du mot de passe.
+# Crée le Wi-Fi de configuration sur le Pi de dev et affiche une seule fois son mot de passe et son QR code
+setup-wifi host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi" replace="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # La valeur finit dans une commande lancée sur le Pi : rien d'autre que --replace.
+    case {{quote(replace)}} in
+        "" | --replace) ;;
+        *)
+            echo "Troisième argument inconnu : seul --replace est accepté." >&2
+            exit 1
+            ;;
+    esac
+    # Vérifié avant de créer quoi que ce soit : sans Node ni uqr, le mot de passe serait perdu à peine tiré.
+    if ! (cd frontend && node -e 'import("uqr")'); then
+        echo "Node ou le paquet uqr manque : \`nvm use\` puis \`npm ci\` dans frontend/." >&2
+        exit 1
+    fi
+    # Le mot de passe ne passe que par ce tube. Un échec sur le Pi écrit son message et arrête la recette (pipefail).
+    ssh -i "{{key}}" "{{host}}" 'cd marmotte/backend && .venv/bin/python manage.py create_setup_wifi --json {{replace}}' \
+        | node frontend/scripts/wifiQr.mjs

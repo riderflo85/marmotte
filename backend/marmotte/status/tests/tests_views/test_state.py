@@ -57,7 +57,7 @@ class TestStateView:
             "mic": {"status": "ok", "level_db": None},
             "mic_test": {"state": "idle", "remaining_s": None},
             "camera": {"status": "ok", "failure_accepted": False, "day_night": "day"},
-            "network": {"status": "ok"},
+            "network": {"status": "ok", "link": "ethernet", "ssid": None, "band": None},
             "certificate": {"expires_in_days": None, "renewal_late": False},
             "recipients": [
                 _recipient(admin_phone, False, False),

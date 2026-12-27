@@ -3,7 +3,16 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { failureText } from "../api/failureText.ts";
-import { CameraStatus, ComponentStatus, MicStatus, Mode, RefusalCode, Service, type StateOut } from "../api/generated";
+import {
+  CameraStatus,
+  ComponentStatus,
+  MicStatus,
+  Mode,
+  RefusalCode,
+  Service,
+  type StateOut,
+  WifiBand,
+} from "../api/generated";
 import {
   postAcceptCameraFailureMutation,
   postEndMutation,
@@ -389,6 +398,9 @@ export function StatusScreen() {
           <IndicatorItem label="Caméra" indicator={cameraIndicator(state.camera.status)} />
           <IndicatorItem label="Réseau" indicator={networkIndicator(state.network.status)} />
         </ul>
+        {state.network.link === "wifi" && state.network.band === WifiBand["2_4"] && (
+          <p className={styles.note}>Wi-Fi en 2,4 GHz : l'image peut se figer.</p>
+        )}
         {!hasValidRecipient(state) && <NoRecipientAlert />}
         {state.certificate.renewal_late && state.certificate.expires_in_days !== null && (
           <CertificateAlert days={state.certificate.expires_in_days} />

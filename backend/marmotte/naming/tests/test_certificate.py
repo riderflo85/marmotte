@@ -225,6 +225,21 @@ def _kinds() -> list[str]:
 
 @pytest.mark.django_db(transaction=True)
 class TestCertificateWatcher:
+    def test_keeps_the_end_of_the_last_reading(self) -> None:
+        """The end is the one of the last round, even in the quiet time; forgotten with the rest."""
+        # GIVEN
+        bench = Bench(_certificate(days_left=60), uptime_s=1.0)
+        before = bench.watcher.not_after()
+        # WHEN
+        bench.tick()
+        read = bench.watcher.not_after()
+        bench.watcher.forget()
+        # THEN
+        assert before is None
+        assert bench.certificate is not None
+        assert read == bench.certificate.not_after
+        assert bench.watcher.not_after() is None
+
     @pytest.mark.parametrize(
         ("uptime_s", "late", "kinds"),
         [(899.0, False, []), (900.0, True, [NotificationKind.CERTIFICATE_LATE])],

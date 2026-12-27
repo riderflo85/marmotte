@@ -76,6 +76,16 @@ jobs:
           # il refuse tout le fichier.
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin go2rtc
           sudo nft -c -f ../system/nftables/nftables.conf
+      # Les unités remplies pour l'utilisateur du runner ; `systemd-analyze` refuse un programme absent : ~/marmotte est
+      # le dépôt, dont le .venv existe. Sans `--recursive-errors=no`, une clé mal écrite n'est qu'un avertissement.
+      - name: Les unités des services se lisent
+        run: |
+          ln -s "$GITHUB_WORKSPACE" "$HOME/marmotte"
+          mkdir "$RUNNER_TEMP/units"
+          for unit in ../system/marmotte/*.service; do
+            sed -e "s|@USER@|$(id -un)|g" -e "s|@HOME@|$HOME|g" "$unit" > "$RUNNER_TEMP/units/$(basename "$unit")"
+          done
+          systemd-analyze verify --recursive-errors=no "$RUNNER_TEMP"/units/*.service
       - run: uv run pytest -m "not hardware and not model and not bench"
 
   # Banc de la détection avec le vrai modèle YAMNet (D81, P67) : un échec bloque la fusion.

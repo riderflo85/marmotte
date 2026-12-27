@@ -1,0 +1,21 @@
+# Service de Marmotte (l'envoi des notifications), installé par system/prepare-pi.sh, qui remplace chaque nom entre « @ » de cette unité par
+# l'utilisateur de Marmotte (celui de `just deploy`) ou par son dossier.
+[Unit]
+Description=Marmotte : l'envoi des notifications
+# Jamais d'attente du réseau : dans un lieu inconnu il n'y en a pas, et le web doit justement ouvrir le Wi-Fi de configuration.
+After=NetworkManager.service
+# Tant que le back n'est pas déployé, l'unité est passée sans erreur ; le premier `just deploy` la lance.
+ConditionPathExists=@HOME@/marmotte/backend/.venv/bin/python
+# Relancée sans fin : la détection et les notifications refusent de démarrer tant qu'une migration manque.
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+WorkingDirectory=@HOME@/marmotte/backend
+# Le programme du .venv, sans `uv`, qui pourrait vouloir internet.
+ExecStart=@HOME@/marmotte/backend/.venv/bin/python -m marmotte.notifications
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

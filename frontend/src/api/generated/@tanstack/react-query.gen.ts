@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { getNest, getPairing, getPreferences, getState, getVapidKey, health, listPhones, type Options, patchNest, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postInvitation, postJoin, postMicTest, postNest, postOffer, postPhoneRemoval, postRecover, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
-import type { GetNestData, GetNestError, GetNestResponse, GetPairingData, GetPairingResponse, GetPreferencesData, GetPreferencesResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchNestData, PatchNestError, PatchNestResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostInvitationData, PostInvitationError, PostInvitationResponse, PostJoinData, PostJoinError, PostJoinResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostNestData, PostNestError, PostNestResponse, PostOfferData, PostOfferError, PostOfferResponse, PostPhoneRemovalData, PostPhoneRemovalError, PostPhoneRemovalResponse, PostRecoverData, PostRecoverError, PostRecoverResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
+import { getNearbyNetworks, getNest, getNetworks, getPairing, getPreferences, getSetupWifi, getState, getVapidKey, health, listPhones, type Options, patchNest, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postInvitation, postJoin, postMicTest, postNest, postNetwork, postNetworkRemoval, postNetworkScan, postNetworkTouch, postOffer, postPhoneRemoval, postRecover, postSetupWifiJoin, postSetupWifiScan, postSetupWifiTouch, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
+import type { GetNearbyNetworksData, GetNearbyNetworksError, GetNearbyNetworksResponse, GetNestData, GetNestError, GetNestResponse, GetNetworksData, GetNetworksError, GetNetworksResponse, GetPairingData, GetPairingResponse, GetPreferencesData, GetPreferencesResponse, GetSetupWifiData, GetSetupWifiError, GetSetupWifiResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchNestData, PatchNestError, PatchNestResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostInvitationData, PostInvitationError, PostInvitationResponse, PostJoinData, PostJoinError, PostJoinResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostNestData, PostNestError, PostNestResponse, PostNetworkData, PostNetworkError, PostNetworkRemovalData, PostNetworkRemovalError, PostNetworkRemovalResponse, PostNetworkResponse, PostNetworkScanData, PostNetworkScanError, PostNetworkTouchData, PostNetworkTouchError, PostNetworkTouchResponse, PostOfferData, PostOfferError, PostOfferResponse, PostPhoneRemovalData, PostPhoneRemovalError, PostPhoneRemovalResponse, PostRecoverData, PostRecoverError, PostRecoverResponse, PostSetupWifiJoinData, PostSetupWifiJoinError, PostSetupWifiJoinResponse, PostSetupWifiScanData, PostSetupWifiScanError, PostSetupWifiTouchData, PostSetupWifiTouchError, PostSetupWifiTouchResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
 
 /**
  * Post Accept Camera Failure
@@ -155,8 +155,9 @@ export const postEndMutation = (options?: Partial<Options<PostEndData>>): UseMut
  *
  * Launch the Sieste, with the countdown of the body or else the setting of the parents, and give the state.
  *
- * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the micro is not
- * working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds is refused (422).
+ * Refused (409, with the reason in ``code``) in maintenance, when the Sieste is already running, when the setup Wi-Fi
+ * is open, when the micro is not working, or when nobody can receive the alerts; a countdown outside 5 to 300 seconds
+ * is refused (422).
  */
 export const postSiesteMutation = (options?: Partial<Options<PostSiesteData>>): UseMutationOptions<PostSiesteResponse, PostSiesteError, Options<PostSiesteData>> => {
     const mutationOptions: UseMutationOptions<PostSiesteResponse, PostSiesteError, Options<PostSiesteData>> = {
@@ -255,6 +256,122 @@ export const postInvitationMutation = (options?: Partial<Options<PostInvitationD
     return mutationOptions;
 };
 
+export const getNetworksQueryKey = (options?: Options<GetNetworksData>) => createQueryKey('getNetworks', options);
+
+/**
+ * Get Networks
+ *
+ * Give the saved networks, the one in use first then by name, and what became of the last choice.
+ */
+export const getNetworksOptions = (options?: Options<GetNetworksData>) => queryOptions<GetNetworksResponse, GetNetworksError, GetNetworksResponse, ReturnType<typeof getNetworksQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getNetworks({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getNetworksQueryKey(options)
+});
+
+/**
+ * Post Network
+ *
+ * Join the network when the setup Wi-Fi is open (the answer comes first), else save it without trying it.
+ */
+export const postNetworkMutation = (options?: Partial<Options<PostNetworkData>>): UseMutationOptions<PostNetworkResponse, PostNetworkError, Options<PostNetworkData>> => {
+    const mutationOptions: UseMutationOptions<PostNetworkResponse, PostNetworkError, Options<PostNetworkData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postNetwork({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getNearbyNetworksQueryKey = (options?: Options<GetNearbyNetworksData>) => createQueryKey('getNearbyNetworks', options);
+
+/**
+ * Get Nearby Networks
+ *
+ * Give the networks of the last search, without starting one.
+ */
+export const getNearbyNetworksOptions = (options?: Options<GetNearbyNetworksData>) => queryOptions<GetNearbyNetworksResponse, GetNearbyNetworksError, GetNearbyNetworksResponse, ReturnType<typeof getNearbyNetworksQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getNearbyNetworks({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getNearbyNetworksQueryKey(options)
+});
+
+/**
+ * Post Network Scan
+ *
+ * Start a search and answer at once: it lasts longer than the app waits.
+ */
+export const postNetworkScanMutation = (options?: Partial<Options<PostNetworkScanData>>): UseMutationOptions<unknown, PostNetworkScanError, Options<PostNetworkScanData>> => {
+    const mutationOptions: UseMutationOptions<unknown, PostNetworkScanError, Options<PostNetworkScanData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postNetworkScan({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Post Network Touch
+ *
+ * Note that a parent just touched the screen of the networks.
+ */
+export const postNetworkTouchMutation = (options?: Partial<Options<PostNetworkTouchData>>): UseMutationOptions<PostNetworkTouchResponse, PostNetworkTouchError, Options<PostNetworkTouchData>> => {
+    const mutationOptions: UseMutationOptions<PostNetworkTouchResponse, PostNetworkTouchError, Options<PostNetworkTouchData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postNetworkTouch({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Post Network Removal
+ *
+ * Delete a saved network; refused (409, ``network_in_use``) for the one the babyphone is on.
+ */
+export const postNetworkRemovalMutation = (options?: Partial<Options<PostNetworkRemovalData>>): UseMutationOptions<PostNetworkRemovalResponse, PostNetworkRemovalError, Options<PostNetworkRemovalData>> => {
+    const mutationOptions: UseMutationOptions<PostNetworkRemovalResponse, PostNetworkRemovalError, Options<PostNetworkRemovalData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postNetworkRemoval({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 /**
  * Register Subscription
  *
@@ -323,7 +440,7 @@ export const getPairingQueryKey = (options?: Options<GetPairingData>) => createQ
 /**
  * Get Pairing
  *
- * Say whether a nest exists, and nothing else about it.
+ * Say whether a nest exists, and nothing else about it, and whether the setup Wi-Fi is open.
  */
 export const getPairingOptions = (options?: Options<GetPairingData>) => queryOptions<GetPairingResponse, DefaultError, GetPairingResponse, ReturnType<typeof getPairingQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -513,6 +630,83 @@ export const patchPreferencesMutation = (options?: Partial<Options<PatchPreferen
     const mutationOptions: UseMutationOptions<PatchPreferencesResponse, DefaultError, Options<PatchPreferencesData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await patchPreferences({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getSetupWifiQueryKey = (options?: Options<GetSetupWifiData>) => createQueryKey('getSetupWifi', options);
+
+/**
+ * Get Setup Wifi
+ *
+ * Give what the setup page shows: nothing about the nest, the devices or the networks out of range.
+ */
+export const getSetupWifiOptions = (options?: Options<GetSetupWifiData>) => queryOptions<GetSetupWifiResponse, GetSetupWifiError, GetSetupWifiResponse, ReturnType<typeof getSetupWifiQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getSetupWifi({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getSetupWifiQueryKey(options)
+});
+
+/**
+ * Post Setup Wifi Join
+ *
+ * Join the chosen network: the answer comes first, then the setup Wi-Fi closes.
+ */
+export const postSetupWifiJoinMutation = (options?: Partial<Options<PostSetupWifiJoinData>>): UseMutationOptions<PostSetupWifiJoinResponse, PostSetupWifiJoinError, Options<PostSetupWifiJoinData>> => {
+    const mutationOptions: UseMutationOptions<PostSetupWifiJoinResponse, PostSetupWifiJoinError, Options<PostSetupWifiJoinData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postSetupWifiJoin({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Post Setup Wifi Scan
+ *
+ * Start a search and answer at once; the setup Wi-Fi stays open meanwhile.
+ */
+export const postSetupWifiScanMutation = (options?: Partial<Options<PostSetupWifiScanData>>): UseMutationOptions<unknown, PostSetupWifiScanError, Options<PostSetupWifiScanData>> => {
+    const mutationOptions: UseMutationOptions<unknown, PostSetupWifiScanError, Options<PostSetupWifiScanData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postSetupWifiScan({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Post Setup Wifi Touch
+ *
+ * Note that a parent just touched the setup page.
+ */
+export const postSetupWifiTouchMutation = (options?: Partial<Options<PostSetupWifiTouchData>>): UseMutationOptions<PostSetupWifiTouchResponse, PostSetupWifiTouchError, Options<PostSetupWifiTouchData>> => {
+    const mutationOptions: UseMutationOptions<PostSetupWifiTouchResponse, PostSetupWifiTouchError, Options<PostSetupWifiTouchData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postSetupWifiTouch({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

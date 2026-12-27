@@ -1,6 +1,8 @@
 """Fixtures shared by every test of the package."""
 
 from collections.abc import Iterator
+from collections.abc import Mapping
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,8 @@ from pytest_django import Settings
 from marmotte.nest.models import Person
 from marmotte.nest.utils.attempts import limiter
 from marmotte.nest.utils.codes import hash_token
+from marmotte.network.utils.command import CommandResult
+from marmotte.network.utils.control import NetworkUnavailable
 from marmotte.phones.models import Phone
 from marmotte.status.runtime import set_runtime
 
@@ -26,6 +30,16 @@ def _isolated_runtime(settings: Settings, tmp_path: Path) -> None:
     """Give each test its own run folder and turn the simulation off: a test never touches the real ``RUN_DIR``."""
     settings.RUN_DIR = tmp_path / "run"
     settings.SIMULATION = False
+
+
+@pytest.fixture(autouse=True)
+def _no_network_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test starts ``nmcli`` nor ``iw``, even on a machine that has them: the runtime gets a runner that refuses."""
+
+    async def refuse(args: Sequence[str], stdin: str | None, env: Mapping[str, str]) -> CommandResult:
+        raise NetworkUnavailable("no command in the tests")
+
+    monkeypatch.setattr("marmotte.status.runtime.run_command", refuse)
 
 
 @pytest.fixture(autouse=True)

@@ -6,12 +6,15 @@ from marmotte.common.boot import BootReading
 from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import DayNight
+from marmotte.common.enums import NetworkLink
+from marmotte.common.enums import WifiBand
 from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import LiveStatus
 from marmotte.common.live_status import write_live_status
 from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.ircut import IrCutError
 from marmotte.live.utils.live_sessions import LiveSessions
+from marmotte.network.utils.watcher import NetworkStatus
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.runtime import set_runtime
 from marmotte.status.utils.mic_test import MicTester
@@ -61,13 +64,22 @@ class FakeIrCutFilter:
 
 
 class FakeProbe:
-    """A network probe that says what the test sets: change ``value`` between two calls."""
+    """A network probe that says what the test sets: change ``value``, ``link``… between two calls."""
 
-    def __init__(self, status: ComponentStatus = ComponentStatus.OK) -> None:
+    def __init__(
+        self,
+        status: ComponentStatus = ComponentStatus.OK,
+        link: NetworkLink = NetworkLink.ETHERNET,
+        ssid: str | None = None,
+        band: WifiBand | None = None,
+    ) -> None:
         self.value = status
+        self.link = link
+        self.ssid = ssid
+        self.band = band
 
-    def status(self) -> ComponentStatus:
-        return self.value
+    def status(self) -> NetworkStatus:
+        return NetworkStatus(self.value, self.link, self.ssid, self.band)
 
 
 def make_runtime(

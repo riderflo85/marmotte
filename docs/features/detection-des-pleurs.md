@@ -144,6 +144,8 @@ uv run python -m marmotte.detection --wav sieste.flac --print
 
 Le journal (sortie d'erreur) donne toutes les 10 s : `level -45.0 dBFS, floor -54.2 dBFS, mic silent: False, last alert: None`. Sur le Pi : `uv run python -m marmotte.detection --alsa micro` (il faut `libportaudio2`). Essai du 2026-11-26 avec des pleurs joués au téléphone : `docs/plans/resultats-tests-prealables.md`, section « Essai du micro avec des pleurs ».
 
+*Amendé le 2026-12-26 (lot 9)* : sur un Pi préparé, c'est le service `marmotte-detection` qui lance cette commande ; l'arrêter (`systemctl stop marmotte-detection`) avant de la lancer à la main. Journal : `journalctl -u marmotte-detection -f`.
+
 ### Banc d'essai
 
 Le banc (`backend/bench/`) contient 127 sons Freesound sous licence CC0 ou CC BY, convertis en FLAC mono 16 kHz, listés dans `manifest.toml` avec leur catégorie et, pour les pleurs, les segments de chaque épisode ; `CREDITS.md` les crédite avec un lien vers leur licence.
