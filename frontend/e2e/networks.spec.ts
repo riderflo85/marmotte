@@ -67,8 +67,8 @@ test("on the setup Wi-Fi, no Sieste until a network is chosen from the banner", 
   await dialog.getByLabel("Mot de passe", { exact: true }).fill("mot de passe");
   await dialog.getByRole("button", { name: "Rejoindre" }).click();
   await expect(page.getByText(joiningText("Maison"))).toBeVisible();
-  // A search would have cut the Wi-Fi that the phone is on.
-  expect(fake.requests()).not.toContain("POST /api/networks/scan");
+  // The dialog searched as it opened: the babyphone searches without closing its Wi-Fi.
+  expect(fake.requests()).toContain("POST /api/networks/scan");
 
   // The babyphone is on the network: the stream says it, the list is read again.
   fake.setState(makeState({ network: { status: "ok", link: "wifi", ssid: "Maison", band: "5" } }));

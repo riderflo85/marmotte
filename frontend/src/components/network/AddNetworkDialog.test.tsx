@@ -84,20 +84,14 @@ describe("AddNetworkDialog", () => {
     expect(asked.slice(3)).toEqual(["scan", "nearby"]);
   });
 
-  it("searches only when asked on the setup Wi-Fi, which a search would cut", async () => {
+  it("searches as it opens on the setup Wi-Fi too", async () => {
     // GIVEN / WHEN
     const { asked } = await renderDialog({}, false);
 
-    // THEN the last list is shown, and nothing was searched
-    expect(asked).toEqual(["nearby"]);
+    // THEN the search is asked, and the list of the babyphone is shown while it runs
+    expect(asked).toEqual(["scan", "nearby"]);
     expect(screen.getByRole("button", { name: /^Livebox-1234/ })).toBeInTheDocument();
-
-    // WHEN the fake list stops saying that a search runs, then the parent asks for one
-    await elapse(SCAN_POLL_MS);
-    await press("Relancer la recherche");
-
-    // THEN
-    expect(asked.slice(2)).toEqual(["scan", "nearby"]);
+    expect(screen.getByText("Recherche des réseaux…")).toBeInTheDocument();
   });
 
   it("keeps the dialog open and says why a network is not taken", async () => {

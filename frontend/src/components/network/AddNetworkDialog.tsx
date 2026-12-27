@@ -27,16 +27,14 @@ type AddNetworkDialogProps = {
 };
 
 /**
- * « Ajouter un réseau »: a search, then the list of the setup page. On the setup Wi-Fi, the last list comes first, as on
- * that page: only ↻ starts a search there, the babyphone already searches by itself. The choice is a plain request, not a
- * mutation: the cache of TanStack Query would keep its password.
+ * « Ajouter un réseau »: a search, then the list of the setup page. On the setup Wi-Fi too: the babyphone searches
+ * without closing it, and gives the last list while it does. The choice is a plain request, not a mutation: the cache of
+ * TanStack Query would keep its password.
  */
 export function AddNetworkDialog({ saveOnly, retrySsid, onChosen, onClose }: AddNetworkDialogProps) {
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  // As the window opens: the setup Wi-Fi closing while it is open starts no search.
-  const [searchAtOpening] = useState(saveOnly);
-  const [sending, setSending] = useState<"scan" | "join" | null>(searchAtOpening ? "scan" : null);
+  const [sending, setSending] = useState<"scan" | "join" | null>("scan");
   // https://tanstack.com/query/latest/docs/framework/react/reference/useQueryClient
   const queryClient = useQueryClient();
   const [refused, setRefused] = useState<string | null>(null);
@@ -60,10 +58,8 @@ export function AddNetworkDialog({ saveOnly, retrySsid, onChosen, onClose }: Add
     // The title takes the focus, for a screen reader: an effect, the window is open by then (`useModal`).
     // https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/focus
     titleRef.current?.focus();
-    if (searchAtOpening) {
-      void search();
-    }
-  }, [search, searchAtOpening]);
+    void search();
+  }, [search]);
   const scan = () => {
     setSending("scan");
     setRefused(null);
