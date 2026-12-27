@@ -3,15 +3,10 @@ import { useState } from "react";
 
 import { failureText } from "../api/failureText.ts";
 import { getVapidKeyOptions, queueTestNotificationMutation } from "../api/generated/@tanstack/react-query.gen";
-import {
-  type EnableResult,
-  enableNotifications,
-  notificationsEnabled,
-  type PushEnv,
-  pushSupport,
-} from "../device/notifications.ts";
+import { type EnableResult, enableNotifications, type PushEnv, pushSupport } from "../device/notifications.ts";
 import { detectCurrentPlatform, type Platform } from "../device/platform.ts";
 import styles from "./NotificationsPanel.module.css";
+import { useNotificationsEnabled } from "./useDeviceNotifications.ts";
 import { usePushEnv } from "./usePushEnv.ts";
 
 /** Why a switch on of the notifications failed (provisional texts: lot 12). */
@@ -23,6 +18,7 @@ const FAILURE_TEXT: Record<FailureReason, string> = {
     "Les notifications ne sont pas autorisées pour Marmotte. Autorise-les dans les réglages du navigateur (ou de l'appareil), puis recommence.",
   unsupported:
     "Ce navigateur ne sait pas s'abonner aux notifications. Essaie avec Chrome, Firefox ou Safari, et vérifie que l'adresse de l'app commence par https.",
+  "browser-silent": "Le navigateur n'a pas répondu. Vérifie que cet appareil a internet, puis réessaie.",
   "refused-by-babyphone":
     "Ce navigateur ne peut pas recevoir les notifications de Marmotte ; utilise Chrome, Firefox ou Safari.",
   "babyphone-error": "Le babyphone n'a pas pu enregistrer cet appareil. Réessaie dans un instant.",
@@ -68,7 +64,8 @@ export function NotificationsPanel({ platform, env, onEnabled }: NotificationsPa
   const test = useMutation(queueTestNotificationMutation());
 
   const support = pushSupport(device, pushEnv);
-  const enabled = notificationsEnabled(pushEnv);
+  // Followed, not only read: a browser that answers late switches them on after the tap has failed.
+  const enabled = useNotificationsEnabled(pushEnv);
   // A permission the browser holds as refused cannot be asked for again: only its settings can change it.
   const blocked = support === "supported" && !enabled && pushEnv.notification?.permission === "denied";
   const canEnable = support === "supported" && !enabled && !blocked;
@@ -110,7 +107,8 @@ export function NotificationsPanel({ platform, env, onEnabled }: NotificationsPa
     state = "Les notifications ne sont pas encore activées sur cet appareil.";
   }
   // A refusal that leaves the permission held as refused is already said by the state: it is not said twice.
-  const enableFailureText = failure === null || (blocked && failure === "denied") ? null : FAILURE_TEXT[failure];
+  const enableFailureText =
+    failure === null || enabled || (blocked && failure === "denied") ? null : FAILURE_TEXT[failure];
 
   return (
     <div className={styles.panel}>

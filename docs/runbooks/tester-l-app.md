@@ -292,7 +292,7 @@ La procédure est réussie quand :
 - **Le son après une alerte touchée sur iPhone** : un toucher de notification ne compte sans doute pas comme un geste pour le son ; on s'attend à « Toucher pour le son ».
 - **L'alarme demande un toucher** depuis l'ouverture de l'app, sinon elle est visuelle ; **app cachée ou écran verrouillé, ni message ni alarme** (F-45, V2). Garder l'écran de l'iPhone allumé pendant les mesures de coupure.
 - **Brave** demande « Utiliser les services Google pour la messagerie Push » (`brave://settings/privacy`) pour le Web Push ; Edge est refusé par le back (entrée 26 du backlog).
-- **`npm run dev` n'a pas de service worker** : les notifications y sont « non prises en charge ». Pour essayer le service worker, `npm run build` puis `npm run preview` (depuis le lot 7 : `just web` ne sert plus l'app).
+- **`npm run dev` n'a pas de service worker** : les notifications n'y marchent pas (« Activer » répond « Le navigateur n'a pas répondu » au bout de 8 s). Pour essayer le service worker, `npm run build` puis `npm run preview` (depuis le lot 7 : `just web` ne sert plus l'app).
 - **Le délai de 2 min du démarrage court depuis l'allumage du Pi**, pas depuis le lancement du web : lancer les programmes vite après un redémarrage (`docs/runbooks/tester-le-live-sur-le-pi.md`).
 - **L'API demande un appareil appairé** (lot 8) : une personne du réseau local sans invitation n'ouvre ni le live ni les réglages.
 - **Les journaux INFO du web n'apparaissent pas sous Uvicorn** avant le lot 11 : l'état se lit par `/api/state` ou dans l'app.

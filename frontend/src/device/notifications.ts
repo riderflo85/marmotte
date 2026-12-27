@@ -135,9 +135,17 @@ export function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
 }
 
 /**
+ * How long the browser has to subscribe, in milliseconds. Longer than a request to the babyphone: the browser asks its
+ * push service, on the internet, and the first time can be slow. The answer of the parent to the prompt comes before,
+ * and is not counted.
+ */
+export const SUBSCRIBE_TIMEOUT_MS = 20_000;
+
+/**
  * The result of switching the notifications on:
  * - `denied`: the parent did not allow them (or closed the prompt), or the browser says the permission is not there;
- * - `unsupported`: the browser cannot subscribe (no Web Push, no active service worker, push service out of reach);
+ * - `unsupported`: the browser cannot subscribe (no Web Push, or its push service refuses or fails at once);
+ * - `browser-silent`: the browser did not answer in time (no active service worker, push service out of reach);
  * - `refused-by-babyphone`: the babyphone answered 422: the push service or the keys of this browser are not usable;
  * - `babyphone-error`: the babyphone failed for another reason (a 5xx, a refusal, an answer that is not its own):
  *   nothing is wrong with the browser, trying again later may work;
@@ -145,12 +153,16 @@ export function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
  */
 export type EnableResult =
   | { ok: true }
-  | { ok: false; reason: "denied" | "unsupported" | "refused-by-babyphone" | "babyphone-error" | "unreachable" };
+  | {
+      ok: false;
+      reason: "denied" | "unsupported" | "browser-silent" | "refused-by-babyphone" | "babyphone-error" | "unreachable";
+    };
 
 type Failure = Extract<EnableResult, { ok: false }>;
 
 const UNSUPPORTED: Failure = { ok: false, reason: "unsupported" };
 const DENIED: Failure = { ok: false, reason: "denied" };
+const BROWSER_SILENT: Failure = { ok: false, reason: "browser-silent" };
 
 /** The status with which the babyphone refuses a subscription that this browser made (`HttpError(422)` of the back). */
 const UNUSABLE_SUBSCRIPTION_STATUS = 422;
@@ -171,18 +183,16 @@ function failureOfRequest(error: unknown, status?: number): Failure {
 }
 
 /**
- * The registration of the service worker once it is active, or `null` if it is not within `REQUEST_TIMEOUT_MS`: a page
- * without a worker (`npm run dev` has none) never gets it, and waiting for it would hang the screen.
- *
- * https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/ready
+ * What the browser answers, or `null` if it does not within `delayMs`: waiting for ever would hang the screen. The
+ * browser is not stopped: its answer may still come.
  */
-async function readyRegistration(serviceWorker: ServiceWorkerLike): Promise<{ pushManager: PushManagerLike } | null> {
+async function answerWithin<T>(answer: Promise<T>, delayMs: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), REQUEST_TIMEOUT_MS);
+    timer = setTimeout(() => resolve(null), delayMs);
   });
   try {
-    return await Promise.race([serviceWorker.ready, timeout]);
+    return await Promise.race([answer, timeout]);
   } finally {
     clearTimeout(timer);
   }
@@ -274,9 +284,11 @@ async function subscribeAndRegisterSteps(
   serviceWorker: ServiceWorkerLike,
   preferCachedKey: boolean,
 ): Promise<EnableResult> {
-  const registration = await readyRegistration(serviceWorker);
+  // A page without a worker (`npm run dev` has none) never gets it.
+  // https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/ready
+  const registration = await answerWithin(serviceWorker.ready, REQUEST_TIMEOUT_MS);
   if (registration === null) {
-    return UNSUPPORTED;
+    return BROWSER_SILENT;
   }
 
   let keyBytes: Uint8Array<ArrayBuffer>;
@@ -287,13 +299,23 @@ async function subscribeAndRegisterSteps(
     return failureOfRequest(error);
   }
 
-  let subscription: PushSubscriptionLike;
+  const answer = subscriptionFor(registration.pushManager, keyBytes);
+  let subscription: PushSubscriptionLike | null;
   try {
-    subscription = await subscriptionFor(registration.pushManager, keyBytes);
+    subscription = await answerWithin(answer, SUBSCRIBE_TIMEOUT_MS);
   } catch (error) {
     // `NotAllowedError`: the permission is not there after all. Anything else: the push service cannot be reached
     // (Brave without the Google services for push messages, a network that blocks it…).
     return error instanceof DOMException && error.name === "NotAllowedError" ? DENIED : UNSUPPORTED;
+  }
+  if (subscription === null) {
+    // It may still come, and replace the one that a later try registered: the babyphone must have the one that the
+    // browser holds, or the alerts go nowhere. A late refusal changes nothing.
+    void answer.then(
+      () => resendSubscription(env),
+      () => {},
+    );
+    return BROWSER_SILENT;
   }
 
   // The keys go exactly as `toJSON()` gives them (base64url): the API refuses the standard base64.
@@ -356,15 +378,16 @@ export async function enableNotifications(env: PushEnv = defaultPushEnv()): Prom
  * - `sent`: the babyphone has the current subscription;
  * - `skipped`: nothing was sent, because the notifications are not on (the permission is not granted, or the browser has
  *   no Web Push);
- * - `failed`: it tried and could not (the babyphone did not answer or refused, the browser could not subscribe).
+ * - `failed`: it tried and could not (the babyphone did not answer or refused, the browser could not subscribe, or not
+ *   in time: its subscription may still be sent later).
  */
 export type ResendOutcome = "sent" | "skipped" | "failed";
 
 /**
  * Sends the subscription of this device to the babyphone again, silently: at each opening of the app, because a push
  * service may end a subscription without telling (Apple does not always say), and the babyphone must have the current
- * one. Only when the parent already allowed the notifications: it never asks, never shows anything, never throws, and
- * says what happened (`ResendOutcome`).
+ * one; and when the browser subscribes after the delay (`SUBSCRIBE_TIMEOUT_MS`). Only when the parent already allowed
+ * the notifications: it never asks, never shows anything, never throws, and says what happened (`ResendOutcome`).
  *
  * The current subscription goes, or a new one if the browser lost its own (or made it with another key).
  */
