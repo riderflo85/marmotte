@@ -10,6 +10,13 @@ ConditionPathExists=@HOME@/marmotte/backend/.venv/bin/python
 StartLimitIntervalSec=0
 
 [Service]
+# Le programme dit quand il est prêt, puis donne un signe de vie depuis la boucle qui travaille : sans nouvelles pendant
+# WatchdogSec, systemd le tue et le relance. Ce délai ne court qu'une fois prêt ; TimeoutStartSec borne le démarrage.
+Type=notify
+WatchdogSec=30
+TimeoutStartSec=300
+# Un programme tué par le chien de garde écrit alors dans le journal où il était bloqué.
+Environment=PYTHONFAULTHANDLER=1
 User=@USER@
 WorkingDirectory=@HOME@/marmotte/backend
 # Le programme du .venv, sans `uv`, qui pourrait vouloir internet.

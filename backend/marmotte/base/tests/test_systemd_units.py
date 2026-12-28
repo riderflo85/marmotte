@@ -14,6 +14,8 @@ COMMANDS = {
     "marmotte-notifications": "python -m marmotte.notifications",
 }
 """The command of each unit, run from the virtual environment of the back."""
+WATCHDOGS = {"marmotte-web": 30, "marmotte-detection": 15}
+"""Seconds without a sign of life after which systemd restarts each program that gives one."""
 
 
 @pytest.mark.parametrize("name", list(COMMANDS))
@@ -53,6 +55,23 @@ class TestUnits:
         fields = set(re.findall(r"@[A-Z_]+@", text))
         # THEN
         assert fields <= {"@USER@", "@GROUP@", "@HOME@"}
+
+
+@pytest.mark.parametrize(("name", "watchdog_s"), WATCHDOGS.items())
+class TestWatchdog:
+    def test_is_restarted_when_it_gives_no_sign_of_life(self, name: str, watchdog_s: int) -> None:
+        """systemd waits for ``READY=1``, then for a sign of life; a program killed says where it was stuck."""
+        # GIVEN
+        text = (SYSTEM_DIR / "marmotte" / f"{name}.service").read_text()
+        # WHEN
+        service = text.split("[Service]")[1].split("[Install]")[0].splitlines()
+        # THEN
+        assert {
+            "Type=notify",
+            f"WatchdogSec={watchdog_s}",
+            "TimeoutStartSec=300",
+            "Environment=PYTHONFAULTHANDLER=1",
+        } <= set(service)
 
 
 class TestPolkitRule:

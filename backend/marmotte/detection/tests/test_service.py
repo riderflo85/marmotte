@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import logging
@@ -26,6 +27,7 @@ from marmotte.common.enums import Service
 from marmotte.common.enums import SoundClass
 from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import read_live_status
+from marmotte.common.service_notify import ServiceNotifier
 from marmotte.detection import __main__ as detection_main
 from marmotte.detection.audio import ArraySource
 from marmotte.detection.audio import AudioSource
@@ -318,6 +320,22 @@ class TestStartingConfig:
         assert config == DetectionConfig(sensitivity=Sensitivity.LOW)
 
 
+def _record_signs(monkeypatch: pytest.MonkeyPatch, events: list[str]) -> None:
+    """Make ``main`` note its signs to systemd in ``events``."""
+
+    class RecordingNotifier(ServiceNotifier):
+        def ready(self) -> None:
+            events.append("ready")
+
+        def alive(self) -> None:
+            events.append("alive")
+
+        def stopping(self) -> None:
+            events.append("stopping")
+
+    monkeypatch.setattr(detection_main, "ServiceNotifier", RecordingNotifier)
+
+
 class TestMain:
     @pytest.fixture
     def events(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -541,6 +559,100 @@ class TestMain:
         lines = capsys.readouterr().out.splitlines()
         assert code == 0
         assert [json.loads(line)["kind"] for line in lines] == ["cry"]
+
+    def test_each_hop_is_a_sign_of_life(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, link: detection_main._DatabaseLink
+    ) -> None:
+        """Each hop fed to the pipeline tells systemd that the loop of the micro runs."""
+        # GIVEN
+        hops: list[None] = []
+
+        class CountingMicro:
+            def __init__(self, device: str) -> None:
+                self._source = ArraySource(noise(2, -50))
+
+            def read(self, n: int) -> Audio | None:
+                chunk = self._source.read(n)
+                if chunk is not None:
+                    hops.append(None)
+                return chunk
+
+            def close(self) -> None:
+                self._source.close()
+
+        monkeypatch.setattr(detection_main, "_queue_sink", lambda: _FakeQueueSink(events))
+        monkeypatch.setattr(detection_main, "AlsaSource", CountingMicro)
+        _record_signs(monkeypatch, events)
+        # WHEN
+        detection_main.main(["--alsa", "micro"])
+        # THEN
+        assert len(hops) > 1
+        assert events.count("alive") == len(hops)
+
+    def test_ready_once_the_model_is_loaded(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, link: detection_main._DatabaseLink
+    ) -> None:
+        """``ready`` is said once the model is loaded and the micro open, just before listening."""
+        # GIVEN
+        monkeypatch.setattr(detection_main, "_queue_sink", lambda: _FakeQueueSink(events))
+        monkeypatch.setattr(detection_main, "run", lambda *args, **kwargs: events.append("run"))
+        _record_signs(monkeypatch, events)
+        # WHEN
+        detection_main.main(["--alsa", "micro"])
+        # THEN
+        assert events == [
+            "link built",
+            "model",
+            "open micro",
+            "sink start",
+            "ready",
+            "run",
+            "stopping",
+            "close",
+            "sink close",
+        ]
+
+    @pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
+    def test_stopping_is_said_on_every_way_out(
+        self,
+        events: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+        link: detection_main._DatabaseLink,
+        error: type[BaseException],
+    ) -> None:
+        """An error, Ctrl+C or SIGTERM: ``stopping`` is said before the last alerts are waited for."""
+
+        # GIVEN
+        def fail(*args: object, **kwargs: object) -> None:
+            events.append("run")
+            raise error
+
+        monkeypatch.setattr(detection_main, "_queue_sink", lambda: _FakeQueueSink(events))
+        monkeypatch.setattr(detection_main, "run", fail)
+        _record_signs(monkeypatch, events)
+        # WHEN
+        with contextlib.suppress(RuntimeError):
+            detection_main.main(["--alsa", "micro"])
+        # THEN
+        assert events[events.index("run") :] == ["run", "stopping", "close", "sink close"]
+
+    def test_the_alerts_are_waited_for_even_if_stopping_is_interrupted(
+        self, events: list[str], monkeypatch: pytest.MonkeyPatch, link: detection_main._DatabaseLink
+    ) -> None:
+        """A SIGTERM that lands while ``stopping`` is sent does not skip the close of the queue sink."""
+
+        # GIVEN
+        class InterruptedNotifier(ServiceNotifier):
+            def stopping(self) -> None:
+                raise KeyboardInterrupt
+
+        monkeypatch.setattr(detection_main, "_queue_sink", lambda: _FakeQueueSink(events))
+        monkeypatch.setattr(detection_main, "ServiceNotifier", InterruptedNotifier)
+        # WHEN
+        with pytest.raises(KeyboardInterrupt):
+            detection_main.main(["--alsa", "micro"])
+        # THEN
+        assert events[-1] == "sink close"
 
     @pytest.mark.django_db
     def test_queue_sink_is_built_with_the_real_sender(self, settings: Settings, tmp_path: Path) -> None:

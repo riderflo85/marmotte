@@ -496,20 +496,24 @@ if [ "${#changed_services[@]}" -gt 0 ]; then
 fi
 for service in "${SERVICES[@]}"; do
     if systemctl is-enabled --quiet "${service}.service"; then was_enabled=1; else was_enabled=0; fi
-    if systemctl is-active --quiet "${service}.service"; then was_active=1; else was_active=0; fi
-    systemctl enable --now "${service}.service"
+    # « activating » compte : avec Type=notify, tout le démarrage, pendant lequel une unité changée doit aussi être relancée.
+    state=$(systemctl is-active "${service}.service" || true)
+    if [ "$state" = active ] || [ "$state" = activating ]; then was_active=1; else was_active=0; fi
+    systemctl enable "${service}.service"
+    # --no-block : avec Type=notify, systemctl attendrait que le programme soit prêt.
+    systemctl start --no-block "${service}.service"
     if [ "$was_enabled" -eq 0 ]; then
         say "${service} activé au démarrage du Pi"
     fi
     if [ ! -x "${marmotte_home}/marmotte/backend/.venv/bin/python" ]; then
         say "${service} pas encore démarré : le back n'est pas déployé (just deploy le lancera)"
     elif [ "$was_active" -eq 0 ]; then
-        say "${service} démarré (s'il ne reste pas actif : journalctl -u ${service} -n 30 --no-pager)"
+        say "${service} : démarrage demandé (s'il ne devient pas actif : journalctl -u ${service} -n 30 --no-pager)"
     elif [[ " ${changed_services[*]-} " == *" ${service} "* ]]; then
-        systemctl restart "${service}.service"
-        say "${service} relancé (son unité a changé)"
+        systemctl restart --no-block "${service}.service"
+        say "${service} : relance demandée (son unité a changé)"
     else
-        say "${service} déjà actif, rien à changer"
+        say "${service} déjà actif ou en train de démarrer, rien à changer"
     fi
 done
 

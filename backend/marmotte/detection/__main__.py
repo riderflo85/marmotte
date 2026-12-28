@@ -11,6 +11,8 @@ them every second, the micro loop only reads what is in memory), and writes its 
 hop. `--sensitivity` then only serves until the first read of the database works. With `--print`, the mode is fixed to
 `sieste`, the sensitivity is the one of `--sensitivity` and no file is written. With `--wav`, `--realtime` reads the
 file at the pace of real time, as a micro does (otherwise it goes as fast as the processor allows).
+
+Each hop is also a sign of life for systemd, which restarts a detection that gives none (`service_notify`).
 """
 
 import argparse
@@ -31,6 +33,7 @@ from marmotte.common.boot import make_boot_clock
 from marmotte.common.enums import Mode
 from marmotte.common.enums import Sensitivity
 from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
+from marmotte.common.service_notify import ServiceNotifier
 from marmotte.detection.audio import AlsaSource
 from marmotte.detection.audio import AudioSource
 from marmotte.detection.audio import PacedSource
@@ -45,6 +48,7 @@ from marmotte.detection.model_files import DEFAULT_MODELS_DIR
 from marmotte.detection.model_files import ensure_yamnet
 from marmotte.detection.pipeline import DetectionConfig
 from marmotte.detection.pipeline import DetectionPipeline
+from marmotte.detection.pipeline import PipelineStats
 from marmotte.detection.service import run
 from marmotte.detection.sinks import AlertSink
 from marmotte.detection.sinks import JsonLinesSink
@@ -196,6 +200,14 @@ def main(argv: list[str] | None = None) -> int:
     else:
         source = AlsaSource(args.alsa)
     sink: AlertSink = JsonLinesSink(sys.stdout) if queue_sink is None else queue_sink
+    notifier = ServiceNotifier.from_environment()
+
+    def on_hop(stats: PipelineStats) -> None:
+        # From the loop of the micro itself: a micro that gives no more sound gets the detection restarted.
+        notifier.alive()
+        if link is not None:
+            link.live_status.on_hop(stats)
+
     with _sigterm_as_ctrl_c():
         try:
             # Ctrl+C and SIGTERM stop listening without a traceback.
@@ -205,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     if link is not None:
                         link.reader.start()
+                    notifier.ready()
                     run(
                         source,
                         pipeline,
@@ -212,13 +225,15 @@ def main(argv: list[str] | None = None) -> int:
                         stats_every_s=STATS_EVERY_S,
                         # New settings are applied between two hops, by the loop of the micro itself.
                         before_chunk=None if link is None else follow_preferences(pipeline, link.reader, config),
-                        on_hop=None if link is None else link.live_status.on_hop,
+                        on_hop=on_hop,
                     )
                 finally:
                     if link is not None:
                         link.reader.stop()
         finally:
             try:
+                # The loop is over: the wait for the last alerts must not be cut by the watchdog.
+                notifier.stopping()
                 source.close()
             finally:
                 if queue_sink is not None:

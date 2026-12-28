@@ -1,6 +1,8 @@
 import asyncio
 import contextlib
 import logging
+import socket
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -10,6 +12,7 @@ from django.conf import settings
 from pytest_django import Settings
 
 from marmotte.common.enums import NetworkLink
+from marmotte.common.service_notify import ServiceNotifier
 from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
@@ -114,6 +117,38 @@ class FlakyLock(LoopLock):
         if self.attempts == 1:
             raise PermissionError("the run folder is not writable")
         return super().acquire()
+
+
+class RecordingNotifier(ServiceNotifier):
+    """A notifier that notes each sign, with the rounds started when it was given."""
+
+    def __init__(self, loop: CountingLoop) -> None:
+        super().__init__()
+        self._loop = loop
+        self.signs: list[tuple[str, int]] = []
+
+    def ready(self) -> None:
+        self.signs.append(("ready", self._loop.rounds))
+
+    def alive(self) -> None:
+        self.signs.append(("alive", self._loop.rounds))
+
+
+def _signs_of(loop: CountingLoop, lock: LoopLock, count: int = 3) -> list[tuple[str, int]]:
+    """Run the loop until it gave ``count`` signs, stop it, and return them all."""
+    notifier = RecordingNotifier(loop)
+    stop = asyncio.Event()
+
+    async def scenario() -> None:
+        task = asyncio.create_task(
+            run_web_loop(loop, lock, stop, every_s=EVERY_S, lock_retry_s=EVERY_S, notifier=notifier)
+        )
+        await _wait_until(lambda: len(notifier.signs) >= count)
+        stop.set()
+        await asyncio.wait_for(task, WAIT_TIMEOUT_S)
+
+    asyncio.run(scenario())
+    return notifier.signs
 
 
 async def _wait_until(condition: Callable[[], bool]) -> bool:
@@ -337,6 +372,40 @@ class TestRunWebLoop:
         assert lock.attempts == 2
         assert [record.message for record in caplog.records] == ["The lock of the web loop could not be taken"]
 
+    def test_ready_after_the_first_round(self, tmp_path: Path) -> None:
+        """``ready`` is said once, when the first round is over."""
+        # WHEN
+        signs = _signs_of(CountingLoop(make_runtime()), LoopLock(tmp_path / "web.lock"))
+        # THEN
+        assert signs[:3] == [("ready", 1), ("alive", 1), ("alive", 2)]
+        assert [name for name, _ in signs].count("ready") == 1
+
+    def test_ready_after_a_first_round_that_fails(self, tmp_path: Path) -> None:
+        """A database that refuses at start-up does not keep the web from being ready: systemd would kill it."""
+        # WHEN
+        signs = _signs_of(CountingLoop(make_runtime(), failures=1), LoopLock(tmp_path / "web.lock"))
+        # THEN
+        assert signs[0] == ("ready", 1)
+
+    def test_alive_after_a_failed_round(self, tmp_path: Path) -> None:
+        """Every round is a sign of life, a failed one too."""
+        # WHEN
+        signs = _signs_of(CountingLoop(make_runtime(), always_fails=True), LoopLock(tmp_path / "web.lock"), 4)
+        # THEN
+        assert signs[1:4] == [("alive", 1), ("alive", 2), ("alive", 3)]
+
+    def test_alive_without_the_lock(self, tmp_path: Path) -> None:
+        """A second web service, which runs no round, is ready and alive too."""
+        # GIVEN
+        path = tmp_path / "web.lock"
+        holder = LoopLock(path)
+        assert holder.acquire() is True
+        # WHEN
+        signs = _signs_of(CountingLoop(make_runtime()), LoopLock(path))
+        holder.release()
+        # THEN
+        assert signs[:3] == [("ready", 0), ("alive", 0), ("alive", 0)]
+
 
 @pytest.mark.django_db(transaction=True)
 class TestStartAndStopWebLoop:
@@ -371,6 +440,30 @@ class TestStartAndStopWebLoop:
         assert after.acquire() is True
         after.release()
         asyncio.run(stop_web_loop())
+
+    def test_the_loop_of_the_server_speaks_to_systemd(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The loop started by the server sends its signs to the socket of ``NOTIFY_SOCKET``."""
+        # GIVEN
+        install_runtime()
+        with (
+            tempfile.TemporaryDirectory(dir="/tmp") as folder,
+            socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server,
+        ):
+            server.bind(f"{folder}/notify")
+            server.settimeout(WAIT_TIMEOUT_S)
+            monkeypatch.setenv("NOTIFY_SOCKET", f"{folder}/notify")
+
+            async def scenario() -> bytes:
+                await start_web_loop()
+                try:
+                    return await asyncio.to_thread(server.recv, 64)
+                finally:
+                    await stop_web_loop()
+
+            # WHEN
+            first = asyncio.run(scenario())
+        # THEN
+        assert first == b"READY=1"
 
     def test_start_and_stop_run_both_tasks_and_close_the_client(self) -> None:
         """With a watcher, the loop and the watcher run together; a stop ends both, then closes the client of go2rtc."""
