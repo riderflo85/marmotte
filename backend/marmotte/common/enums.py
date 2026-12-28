@@ -143,6 +143,23 @@ class MicTestState(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class WatchedPart(StrEnum):
+    """Part of the babyphone whose failures the web service watches, and tells the parents."""
+
+    DETECTION = "detection"
+    SENDING = "sending"
+    CAMERA = "camera"
+    MIC = "mic"
+
+
+class FailureNotice(StrEnum):
+    """What is said of the failures of a watched part; as an announcement, ``none`` says that it works again."""
+
+    NONE = "none"
+    FAILED = "failed"
+    UNSTABLE = "unstable"
+
+
 class RefusalCode(StrEnum):
     """Why an action asked by the parents is refused (the API answers with it, the app shows a text for it)."""
 
