@@ -11,6 +11,7 @@ from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.camera_watch import CAMERA_GRACE_S
 from marmotte.live.utils.camera_watch import CAMERA_POLL_S
 from marmotte.live.utils.camera_watch import CAMERA_STALE_S
+from marmotte.live.utils.camera_watch import PRELOAD_GRACE_S
 from marmotte.live.utils.camera_watch import PRELOAD_RETRY_S
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
@@ -99,6 +100,7 @@ class TestTiming:
         """The timings are the ones of the design, which the Pi will adjust."""
         # THEN
         assert (CAMERA_POLL_S, CAMERA_STALE_S, CAMERA_GRACE_S, PRELOAD_RETRY_S) == (1.0, 5.0, 15.0, 30.0)
+        assert PRELOAD_GRACE_S == 5.0
 
     def test_task_runs_it_every_second_under_its_name(self) -> None:
         """The task of the watchers logs a failed round under this name and waits this long between two rounds."""
@@ -607,7 +609,10 @@ class TestPreload:
         bench.go2rtc.preload = False
         # WHEN
         bench.round(0)
+        at_once = list(bench.go2rtc.preload_calls)
+        bench.round(5)
         # THEN
+        assert at_once == []
         assert bench.go2rtc.preload_calls == [True]
         assert bench.go2rtc.preload
 
@@ -738,17 +743,212 @@ class TestPreload:
         # WHEN
         statuses = [
             bench.round(0, video_bytes=1000),
-            bench.round(1, video_bytes=2000),
-            bench.round(2, video_bytes=3000),
+            bench.round(5, video_bytes=2000),
+            bench.round(10, video_bytes=3000),
         ]
         logged_in_the_first_minute = len(caplog.records)
-        bench.round(61, video_bytes=4000)
+        bench.round(66, video_bytes=4000)
         # THEN
         assert statuses == [CameraStatus.UNKNOWN, CameraStatus.OK, CameraStatus.OK]
-        assert bench.go2rtc.preload_calls == [True] * 4
+        assert bench.go2rtc.preload_calls == [True] * 3
         assert logged_in_the_first_minute == 1
         assert len(caplog.records) == 2
         assert "file is read-only" in caplog.records[0].getMessage()
+
+
+class TestPreloadTiming:
+    def test_leaves_the_start_of_go2rtc_alone(self) -> None:
+        """go2rtc puts its own preload a second after its start: the watcher asks nothing in the meantime."""
+        # GIVEN
+        bench = Bench()
+        bench.go2rtc.preload = False
+        # WHEN
+        bench.round(0)
+        bench.round(1)
+        bench.go2rtc.reachable = False
+        for at in (2, 3, 4):
+            bench.tick(at)
+        bench.go2rtc.reachable = True
+        bench.go2rtc.preload = True
+        for at in range(5, 20):
+            bench.round(at)
+        # THEN
+        assert bench.go2rtc.preload_calls == []
+
+    def test_puts_a_preload_missing_for_five_seconds(self) -> None:
+        """A preload still missing after 5 s is one go2rtc will not put by itself."""
+        # GIVEN
+        bench = Bench()
+        bench.go2rtc.preload = False
+        # WHEN
+        for at in range(5):
+            bench.round(at)
+        calls_before = list(bench.go2rtc.preload_calls)
+        bench.round(5)
+        # THEN
+        assert calls_before == []
+        assert bench.go2rtc.preload_calls == [True]
+
+    def test_an_answer_missing_starts_the_absence_again(self) -> None:
+        """The 5 s of absence are without a break: a round without answer proves nothing about the preload."""
+        # GIVEN
+        bench = Bench()
+        bench.go2rtc.preload = False
+        for at in range(4):
+            bench.round(at)
+        bench.go2rtc.reachable = False
+        bench.tick(4)
+        bench.go2rtc.reachable = True
+        # WHEN
+        for at in range(5, 10):
+            bench.round(at)
+        calls_before = list(bench.go2rtc.preload_calls)
+        bench.round(10)
+        # THEN
+        assert calls_before == []
+        assert bench.go2rtc.preload_calls == [True]
+
+    def test_a_preload_seen_again_starts_the_absence_again(self) -> None:
+        """A preload that was there in between ends the absence."""
+        # GIVEN
+        bench = Bench()
+        bench.go2rtc.preload = False
+        for at in range(4):
+            bench.round(at)
+        bench.go2rtc.preload = True
+        bench.round(4)
+        bench.go2rtc.preload = False
+        # WHEN
+        for at in range(5, 10):
+            bench.round(at)
+        calls_before = list(bench.go2rtc.preload_calls)
+        bench.round(10)
+        # THEN
+        assert calls_before == []
+        assert bench.go2rtc.preload_calls == [True]
+
+    def test_refused_put_is_tried_again_after_five_seconds(self) -> None:
+        """A put that fails is not asked again at the next round."""
+        # GIVEN
+        bench = Bench()
+        bench.go2rtc.preload = False
+        bench.go2rtc.preload_error = Go2rtcRefused(500, "file is read-only")
+        for at in range(6):
+            bench.round(at)
+        # WHEN
+        for at in range(6, 10):
+            bench.round(at)
+        calls_before = list(bench.go2rtc.preload_calls)
+        bench.round(10)
+        # THEN
+        assert calls_before == [True]
+        assert bench.go2rtc.preload_calls == [True, True]
+
+    def test_switch_to_permanent_puts_it_at_once(self) -> None:
+        """A parent who asks for a permanent camera does not wait."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0)
+        bench.on_demand = False
+        # WHEN
+        bench.round(1)
+        # THEN
+        assert bench.go2rtc.preload_calls == [True]
+
+    def test_switch_without_answer_follows_the_ordinary_rule(self) -> None:
+        """A switch that could not be acted on in its round leaves the 5 s of absence to run."""
+        # GIVEN
+        bench = Bench(on_demand=True)
+        bench.round(0)
+        bench.on_demand = False
+        bench.go2rtc.reachable = False
+        bench.tick(1)
+        bench.go2rtc.reachable = True
+        # WHEN
+        for at in range(2, 7):
+            bench.round(at)
+        calls_before = list(bench.go2rtc.preload_calls)
+        bench.round(7)
+        # THEN
+        assert calls_before == []
+        assert bench.go2rtc.preload_calls == [True]
+
+    def test_first_round_is_not_a_switch(self) -> None:
+        """Neither the first round of the web nor the one after ``forget`` puts a missing preload at once."""
+        # GIVEN
+        bench = Bench()
+        bench.go2rtc.preload = False
+        # WHEN
+        bench.round(0)
+        bench.watcher.forget()
+        bench.round(100)
+        # THEN
+        assert bench.go2rtc.preload_calls == []
+
+    def test_old_failure_leaves_a_relaunched_camera_alone(self) -> None:
+        """A preload just back is left 5 s, however long the camera has been failed."""
+        # GIVEN
+        bench = Bench()
+        bench.round(0, video_bytes=1000)
+        bench.round(1, video_bytes=2000)
+        bench.round(20, video_bytes=2000)  # failed since 20 s
+        bench.go2rtc.reachable = False
+        bench.tick(21)
+        bench.tick(300)
+        bench.go2rtc.reachable = True
+        # WHEN
+        for at in range(301, 306):
+            bench.round(at)
+        calls_before = list(bench.go2rtc.preload_calls)
+        bench.round(306)
+        # THEN
+        assert calls_before == []
+        assert bench.go2rtc.preload_calls == [False, True]
+
+    def test_a_preload_back_waits_before_it_is_put_again(self) -> None:
+        """The presence is without a break too: a preload that left and came back starts it again."""
+        # GIVEN
+        bench = Bench()
+        bench.round(0, video_bytes=1000)
+        bench.round(1, video_bytes=2000)
+        bench.round(20, video_bytes=2000)  # failed since 20 s
+        bench.go2rtc.preload = False
+        bench.round(49)
+        bench.go2rtc.preload = True
+        # WHEN
+        for at in range(50, 55):
+            bench.round(at)
+        calls_before = list(bench.go2rtc.preload_calls)
+        bench.round(55)
+        # THEN
+        assert calls_before == []
+        assert bench.go2rtc.preload_calls == [False, True]
+
+    def test_refused_put_of_a_restart_counts_from_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A preload removed and not put again is asked 5 s after that put, not after the first round without it."""
+        # GIVEN
+        bench = Bench()
+        bench.round(0, video_bytes=1000)
+        bench.round(1, video_bytes=2000)
+        bench.round(20, video_bytes=2000)  # failed since 20 s
+        real = bench.go2rtc.set_preload
+
+        async def refuse_the_put(on: bool) -> None:
+            await real(on)
+            if on:
+                bench.go2rtc.preload = False
+                raise Go2rtcRefused(500, "file is read-only")
+
+        monkeypatch.setattr(bench.go2rtc, "set_preload", refuse_the_put)
+        bench.round(50, video_bytes=2000)
+        # WHEN
+        for at in range(51, 55):
+            bench.round(at)
+        calls_before = list(bench.go2rtc.preload_calls)
+        bench.round(55)
+        # THEN
+        assert calls_before == [False, True]
+        assert bench.go2rtc.preload_calls == [False, True, True]
 
 
 class TestForget:
@@ -846,9 +1046,9 @@ class TestLogs:
         caplog.set_level(logging.INFO, logger=WATCH_LOGGER)
         # WHEN
         bench.round(0)
-        bench.round(1)
+        bench.round(5)
         bench.on_demand = True
-        bench.round(2)
+        bench.round(6)
         # THEN
         assert [record.getMessage() for record in caplog.records] == [
             "Camera preload on",
