@@ -13,7 +13,8 @@ lint:
 
 # Tests sans le matériel, le modèle ni le banc complet (comme la CI)
 test:
-    cd backend && uv run pytest -m "not hardware and not model and not bench"
+    # Cinq processus, chacun avec sa base ; un test à la fois, pour répartir les plus longs. Pas de `--dist loadfile` : les tests qui vident la base doivent passer en dernier.
+    cd backend && uv run pytest -n 5 --maxschedchunk 1 -m "not hardware and not model and not bench"
     cd backend && uv run pytest ../scripts
     cd frontend && npx vitest --run
 

@@ -67,7 +67,7 @@ Les commandes de Django passent par `manage.py`, par exemple `uv run python mana
 ## Tests et qualité
 
 ```bash
-uv run pytest -m "not hardware and not model and not bench"   # comme la CI
+uv run pytest -n 5 --maxschedchunk 1 -m "not hardware and not model and not bench"   # ceux de la CI, en parallèle
 uv run ruff check          # style
 uv run ruff format         # mise en forme
 uv run pyright             # types

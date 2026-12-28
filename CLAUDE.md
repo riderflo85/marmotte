@@ -12,7 +12,7 @@ Python est installé et géré par **uv** (version figée dans `backend/.python-
 |---|---|
 | Installer le back | `cd backend && uv sync` |
 | Configurer le back | `cd backend && cp .env.example .env`, puis y mettre une clé générée (commande dans le fichier) |
-| Tests back (comme la CI) | `cd backend && uv run pytest -m "not hardware and not model and not bench"` |
+| Tests back (ceux de la CI, en parallèle) | `cd backend && uv run pytest -n 5 --maxschedchunk 1 -m "not hardware and not model and not bench"` (pytest-xdist, une base par processus ; la CI les lance l'un après l'autre) |
 | Style et types du back | `uv run ruff check`, `uv run ruff format`, `uv run pyright` (dans `backend/`) |
 | Serveur de dev | `just web` (= `cd backend && uv run uvicorn marmotte.asgi:application --reload --timeout-graceful-shutdown 3`) : l'API, le flux SSE et la boucle du web ; `/api/health`, `/api/docs` |
 | Installer le front | `cd frontend && npm ci` |
@@ -133,6 +133,7 @@ Tout bug, problème d'architecture ou remarque repéré en passant et **hors du 
 - Un seul processus Uvicorn (`--workers 1`, la valeur par défaut) : la boucle du web et l'état du flux SSE vivent dans le processus (une seconde instance sert l'API sans la boucle, verrou `RUN_DIR/web.lock`). Une connexion SSE ne finit jamais seule : sans `--timeout-graceful-shutdown 3` (posé par `just web`), l'arrêt et le rechargement attendent le téléphone.
 - Un routeur django-ninja dont la vue a le chemin `""` reçoit son préfixe dans l'`api_urls.py` du module et se monte sous `""` dans `api.py` : un préfixe donné dans `api.py` fait générer une barre oblique finale par ninja, et `/api/…` répond 301.
 - Un réglage ajouté à `backend/.env` n'est lu qu'au démarrage de chaque service : relancer le web (le `--reload` de `just web` surveille le code, pas `.env`), la détection et les notifications (un `MARMOTTE_SIMULATION` non lu se voit sur le PC : `simulate reboot` ne change rien, et le web journalise une erreur `IR-cut filter could not be set`, `pinctrl` n'existant pas sur le PC).
+- pytest-xdist : jamais `--dist loadfile` ni `loadscope`, qui mêlent les tests qui vident la base (`transaction=True`) aux autres, et font échouer ceux qui lisent les lignes créées par les migrations ; deux `pytest` lancés en même temps sans xdist se partagent le même fichier de base et se gênent.
 - Un test qui simule une migration en attente utilise `unapply_leaf_migration(app_label)` (`marmotte/base/tests/migration_leaf.py`), jamais un nom de migration écrit à la main : il casserait à la prochaine migration du module.
 - go2rtc 1.9.15 retire de ses réponses toute adresse `172.16.0.0/12` (il la prend pour une adresse de Docker) : le partage de connexion d'un iPhone donne du `172.20.10.x`, donc le relais du live ajoute lui-même les candidats de cette adresse (`marmotte/live/utils/candidates.py`).
 - go2rtc n'ouvre ses sockets que sur les adresses présentes à son démarrage : le web le relance (`POST /api/exit?code=0`, systemd le remet en route) quand l'IPv4 du Pi change (go2rtc n'a d'UDP qu'en IPv4, son TCP écoute partout), et `/api/exit` doit rester dans `api.allow_paths` de ses deux configurations.
