@@ -187,11 +187,15 @@ class CameraWatcher:
             return None
 
     def _look_at_images(self, now: float, reading: _Reading | None) -> None:
-        """Note an image if the bytes of the running video source differ from the last round (a lower count too)."""
+        """Note an image if the bytes of the running video source differ from a count read before (a lower one too).
+
+        The first count read proves nothing: after a restart of the web it may be the one of a frozen image.
+        """
         if reading is None:
             return  # the last count is kept: a frozen one must not look new after a round without answer
         info = reading.info
-        if info.video_running and info.video_bytes > 0 and info.video_bytes != self._last_bytes:
+        differs = self._last_bytes is not None and info.video_bytes != self._last_bytes
+        if info.video_running and info.video_bytes > 0 and differs:
             self._last_image_at = now
             self._failed_opening = False
         self._last_bytes = info.video_bytes

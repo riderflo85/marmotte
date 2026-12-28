@@ -108,6 +108,38 @@ class TestTiming:
         assert (watcher.name, watcher.every_s) == ("camera watcher", CAMERA_POLL_S)
 
 
+class TestFirstCount:
+    def test_first_count_of_a_frozen_source_is_no_image(self) -> None:
+        """A watcher that just started proves nothing with one count: a frozen one never becomes an image."""
+        # GIVEN
+        bench = Bench()
+        # WHEN
+        statuses = [bench.round(at, video_bytes=1000) for at in (0, 1, 16)]
+        # THEN
+        assert statuses == [CameraStatus.UNKNOWN, CameraStatus.UNKNOWN, CameraStatus.FAILED]
+
+    def test_next_count_that_differs_is_an_image(self) -> None:
+        """The image is the count that differs from one read before."""
+        # GIVEN
+        bench = Bench()
+        # WHEN
+        statuses = [bench.round(0, video_bytes=1000), bench.round(1, video_bytes=2000)]
+        # THEN
+        assert statuses == [CameraStatus.UNKNOWN, CameraStatus.OK]
+
+    def test_first_count_after_forget_is_no_image(self) -> None:
+        """A count read before ``forget`` is not compared with the ones read after."""
+        # GIVEN
+        bench = Bench()
+        bench.round(0, video_bytes=1000)
+        bench.round(1, video_bytes=2000)
+        bench.watcher.forget()
+        # WHEN
+        statuses = [bench.round(2, video_bytes=3000), bench.round(3, video_bytes=4000)]
+        # THEN
+        assert statuses == [CameraStatus.UNKNOWN, CameraStatus.OK]
+
+
 class TestPermanent:
     def test_unknown_before_first_tick(self) -> None:
         """Before the first round nothing is known, and asking costs no call to go2rtc."""
@@ -124,9 +156,9 @@ class TestPermanent:
         # GIVEN
         bench = Bench()
         # WHEN
-        statuses = [bench.round(0, video_bytes=1000), bench.round(1, video_bytes=2000)]
+        statuses = [bench.round(at, video_bytes=1000 * (at + 1)) for at in range(3)]
         # THEN
-        assert statuses == [CameraStatus.OK, CameraStatus.OK]
+        assert statuses == [CameraStatus.UNKNOWN, CameraStatus.OK, CameraStatus.OK]
 
     def test_status_makes_no_call_to_go2rtc(self) -> None:
         """Reading the state, as often as the views want, never asks go2rtc."""
@@ -173,7 +205,7 @@ class TestPermanent:
         arrived = [bench.round(11, video_bytes=1000), bench.round(12, video_bytes=5000)]
         # THEN
         assert waiting == [CameraStatus.UNKNOWN] * 3
-        assert arrived == [CameraStatus.OK, CameraStatus.OK]
+        assert arrived == [CameraStatus.UNKNOWN, CameraStatus.OK]
 
     def test_unreachable_go2rtc_is_failed_after_grace(self) -> None:
         """A go2rtc that never answers is unknown during the grace and failed after: nothing arrives."""
@@ -712,7 +744,7 @@ class TestPreload:
         logged_in_the_first_minute = len(caplog.records)
         bench.round(61, video_bytes=4000)
         # THEN
-        assert statuses == [CameraStatus.OK] * 3
+        assert statuses == [CameraStatus.UNKNOWN, CameraStatus.OK, CameraStatus.OK]
         assert bench.go2rtc.preload_calls == [True] * 4
         assert logged_in_the_first_minute == 1
         assert len(caplog.records) == 2

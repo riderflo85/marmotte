@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import UTC
 from datetime import datetime
@@ -22,6 +23,9 @@ from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import LiveStatus
 from marmotte.common.round_status import ROUND_STATUS_FILE_NAME
 from marmotte.common.round_status import write_round_status
+from marmotte.live.tests.fakes import FakeGo2rtc
+from marmotte.live.utils.camera_watch import CameraWatcher
+from marmotte.live.utils.go2rtc import StreamInfo
 from marmotte.modes.models import ModeState
 from marmotte.modes.tests.factories import queued_kinds
 from marmotte.modes.tests.factories import set_mode_state
@@ -705,6 +709,43 @@ AWAY = float("inf")
 @pytest.mark.django_db
 @pytest.mark.usefixtures("recipient")
 class TestFailuresInLoop:
+    def test_a_frozen_image_after_a_web_restart_is_not_a_return(self, rounds: Round) -> None:
+        """The first byte count a new web reads is no image: « Caméra rétablie » waits for a real one."""
+        # GIVEN: a camera on demand, watched, whose image freezes at 220 s; then told in failure
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        go2rtc = FakeGo2rtc(preload=False)
+
+        async def on_demand() -> bool:
+            return True
+
+        def new_watcher() -> CameraWatcher:
+            watcher = CameraWatcher(go2rtc, on_demand, monotonic=lambda: rounds.clock.uptime_s)
+            rounds.runtime.camera = watcher
+            return watcher
+
+        def watch(start_s: int, end_s: int, *, viewers: int, frozen_at: int | None = None) -> None:
+            for at_s in range(start_s, end_s):
+                video_bytes = 1000 * (at_s if frozen_at is None else frozen_at)
+                go2rtc.info = StreamInfo(exists=True, video_running=True, video_bytes=video_bytes, viewers=viewers)
+                rounds.clock.uptime_s = at_s
+                asyncio.run(watcher.tick())
+                rounds.run_healthy(at_s)
+
+        watcher = new_watcher()
+        watch(180, 220, viewers=1)
+        watch(220, 270, viewers=1, frozen_at=219)
+        assert queued_kinds() == [NotificationKind.CAMERA_FAILED]
+        # WHEN: the web restarts, and the parent leaves four seconds later
+        restart_web(rounds)
+        watcher = new_watcher()
+        watch(270, 274, viewers=1, frozen_at=219)
+        watch(274, 400, viewers=0, frozen_at=219)
+        before = queued_kinds()
+        watch(400, 410, viewers=1)
+        # THEN
+        assert before == [NotificationKind.CAMERA_FAILED]
+        assert queued_kinds() == [NotificationKind.CAMERA_FAILED, NotificationKind.CAMERA_RESTORED]
+
     def test_a_deploy_rings_nobody(self, rounds: Round) -> None:
         """Everything stops and comes back during a Sieste: nothing is queued."""
         # GIVEN
