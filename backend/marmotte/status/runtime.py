@@ -14,6 +14,7 @@ import threading
 from collections.abc import Awaitable
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import field
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -33,6 +34,9 @@ from marmotte.common.live_status import fresh_live_status
 from marmotte.common.live_status import read_live_status
 from marmotte.common.reset_button import read_reset_button
 from marmotte.common.reset_button import simulated_reset_button
+from marmotte.common.round_status import ROUND_STATUS_FILE_NAME
+from marmotte.common.round_status import is_round_recent
+from marmotte.common.round_status import read_round_status
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
 from marmotte.live.utils.go2rtc import Go2rtcApi
@@ -63,6 +67,7 @@ from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.notifications.utils.queue import is_sending
 from marmotte.status.schemas import StateOut
+from marmotte.status.utils.failure_watch import FailureWatch
 from marmotte.status.utils.mic_test import MicTester
 from marmotte.status.utils.probes import CameraProbe
 from marmotte.status.utils.probes import NetworkProbe
@@ -99,6 +104,8 @@ class WebRuntime:
     """The watcher of the certificate that is served; ``None`` when there is none to watch (an address in http)."""
     name_watcher: NameWatcher | None = None
     """The watcher that keeps the name on the address of the Pi; ``None`` without a DNS zone, and in simulation."""
+    failures: FailureWatch = field(default_factory=FailureWatch)
+    """The failures of the watched parts, fed by the loop of the web."""
     latest_state: StateOut | None = None
     """The last state built by the loop of the web; ``None`` until it has built one."""
     latest_at_s: float | None = None
@@ -277,3 +284,8 @@ def read_live(runtime: WebRuntime, boot: BootReading) -> LiveStatus | None:
     keeps the call the same for every reader of the state.
     """
     return fresh_live_status(read_live_status(settings.RUN_DIR / LIVE_STATUS_FILE_NAME), boot)
+
+
+def is_sending_working(boot: BootReading) -> bool:
+    """Whether the notifications service succeeded a round a few seconds before ``boot`` (``is_round_recent``)."""
+    return is_round_recent(read_round_status(settings.RUN_DIR / ROUND_STATUS_FILE_NAME), boot)

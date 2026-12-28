@@ -65,6 +65,9 @@ RESERVATION = timedelta(seconds=10)
 CLOCK_SET_BACK_MIN = timedelta(seconds=10)
 """How far ahead a date must be to show that the clock was set back: below, another program wrote it a moment after this
 one read the clock."""
+FALLBACK_DELAY = timedelta(seconds=2)
+"""How long a delivery is due before a sender that stands in for the service takes it (the safety net of the detection,
+the web): the service had 2 s to send it, so it is not running."""
 BACKOFF_S = (1, 2, 4, 8, 16, 32, 60)
 """Wait after the 1st, 2nd… failed attempt before the next one, in seconds; 60 s from the 7th on."""
 MIN_ATTEMPTS_BEFORE_EXPIRY = 3

@@ -2,6 +2,7 @@ from typing import Self
 
 from django.db import models
 
+from marmotte.common.enums import FailureNotice
 from marmotte.common.enums import Service
 from marmotte.modes.utils.machine import ModeSnapshot
 
@@ -46,6 +47,27 @@ class ModeState(models.Model):
     )
     camera_failure_accepted = models.BooleanField(
         default=False, help_text="A parent accepted the camera failure; cleared when the camera comes back."
+    )
+    detection_notice = models.CharField(
+        max_length=10,
+        choices=[(notice.value, notice.value) for notice in FailureNotice],
+        default=FailureNotice.NONE.value,
+        db_default=FailureNotice.NONE.value,
+        help_text="Last announcement about the detection in this boot; none when there is no incident.",
+    )
+    sending_notice = models.CharField(
+        max_length=10,
+        choices=[(notice.value, notice.value) for notice in FailureNotice],
+        default=FailureNotice.NONE.value,
+        db_default=FailureNotice.NONE.value,
+        help_text="Last announcement about the sending of the notifications in this boot; none without incident.",
+    )
+    camera_notice = models.CharField(
+        max_length=10,
+        choices=[(notice.value, notice.value) for notice in FailureNotice],
+        default=FailureNotice.NONE.value,
+        db_default=FailureNotice.NONE.value,
+        help_text="Last announcement about the camera in this boot; none when there is no incident.",
     )
     updated_at = models.DateTimeField(auto_now=True, help_text="When the row was last written.")
 

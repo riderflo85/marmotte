@@ -5,33 +5,48 @@ import socket
 import tempfile
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.utils import timezone
 from pytest_django import Settings
 
 from marmotte.common.enums import NetworkLink
+from marmotte.common.enums import NotificationKind
+from marmotte.common.round_status import ROUND_STATUS_FILE_NAME
 from marmotte.common.service_notify import ServiceNotifier
 from marmotte.live.tests.fakes import FakeGo2rtc
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
 from marmotte.live.utils.go2rtc import StreamInfo
+from marmotte.modes.tests.factories import set_mode_state
 from marmotte.naming.tests.fakes import FakeDns
 from marmotte.naming.utils.certificate import Certificate
 from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.name_watch import NameWatcher
 from marmotte.nest.utils.button_watch import ResetButtonWatcher
+from marmotte.notifications.models import Claimant
+from marmotte.notifications.models import Delivery
+from marmotte.notifications.tests.factories import make_phone
+from marmotte.notifications.tests.fakes import FakePushSender
+from marmotte.notifications.utils.push import PywebpushSender
+from marmotte.notifications.utils.queue import enqueue
 from marmotte.status.runtime import WebRuntime
 from marmotte.status.runtime import make_network_watcher
 from marmotte.status.schemas import StateOut
 from marmotte.status.tests.fakes import FakeBootClock
 from marmotte.status.tests.fakes import install_runtime
+from marmotte.status.tests.fakes import make_live
 from marmotte.status.tests.fakes import make_runtime
+from marmotte.status.tests.fakes import write_live
 from marmotte.status.utils.loop_task import LoopLock
 from marmotte.status.utils.loop_task import run_web_loop
 from marmotte.status.utils.loop_task import start_web_loop
 from marmotte.status.utils.loop_task import stop_web_loop
+from marmotte.status.utils.queue_rescue import QueueRescue
 from marmotte.status.utils.web_loop import WebLoop
 
 WAIT_TIMEOUT_S = 15.0
@@ -441,6 +456,37 @@ class TestStartAndStopWebLoop:
         after.release()
         asyncio.run(stop_web_loop())
 
+    def test_the_rescue_sends_while_the_service_is_down(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Detection running and no file of the notifications service: a waiting delivery is taken by the web."""
+        # GIVEN
+        runtime = install_runtime(uptime_s=200.0)
+        set_mode_state()
+        make_phone("iPhone")
+        (settings.RUN_DIR / ROUND_STATUS_FILE_NAME).unlink(missing_ok=True)
+        write_live(settings.RUN_DIR, make_live(200.0))
+        sender = FakePushSender()
+        monkeypatch.setattr(PywebpushSender, "from_settings", lambda: sender)
+        monkeypatch.setattr(QueueRescue, "every_s", EVERY_S)
+
+        async def scenario() -> bool:
+            await start_web_loop()
+            try:
+                # Queued once the loop has observed: before that the sending is unknown, not failed.
+                await _wait_until(lambda: runtime.latest_state is not None)
+                queued_at = timezone.now() - timedelta(seconds=10)
+                await sync_to_async(enqueue)(NotificationKind.TEST, queued_at, now=queued_at)
+                return await _wait_until(lambda: bool(sender.sent))
+            finally:
+                await stop_web_loop()
+
+        # WHEN
+        sent = asyncio.run(scenario())
+        # THEN
+        assert sent is True
+        assert Delivery.objects.get().sent_by == Claimant.WEB
+
     def test_the_loop_of_the_server_speaks_to_systemd(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The loop started by the server sends its signs to the socket of ``NOTIFY_SOCKET``."""
         # GIVEN
@@ -485,7 +531,7 @@ class TestStartAndStopWebLoop:
         asked, running, remaining = asyncio.run(scenario())
         # THEN
         assert asked is True
-        assert {"web-loop", "camera-watcher"} <= running
+        assert {"web-loop", "camera-watcher", "queue-rescue"} <= running
         assert remaining.isdisjoint({"web-loop", "camera-watcher"})
         assert go2rtc.closed is True
         assert go2rtc.running_at_close is not None

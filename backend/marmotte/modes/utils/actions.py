@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from marmotte.base.utils.errors import ActionRefused
 from marmotte.common.boot import BootReading
+from marmotte.common.enums import FailureNotice
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import Mode
 from marmotte.common.enums import NotificationKind
@@ -36,14 +37,30 @@ logger = logging.getLogger(__name__)
 
 
 def _mark_boot_started(state: ModeState, boot: BootReading) -> None:
-    """Record that the web service has done the start-up of ``boot``, and begin its micro incident count anew.
+    """Record that the web service has done the start-up of ``boot``, and begin its incident counts anew.
 
-    A boot already recorded is left as it is, ``mic_failure_notified`` included: it belongs to an incident of this boot.
-    The caller writes ``state``.
+    A boot already recorded is left as it is, ``mic_failure_notified`` and the announced failures included: they belong
+    to incidents of this boot. The caller writes ``state``.
     """
     if state.boot_id != boot.boot_id:
         state.boot_id = boot.boot_id
         state.mic_failure_notified = False
+        state.detection_notice = FailureNotice.NONE.value
+        state.sending_notice = FailureNotice.NONE.value
+        state.camera_notice = FailureNotice.NONE.value
+
+
+def _tell_start_failure(state: ModeState, mic: MicStatus, detection_failed_at: datetime | None, now: datetime) -> None:
+    """Queue the failure that stops the alerts at the start-up, and record it in ``state``: one message for one failure.
+
+    A detection that does not run (``detection_failed_at``) is told alone: the micro cannot be judged without it.
+    """
+    if detection_failed_at is None:
+        enqueue(NotificationKind.MIC_FAILED, now, now=now)
+        state.mic_failure_notified = True
+    else:
+        enqueue(NotificationKind.DETECTION_FAILED, detection_failed_at, now=now)
+        state.detection_notice = FailureNotice.FAILED.value
 
 
 def _refuse_launch(mode: Mode, already_running: tuple[Mode, ...]) -> None:
@@ -149,7 +166,13 @@ def end_service(boot: BootReading, *, now: datetime | None = None) -> ModeState:
     return state
 
 
-def start_boot(boot: BootReading, mic: MicStatus, *, now: datetime | None = None) -> ModeState:
+def start_boot(
+    boot: BootReading,
+    mic: MicStatus,
+    *,
+    detection_failed_at: datetime | None = None,
+    now: datetime | None = None,
+) -> ModeState:
     """Do the start-up of ``boot``: resume the mode in service and tell the parents (D100, D105, D106).
 
     Nothing is done when the start-up of this boot is already done. Otherwise ``boot_id`` is recorded, the micro
@@ -164,6 +187,9 @@ def start_boot(boot: BootReading, mic: MicStatus, *, now: datetime | None = None
     - ``none``: nothing to send, the mode becomes the setup.
 
     « Micro en panne » is recorded in ``mic_failure_notified``, so that the loop of the web does not send it twice.
+    ``detection_failed_at`` is ``None`` when the detection runs, else the time its failure started: « Détection en
+    panne » then replaces « Micro en panne », whatever ``mic`` says, and is recorded in ``detection_notice``.
+
     During a maintenance (an update that restarted the Pi) the service is resumed in the row but nothing is queued, not
     even « Micro en panne »: the update owns the moment, and the loop of the web tells a micro still failing.
     """
@@ -184,18 +210,16 @@ def start_boot(boot: BootReading, mic: MicStatus, *, now: datetime | None = None
                 state.countdown_s = countdown_s
                 state.countdown_ends_at_s = ends_at_s
                 if tell_parents:
-                    if mic == MicStatus.OK:
+                    if mic == MicStatus.OK and detection_failed_at is None:
                         remaining_s = max(0.0, ends_at_s - boot.uptime_s)
                         enqueue(NotificationKind.SIESTE_RESUMED, now + timedelta(seconds=remaining_s), now=now)
                     else:
-                        enqueue(NotificationKind.MIC_FAILED, now, now=now)
-                        state.mic_failure_notified = True
+                        _tell_start_failure(state, mic, detection_failed_at, now)
             case Service.SILENT:
                 if tell_parents:
                     enqueue(NotificationKind.SILENT_RESUMED, now, now=now)
-                    if mic != MicStatus.OK:
-                        enqueue(NotificationKind.MIC_FAILED, now, now=now)
-                        state.mic_failure_notified = True
+                    if mic != MicStatus.OK or detection_failed_at is not None:
+                        _tell_start_failure(state, mic, detection_failed_at, now)
             case Service.NONE:
                 pass
         state.save()

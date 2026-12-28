@@ -15,11 +15,15 @@ from pathlib import Path
 from asgiref.sync import sync_to_async
 from django.conf import settings
 
+from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import WatchedPart
 from marmotte.common.log_limit import LogLimiter
 from marmotte.common.service_notify import ServiceNotifier
 from marmotte.common.watch_task import Watcher
 from marmotte.common.watch_task import run_watcher
+from marmotte.notifications.utils.push import PywebpushSender
 from marmotte.status.runtime import get_runtime
+from marmotte.status.utils.queue_rescue import QueueRescue
 from marmotte.status.utils.web_loop import LOOP_EVERY_S
 from marmotte.status.utils.web_loop import WebLoop
 
@@ -166,6 +170,10 @@ async def start_web_loop() -> None:
             runtime.live_sessions,
             runtime.reset_button,
             runtime.network_watcher,
+            QueueRescue(
+                lambda: runtime.failures.status(WatchedPart.SENDING) == ComponentStatus.FAILED,
+                PywebpushSender.from_settings,
+            ),
         )
         if watcher is not None
     ]

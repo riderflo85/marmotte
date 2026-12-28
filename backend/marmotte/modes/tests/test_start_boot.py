@@ -20,6 +20,7 @@ from marmotte.modes.utils.machine import effective_mode
 from marmotte.notifications.models import Notification
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.preferences.models import Preferences
+from marmotte.status.utils.mic_incidents import MicIncidentTracker
 
 NOW = datetime(2026, 11, 30, 14, 32, 45, tzinfo=UTC)
 """The instant given to ``start_boot``; 30 s later is in the next minute, so a text written from it shows the minute."""
@@ -269,3 +270,49 @@ class TestStartBoot:
         # THEN
         notification = Notification.objects.get()
         assert before <= notification.created_at <= timezone.now()
+
+    @pytest.mark.parametrize("mic", [MicStatus.UNKNOWN, MicStatus.SILENT, MicStatus.TEST_FAILED])
+    @pytest.mark.parametrize("service", [Service.SIESTE, Service.SILENT])
+    def test_without_detection_tells_the_detection_alone(self, service: Service, mic: MicStatus) -> None:
+        """One message for one failure: « Détection en panne » replaces « Micro en panne », a failed test included."""
+        # GIVEN
+        set_mode_state(service, boot_id="old", countdown_ends_at_s=5000.0)
+        failed_at = NOW - timedelta(minutes=2)
+        # WHEN
+        state = start_boot(BootReading("b", 130.0), mic, detection_failed_at=failed_at, now=NOW)
+        # THEN
+        kinds = [NotificationKind.DETECTION_FAILED]
+        if service == Service.SILENT:
+            kinds.append(NotificationKind.SILENT_RESUMED)
+        assert queued_kinds() == sorted(kinds)
+        assert Notification.objects.get(kind=NotificationKind.DETECTION_FAILED).event_at == failed_at
+        assert ModeState.load().detection_notice == "failed"
+        assert ModeState.load().mic_failure_notified is False
+        # The next round of the web, with the detection still away, adds nothing about the micro.
+        MicIncidentTracker().step(
+            state, Mode.SILENT, MicStatus.TEST_FAILED, BootReading("b", 130.5), NOW, detection_running=False
+        )
+        assert queued_kinds() == sorted(kinds)
+
+    @pytest.mark.parametrize("service", [Service.SIESTE, Service.SILENT])
+    def test_with_a_silent_micro_tells_the_micro(self, service: Service) -> None:
+        """The detection runs and the micro is silent: « Micro en panne », and no incident of the detection."""
+        # GIVEN
+        set_mode_state(service, boot_id="old", countdown_ends_at_s=5000.0)
+        # WHEN
+        start_boot(BootReading("b", 130.0), MicStatus.SILENT, detection_failed_at=None, now=NOW)
+        # THEN
+        assert NotificationKind.MIC_FAILED in queued_kinds()
+        assert NotificationKind.DETECTION_FAILED not in queued_kinds()
+        assert ModeState.load().detection_notice == "none"
+
+    def test_new_boot_forgets_the_announced_failures(self) -> None:
+        """The announcements belong to a boot: a new one starts with none."""
+        # GIVEN
+        set_mode_state(boot_id="old")
+        ModeState.objects.update(detection_notice="failed", sending_notice="unstable", camera_notice="failed")
+        # WHEN
+        start_boot(BootReading("b", 20.0), MicStatus.OK, now=NOW)
+        # THEN
+        state = ModeState.load()
+        assert (state.detection_notice, state.sending_notice, state.camera_notice) == ("none", "none", "none")
