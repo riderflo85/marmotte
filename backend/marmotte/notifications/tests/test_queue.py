@@ -1,5 +1,6 @@
 import logging
 from datetime import timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -106,6 +107,16 @@ class TestEnqueue:
         assert notification.title == "Bébé pleure"
         assert notification.created_at == now
         assert notification.deadline_at == now + timedelta(seconds=600)
+
+    def test_enqueue_without_time(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """A notification queued while the clock is not set holds no time."""
+        # GIVEN: the folder of systemd-timesyncd, without the file of a synchronisation.
+        monkeypatch.setattr("marmotte.common.clock_sync.TIMESYNC_DIR", tmp_path)
+        # WHEN
+        notification = enqueue(NotificationKind.CRY, timezone.now())
+        # THEN
+        notification.refresh_from_db()
+        assert notification.body == "L'heure du babyphone n'est pas encore réglée"
 
     def test_recipients_are_frozen_at_enqueue(self) -> None:
         """A phone added after a notification was queued gets nothing, even when the notification is replayed."""

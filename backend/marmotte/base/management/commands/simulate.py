@@ -1,4 +1,4 @@
-"""Change the simulated state of the babyphone on the PC: reboot, camera, network, certificate, button."""
+"""Change the simulated state of the babyphone on the PC: reboot, camera, network, certificate, button, clock."""
 
 import time
 from argparse import ArgumentParser
@@ -27,6 +27,9 @@ CHOICES = [ComponentStatus.OK.value, ComponentStatus.FAILED.value]
 ON_OFF = ["on", "off"]
 """The values of the simulated things that are there or not."""
 
+CLOCK_STATES = ["synced", "unsynced"]
+"""The states of the simulated clock of the day: set since the boot, or not yet."""
+
 
 def _describe(days: int | None) -> str:
     """The days left of the simulated certificate, or ``none``."""
@@ -49,7 +52,9 @@ def _certificate_days(text: str) -> int | None:
 
 
 class Command(BaseCommand):
-    help = "Change the simulated state of the babyphone (reboot, camera, network, certificate, button) or show it."
+    help = (
+        "Change the simulated state of the babyphone (reboot, camera, network, certificate, button, clock) or show it."
+    )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         subparsers = parser.add_subparsers(dest="what", required=True)
@@ -65,6 +70,8 @@ class Command(BaseCommand):
             ("setup-phone", "connect a phone to the simulated setup Wi-Fi, or disconnect it"),
         ):
             subparsers.add_parser(name, help=text).add_argument("status", choices=ON_OFF)
+        clock = subparsers.add_parser("clock", help="say whether the simulated clock of the day is set")
+        clock.add_argument("status", choices=CLOCK_STATES)
         certificate = subparsers.add_parser("certificate", help="set the days left of the simulated certificate")
         certificate.add_argument(
             "days", type=_certificate_days, help="days left (0: expired), or 'none' for no certificate"
@@ -96,6 +103,9 @@ class Command(BaseCommand):
             case "setup-phone":
                 write_simulation(run_dir, replace(state, setup_phones=int(options["status"] == "on")))
                 self.stdout.write(f"setup phone: {options['status']}")
+            case "clock":
+                write_simulation(run_dir, replace(state, clock_synced=options["status"] == "synced"))
+                self.stdout.write(f"clock: {options['status']}")
             case "certificate":
                 days = cast("int | None", options["days"])  # already read by _certificate_days
                 write_simulation(run_dir, replace(state, certificate_days=days))
@@ -116,3 +126,4 @@ class Command(BaseCommand):
         self.stdout.write(f"setup phone: {'on' if state.setup_phones else 'off'}")
         self.stdout.write(f"saved wifi: {', '.join(state.saved_wifi) or 'none'}")
         self.stdout.write(f"certificate: {_describe(state.certificate_days)}")
+        self.stdout.write(f"clock: {'synced' if state.clock_synced else 'unsynced'}")

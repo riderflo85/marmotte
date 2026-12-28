@@ -20,7 +20,7 @@ CABLE_STATES = ("online", "offline", "unplugged")
 
 @dataclass(frozen=True)
 class SimulationState:
-    """The simulated boot, camera, network, certificate and reset button."""
+    """The simulated boot, camera, network, certificate, reset button and clock."""
 
     boot_id: str
     """Identifier of the simulated boot."""
@@ -40,6 +40,8 @@ class SimulationState:
     """Phones that join the simulated setup Wi-Fi once it is open."""
     saved_wifi: tuple[str, ...] = ("Maison",)
     """Names of the networks the simulated Pi knows. Never their passwords."""
+    clock_synced: bool = True
+    """Whether the simulated clock of the day was set since the boot."""
 
 
 def _new_boot_id() -> str:
@@ -60,6 +62,7 @@ def _parse(text: str) -> SimulationState:
     home_wifi = data.get("home_wifi")
     setup_phones = data.get("setup_phones")
     saved_wifi = data.get("saved_wifi")
+    clock_synced = data.get("clock_synced")
     defaults = SimulationState(boot_id=boot_id, boot_monotonic_s=0.0, camera=ComponentStatus.OK)
     return SimulationState(
         boot_id=boot_id,
@@ -76,6 +79,7 @@ def _parse(text: str) -> SimulationState:
             if isinstance(saved_wifi, list) and all(isinstance(name, str) for name in saved_wifi)
             else defaults.saved_wifi
         ),
+        clock_synced=clock_synced if isinstance(clock_synced, bool) else defaults.clock_synced,
     )
 
 

@@ -36,6 +36,7 @@ class TestSimulation:
             home_wifi=False,
             setup_phones=1,
             saved_wifi=("Maison", "Café"),
+            clock_synced=False,
         )
         # WHEN
         write_simulation(tmp_path, state)
@@ -102,7 +103,7 @@ class TestSimulation:
         path = tmp_path / SIMULATION_FILE_NAME
         path.write_text(
             '{"boot_id": "x", "boot_monotonic_s": 1.5, "camera": "ok", "cable": "cut", "home_wifi": "no",'
-            ' "setup_phones": "two", "saved_wifi": "Maison"}',
+            ' "setup_phones": "two", "saved_wifi": "Maison", "clock_synced": "no"}',
             encoding="utf-8",
         )
         # WHEN

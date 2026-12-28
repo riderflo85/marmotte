@@ -64,6 +64,21 @@ class TestSimulateCommand:
         assert read_simulation(_run_dir(settings)).cable == cable
         assert out.strip() == f"cable: {cable}"
 
+    def test_clock(self, settings: Settings) -> None:
+        """The "clock" command says whether the simulated clock is set, and "show" prints it."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        out, _err = _simulate("clock", "unsynced")
+        unsynced = read_simulation(_run_dir(settings)).clock_synced
+        shown, _err = _simulate("show")
+        _simulate("clock", "synced")
+        # THEN
+        assert out.strip() == "clock: unsynced"
+        assert unsynced is False
+        assert "clock: unsynced" in shown
+        assert read_simulation(_run_dir(settings)).clock_synced is True
+
     def test_home_wifi(self, settings: Settings) -> None:
         """The "home-wifi" command removes the simulated home network, or brings it back."""
         # GIVEN

@@ -33,6 +33,12 @@ def _isolated_runtime(settings: Settings, tmp_path: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _clock_set(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Take the clock as set, whatever the machine says: the texts of the notifications depend on it."""
+    monkeypatch.setattr("marmotte.common.clock_sync.TIMESYNC_DIR", tmp_path / "no-timesync")
+
+
+@pytest.fixture(autouse=True)
 def _no_network_command(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test starts ``nmcli`` nor ``iw``, even on a machine that has them: the runtime gets a runner that refuses."""
 
