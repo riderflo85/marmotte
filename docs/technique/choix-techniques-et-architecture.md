@@ -140,7 +140,7 @@ flowchart LR
 | Bouton | **Bouton poussoir de réinitialisation**, caché (trou « trombone ») | Une broche GPIO libre | P43. |
 | Stockage | Carte microSD de **32 Go** conseillée | — | Deux copies du système + partie données (T9). |
 | Alimentation | Secteur 5,1 V / 3 A en USB-C ; **batterie UGREEN PB722** en dépannage | USB-C | Le Pi ne connaît pas le niveau de la batterie (§ 6.9). Module batterie intégré plus tard (D38). |
-| Refroidissement | Boîtier alu à deux ventilateurs, gardé pour l'instant | — | Refroidissement passif à évaluer (D50, P33) : bruit capté par le micro. |
+| Refroidissement | Boîtier alu à deux ventilateurs, gardé pour l'instant | — | Refroidissement passif à évaluer (D50, P33) : bruit capté par le micro. *Amendé le 2026-12-28* : les ventilateurs sont débranchés, le Pi de dev tourne déjà sans eux. |
 
 *Amendé le 2026-12-24 (lot 8)* : le bouton est sur **GPIO 27** (broche 13) et la masse (broche 14), sans résistance : tirage interne posé par `gpio=27=ip,pu`, lecture par `pinctrl` (`docs/runbooks/tester-l-appairage.md`).
 

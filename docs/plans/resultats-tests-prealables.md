@@ -700,3 +700,27 @@ Avec le code du lot sur le Pi, et un réseau local en IPv4 seul, dont on ne pouv
 - **Pas vu** : le Pi qui rejoint le partage tout seul après ce geste.
 
 **Jamais essayés** : points 3 et 4 ; du point 5, l'heure de Sieste sur un partage ; du point 8, la page de configuration sans réseau connu après la panne, et le Pi rallumé sans câble avec un réseau connu après une nuit au câble ; la suite du point 9 ; le relais du 5 GHz vers toutes bandes (seul le départ en 5 GHz est vu) ; la page sur un réseau sans internet ; une connexion abandonnée ; un réseau WPA3 seul ; un nom de réseau non UTF-8 ; Android.
+
+## Lot 10 : capteur et surveillance (essais à la main sur le Pi)
+
+Fait par l'auteur le 28 décembre 2026, d'après la tâche 1 du plan `docs/plans/2026-12-28-lot-10-capteur-surveillance.md` et le runbook `docs/runbooks/brancher-le-capteur.md`. Matériel : le Pi 4 de dev (noyau 6.18.60, caméra `ov5647`, micro INMP441, ventilateurs débranchés), un SHT31-D, le Pi en Wi-Fi 2,4 GHz sur un partage de connexion.
+
+| # | Question | Résultat |
+|---|---|---|
+| 1 | Le capteur donne-t-il des valeurs plausibles ? | **Oui**, à l'adresse 0x44, dès le premier démarrage : 24,3 °C et 54 %. 900 lectures à une par seconde, sans erreur. Un souffle : 55 → 77 % en 10 s, revenu en 20 s. **Pas comparé à un thermomètre.** |
+| 2 | Débranché puis rebranché à chaud, la lecture revient-elle ? | **Oui, seule.** Mais dans ces deux essais, le pilote **n'a rendu aucune erreur**, seulement des valeurs impossibles. Fil VIN retiré : une seule lecture fausse (−45 °C, humidité plausible), sans doute parce que SDA et SCL l'alimentent encore. Ligne SDA coupée 4 s par logiciel (`pinctrl set 2 ip pu`) : −45 °C et 0 % à chaque lecture, juste dès le retour. Un fil SDA vraiment débranché donnerait plutôt une erreur d'entrée-sortie (déduit, non essayé) |
+| 3 | La température de la puce se lit-elle sans `sudo` ? | **Oui** : `/sys/class/thermal/thermal_zone0/temp` (type `cpu-thermal`), à 0,1 °C de `vcgencmd measure_temp`, cinq fois. 34 °C à l'allumage, 48 °C au plus pendant les essais |
+| 4 | Combien de temps met chaque programme à démarrer ? | Pi froid, **deux** démarrages : détection 9,5 et 9,9 s, web 5,2 et 5,3 s, notifications 4,4 et 4,5 s. Pi chaud, trois relances : 5,4 s, 4,0 s et 2,4 s au plus. Une panne s'annonce donc après **40 s** (27 + 9,9, arrondi au-dessus) |
+| 5 | Un `rpicam-vid` suspendu est-il remplacé ? | **Oui** : par `POST /api/exit`, 5 fois sur 5, en 3,3 à 4 s ; par `systemctl restart`, 1 sur 1, en 1 s. L'essai s'est arrêté là : la nouvelle caméra s'arrêtait souvent ensuite (ci-dessous). À refaire dix fois au livrable |
+| 6 | L'utilisateur de Marmotte peut-il redémarrer le Pi par polkit, des sessions SSH ouvertes ? | **Oui** : `CanReboot` répond `challenge` sans la règle, `yes` avec `org.freedesktop.login1.reboot` et `reboot-multiple-sessions` ; le Pi a redémarré |
+| 7 | `/run/systemd/timesync/synchronized` apparaît-il à la synchronisation ? | **Oui** : le fichier est créé à la seconde de « Initial clock synchronization », 37 s après l'allumage. Vu sur un démarrage avec internet ; pas essayé sans |
+
+**Après une relance de go2rtc, la caméra s'arrêtait au bout de 2 s** : il ne restait que le son, 30 à 60 s (déjà vu au lot 7, sans explication).
+
+- **Preuve** : go2rtc relancé, `rpicam-vid` relevé toutes les 0,2 s pendant 14 s. Web arrêté : 3 fois sur 3, un seul `rpicam-vid`, stable, avec des images. Web en marche : 2 fois sur 2, `rpicam-vid` arrêté environ 1,5 s après son départ, puis le son seul.
+- **Mécanisme**, lu dans le code de go2rtc 1.9.15 : il met lui-même son préchargement une seconde après son démarrage (`internal/streams/streams.go`). Le web, qui le voit absent pendant cette seconde, envoie un `PUT /api/preload` ; go2rtc traite les deux l'un après l'autre, et le second **retire le premier** (`AddPreload`, `preload.go`), ce qui arrête la caméra.
+- **Déduit, pas observé** : le `PUT` du web pendant ces deux relances (il ne se journalise pas à ce niveau ; aux démarrages du Pi, le web a bien écrit qu'un `PUT` restait sans réponse), l'ordre des deux demandes, et pourquoi la vidéo ne revient pas (la caméra n'est sans doute pas encore libérée quand go2rtc la rouvre).
+- **Ni le Wi-Fi en 2,4 GHz ni le capteur** n'en sont la cause : ils étaient là dans les deux cas.
+- **Suite** : corrigé à la tâche 7 du plan (le web attend avant de redemander le préchargement).
+
+**Câblage relevé** : le fil L/R du micro est sur la broche **39** ; il n'avait jamais été noté.

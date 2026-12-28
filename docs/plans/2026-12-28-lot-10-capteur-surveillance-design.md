@@ -119,7 +119,7 @@ Le web suit trois composants de plus que le micro : la **détection**, l'**envoi
 - Rien pendant le démarrage du babyphone, ni pendant la maintenance, ni dans les 30 premières secondes du web.
 - **Une détection « instable » qui s'arrête 30 s est annoncée une seconde fois**, « en panne » : sinon le dernier message lu serait plus rassurant que la réalité. L'inverse ne sonne pas. Pour la caméra et l'envoi, un seul message par incident : les alertes partent toujours.
 - **« Rétabli » seulement si la panne a été annoncée** : après 1 minute de marche continue si c'est la seule panne des 10 dernières minutes, sinon après 10 minutes sans panne. Les répétitions se comptent toujours sur les 10 dernières minutes : un « rétabli » ne les efface pas. Sans cela, une caméra qui se fige toutes les 3 minutes sonnerait deux fois par gel, toute la sieste ; ici, elle se tait après le deuxième gel. Terminer la sieste ne met pas fin à l'incident, comme pour le micro.
-- **Un programme bloqué une fois puis relancé par systemd ne doit pas être annoncé pour sa durée** (la répétition, elle, compte toujours) : il doit être revenu au moins 10 s avant l'annonce. Si les temps de démarrage mesurés sur le Pi ne le permettent pas, c'est le seuil de 30 s qui monte (45 s au plus).
+- **Un programme bloqué une fois puis relancé par systemd ne doit pas être annoncé pour sa durée** (la répétition, elle, compte toujours) : il doit être revenu au moins 10 s avant l'annonce. Si les temps de démarrage mesurés sur le Pi ne le permettent pas, c'est le seuil de 30 s qui monte (45 s au plus). *Mesuré le 2026-12-28* : la détection met 9,9 s à démarrer, Pi froid ; le seuil est donc de **40 s**, partout où ce document dit 30 s pour l'annonce d'une panne.
 - **Le web suit les pannes avant toute écriture en base** : sinon, sur une carte qui refuse d'écrire, chaque tour échouerait avant de les voir.
 - **Une panne, un seul message.** Une détection arrêtée rend le micro inconnu : seule la panne de la détection est annoncée, au démarrage du babyphone aussi, où part aujourd'hui « Micro en panne ». Si le micro se révèle muet au retour de la détection, « Micro en panne » prend la suite et « Détection rétablie » ne part pas.
 - **Une caméra dont la panne est acceptée** (« J'ai compris ») n'est pas notifiée.
@@ -154,7 +154,7 @@ Tant que le service des notifications est en panne, **le web envoie lui-même ce
 
 ## Le bouton « Redémarrer le babyphone »
 
-- **Affiché** quand la détection, l'envoi des notifications ou le micro (muet) est en panne depuis 30 s, **ou instable**, en service ou non : le 2026-12-27, la panne est arrivée au démarrage. Jamais pour la caméra seule, ni pour un micro en panne à cause d'un test raté, qu'un redémarrage n'efface pas.
+- **Affiché** quand la détection, l'envoi des notifications ou le micro (muet) est en panne depuis 40 s (30 s avant la mesure du 2026-12-28), **ou instable**, en service ou non : le 2026-12-27, la panne est arrivée au démarrage. Jamais pour la caméra seule, ni pour un micro en panne à cause d'un test raté, qu'un redémarrage n'efface pas.
 - **Pour tous les appareils du nid**, après confirmation : « Le live sera coupé, jusqu'à 2 min 30. » En service, la fenêtre ajoute que la Sieste (ou la Surveillance) reprendra seule.
 - Le babyphone **refuse** la demande si aucune de ces pannes n'est en cours, ou pendant la maintenance. L'état dit à l'app si le bouton est permis.
 - Le redémarrage est **propre**, jamais une coupure : le web le demande à systemd. Une règle polkit donne ce droit, et lui seul, à l'utilisateur de Marmotte, même quand une session SSH est ouverte.
@@ -174,7 +174,7 @@ Tant que le service des notifications est en panne, **le web envoie lui-même ce
 
 - La couleur n'est jamais seule : une marque ou un mot la double (NF-09).
 - **« Mesuré à 14:32 »** : le babyphone donne l'âge de la mesure, le téléphone en calcule l'heure. Elle reste juste si l'heure du Pi est fausse.
-- **« Capteur indisponible »**, en gris, quand la dernière bonne mesure a 2 minutes, ou s'il n'y en a jamais eu. Pas de notification, pas de relance. Une valeur impossible pour ce capteur (hors de −40 à 125 °C ou de 0 à 100 %) compte comme une mesure ratée.
+- **« Capteur indisponible »**, en gris, quand la dernière bonne mesure a 2 minutes, ou s'il n'y en a jamais eu. Pas de notification, pas de relance. Une valeur impossible pour ce capteur (hors de −40 à 125 °C, 0 % ou moins, plus de 100 %) compte comme une mesure ratée, température et humidité ensemble. *Précisé le 2026-12-28 après l'essai sur le Pi* : une ligne coupée peut se lire −45 °C et 0 %, sans erreur du pilote.
 - **Sources des seuils** : [sante.fr (mpedia)](https://www.sante.fr/comment-coucher-votre-bebe-pour-lui-assurer-confort-et-securite), « entre 18 et 20 degrés » pour la chambre du bébé ; [sante.fr (RecoSanté)](https://sante.fr/comment-limiter-lhumidite-dans-son-logement), « entre 40 % et 60 % » pour un logement. La première page donne 40 à 50 % pour la chambre du bébé : les seuils de F-39 sont gardés. Les bornes jaunes et orange sont un choix du projet.
 
 ## La température du babyphone

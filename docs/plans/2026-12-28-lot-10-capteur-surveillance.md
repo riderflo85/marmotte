@@ -26,10 +26,10 @@
 | Chien de garde (unités) | `Type=notify`, `WatchdogSec=15` (détection, notifications), `WatchdogSec=30` (web), `TimeoutStartSec=300` |
 | Signe de vie | `ALIVE_EVERY_S = 1.0` ; envois : `SEND_STALL_S = 60.0`, `WAIT_STEP_S = 1.0` |
 | Service des notifications | `ROUND_MAX_AGE_S = 10.0`, `WRITE_CHECK_EVERY_S = 60.0` |
-| Pannes | `FAILED_AFTER_S = 30.0`, `REPEATS = 3`, `REPEAT_WINDOW_S = 600.0`, `BACK_AFTER_S = 60.0`, `STEADY_AFTER_S = 600.0`, `WEB_GRACE_S = 30.0`, `STARTUP_EXTRA_S = 60.0`, `REPAIRED_SHOWN_S = 43_200.0` |
+| Pannes | `FAILED_AFTER_S = 40.0` (30 dans la conception ; mesuré à la tâche 1 : `T` = 9,9 s au plus, donc 36,9 s, arrondi à 40), `REPEATS = 3`, `REPEAT_WINDOW_S = 600.0`, `BACK_AFTER_S = 60.0`, `STEADY_AFTER_S = 600.0`, `WEB_GRACE_S = 30.0`, `STARTUP_EXTRA_S = 60.0`, `REPAIRED_SHOWN_S = 43_200.0` |
 | Envoi par le web | un tour par seconde, `min_due_age` = `FALLBACK_DELAY` (2 s, déplacé de `detection/queue_sink.py` à `notifications/utils/processing.py` : le web ne doit pas charger la détection) |
-| Caméra | `RELAUNCH_AFTER_S = 10.0`, `RELAUNCH_WAITS_S = (120.0, 600.0, 1800.0)`, `IMAGE_STEADY_S = 600.0`, `NO_VIEWER_S = 120.0` |
-| Capteur | une mesure toutes les 60 s, `MEASURE_MAX_AGE_S = 120.0`, valeurs possibles −40 à 125 °C et 0 à 100 % ; `BOARD_HOT_C = 80.0` |
+| Caméra | `PRELOAD_GRACE_S = 5.0`, `RELAUNCH_AFTER_S = 10.0`, `RELAUNCH_WAITS_S = (120.0, 600.0, 1800.0)`, `IMAGE_STEADY_S = 600.0`, `NO_VIEWER_S = 120.0` |
+| Capteur | une mesure toutes les 60 s, `MEASURE_MAX_AGE_S = 120.0`, valeurs possibles −40 à 125 °C et **plus de 0** à 100 % (essai du 2026-12-28 : une ligne SDA coupée peut se lire −45 °C et 0 %, sans erreur) ; `BOARD_HOT_C = 80.0` |
 | Internet | `INTERNET_LOST_TESTS = 3` |
 
 ## Review Focus
@@ -48,7 +48,7 @@
 - Create: `docs/runbooks/brancher-le-capteur.md`
 - Modify: `system/prepare-pi.sh` (`BOOT_LINES`), `docs/plans/resultats-tests-prealables.md` (section « Lot 10 »)
 
-- [ ] **Step 1: Écrire le guide** (skill `write-doc`, format des runbooks) : Pi éteint **et débranché** ; un schéma des broches ; le tableau ci-dessous ; une comparaison avec les fils déjà en place (micro : 1, 6, 12, 35, 38 ; filtre : 11 ; bouton : 13, 14), **avant** de brancher ; une vérification avant de rallumer (rien sur les broches 2 et 4, chaque fil relu une fois) ; la lecture de contrôle ; quoi faire si elle échoue.
+- [ ] **Step 1: Écrire le guide** (skill `write-doc`, format des runbooks) : Pi éteint **et débranché** ; un schéma des broches ; le tableau ci-dessous ; une comparaison avec les fils déjà en place (micro : 1, 6, 12, 35, 38, 39 ; filtre : 11 ; bouton : 13, 14), **avant** de brancher ; une vérification avant de rallumer (rien sur les broches 2 et 4, chaque fil relu une fois) ; la lecture de contrôle ; quoi faire si elle échoue.
 
 | Capteur | Broche du Pi | Déjà pris à côté |
 |---|---|---|
@@ -251,7 +251,7 @@ Règles :
 
 - [ ] **Step 1: Écrire les tests qui échouent**
   - `test_a_deploy_rings_nobody` : Sieste, tout s'arrête, le web revient, la détection 20 s après, les notifications 5 s après : file vide.
-  - `test_time_of_a_failure_survives_a_clock_change` : l'horloge du jour avance de 3 h pendant la panne ; l'heure du message est la nouvelle heure moins 30 s.
+  - `test_time_of_a_failure_survives_a_clock_change` : l'horloge du jour avance de 3 h pendant la panne ; l'heure du message est la nouvelle heure moins `FAILED_AFTER_S`.
   - `test_failures_are_followed_when_the_base_refuses_writes` : `start_boot` lève `OperationalError` à chaque tour ; `warning(SENDING)` devient `failed`, et `current_state` répond ; **sans service lancé** (120 s après l'allumage) et en Sieste.
   - `test_cold_start_in_surveillance_is_not_a_failure` : la détection arrive 60 s après l'allumage ; `unknown`, aucun avertissement, `last_repaired` vide. `test_surveillance_launched_during_the_start_is_not_a_failure` : web à 20 s, lancement à 45 s, détection à 60 s ; aucun message.
   - `test_a_deploy_during_the_start_rings_nobody` : Sieste gardée, web revenu 110 s après l'allumage, détection à 130 s ; « Babyphone redémarré » seul. `test_a_web_back_hours_later_rings_nobody` : démarrage jamais fait, web revenu à 3 h, détection 20 s après ; « Babyphone redémarré » seul. Dans les deux, le premier tour où la détection marche a `listening_s=0.0` (le micro est `unknown`), les suivants 2 s et plus. `test_the_start_always_ends` : une détection qui s'arrête toutes les 20 s avant 2 s d'écoute, web revenu à 200 s, démarrage fini à 260 s. `test_two_minutes_without_detection` (existant) reçoit un premier tour à 20 s.
@@ -283,18 +283,27 @@ Règles :
   - `systemctl(run: RunCommand, *args: str) -> None` (coroutine), 10 s au plus, lève `SystemctlFailed` dans tous les cas d'échec (programme absent, délai, code d'erreur) ; la relance est `systemctl restart --no-block go2rtc.service`.
   - `CameraWatcher(…, relaunch: Callable[[bool], Awaitable[None]] | None = None)` ; `CameraWatcher.last_image_age_s() -> float | None`, aussi dans `CameraProbe` : l'âge de la dernière image quand la caméra est `failed`, `None` sinon ou si aucune image n'est jamais venue.
 
+**D'abord, un défaut trouvé pendant la tâche 1** (preuves et cause : `resultats-tests-prealables.md`, « Lot 10 ») : go2rtc met lui-même son préchargement une seconde après son démarrage ; le web, qui le voit absent, le demande aussi, et la seconde demande arrête la caméra lancée par la première. Il ne reste que le son, 30 à 60 s. Une relance ferait donc plus de mal que de bien. Règles du préchargement, caméra permanente :
+
+- **Absent** : redemandé (`PUT`) après `PRELOAD_GRACE_S` d'absence sans interruption. **Tout de suite**, comme aujourd'hui, au tour où le réglage passe de « à la demande » à « permanente » ; ni le premier tour du web, ni celui qui suit `forget()`, ne sont un tel passage.
+- **Présent, caméra en panne** depuis `PRELOAD_RETRY_S` : remis (`DELETE` puis `PUT`), comme aujourd'hui, mais seulement si le préchargement est présent depuis `PRELOAD_GRACE_S` sans interruption. Sinon, une panne ancienne le remettrait juste après une relance, et arrêterait la caméra qui revient.
+- Un tour où go2rtc ne répond pas remet les deux comptes à zéro. Un `PUT` refusé ou sans réponse se refait après `PRELOAD_GRACE_S`, pas au tour suivant.
+- À la demande : rien ne change.
+
 Règles de `RelaunchPlan` : la panne se compte depuis que `failed` est vrai **avec** un spectateur (ou go2rtc muet). Due après `RELAUNCH_AFTER_S`, puis quand l'attente du rang est passée **depuis la relance précédente** (`RELAUNCH_WAITS_S`, la dernière se répète). Le rang repart à zéro après `IMAGE_STEADY_S` sans panne, ou `NO_VIEWER_S` à zéro spectateur ; `None` ne remet rien à zéro.
 
-- [ ] **Step 1: Écrire les tests qui échouent**
+- [ ] **Step 1: Le préchargement, tests puis code** (`test_camera_watch.py`) : `test_leaves_the_start_of_go2rtc_alone` (absent 1 s, sans réponse 3 s, puis présent : aucun `PUT`), `test_puts_a_preload_missing_for_five_seconds`, `test_switch_to_permanent_puts_it_at_once`, `test_first_round_is_not_a_switch`, `test_old_failure_leaves_a_relaunched_camera_alone` (caméra en panne depuis des minutes, go2rtc relancé, préchargement de retour : aucun `DELETE` ni `PUT` pendant 5 s). S'adaptent : `test_puts_preload_when_permanent_and_missing`, `test_preload_error_is_logged_once_and_the_round_goes_on`, `test_logs_the_preload_changes`. Expected : FAIL, puis PASS ; `just lint`, `just test`.
+- [ ] **Step 2: Commit** : `fix(live): leave the camera alone while go2rtc starts it`
+- [ ] **Step 3: La relance, écrire les tests qui échouent**
   - `test_unplugged_camera_for_an_hour` : live ouvert, chaque relance coupe les spectateurs 5 s : relances à 10, 130, 730 et 2530 s, pas une de plus.
   - `test_nobody_watches` (aucune), `test_a_parent_arrives_on_a_failed_camera` (10 s après son arrivée), `test_image_back_for_three_minutes_keeps_the_rank`, `test_steady_image_forgets`, `test_nobody_for_two_minutes_forgets`, `test_silent_go2rtc_on_demand`.
   - `make_relaunch` : go2rtc qui refuse, qui dépasse le délai, simulation.
   - `CameraWatcher` : une erreur de la relance est journalisée et le tour continue ; le préchargement sans spectateur ne change pas ; l'âge de l'image.
   - Polkit : `go2rtc.service` avec le seul verbe `restart` ; les trois unités de Marmotte inchangées.
-- [ ] **Step 2: Lancer** `uv run pytest marmotte/live marmotte/status marmotte/base`. Expected : FAIL.
-- [ ] **Step 3: Implémenter.**
-- [ ] **Step 4: Vérifier** : `just lint`, `just test`.
-- [ ] **Step 5: Commit** : `feat(live): restart go2rtc when a watched camera stays frozen`
+- [ ] **Step 4: Lancer** `uv run pytest marmotte/live marmotte/status marmotte/base`. Expected : FAIL.
+- [ ] **Step 5: Implémenter.**
+- [ ] **Step 6: Vérifier** : `just lint`, `just test`.
+- [ ] **Step 7: Commit** : `feat(live): restart go2rtc when a watched camera stays frozen`
 
 ---
 
@@ -314,7 +323,7 @@ Règles de `RelaunchPlan` : la panne se compte depuis que `failed` est vrai **av
   - Simulation : `room_temperature_c: float | None = 19.4`, `room_humidity: float | None = 48.0`, `board_temperature_c: float = 52.0` ; `simulate climate <°C> <%>`, `simulate climate none`, `simulate board <°C>`.
 
 - [ ] **Step 1: Écrire les tests qui échouent**
-  - `HwmonSensor` sur un faux dossier : `test_reads_thousandths` (19412 et 48230), `test_sensor_is_found_by_name_at_each_reading` (il passe de `hwmon2` à `hwmon3`, avec un `cpu_thermal` à côté), `test_no_sensor`, `test_read_error` (`OSError`), `test_impossible_values` (−40,1, 125,1, −1 %, 101 %, texte), `test_board_without_room_sensor`.
+  - `HwmonSensor` sur un faux dossier : `test_reads_thousandths` (19412 et 48230), `test_sensor_is_found_by_name_at_each_reading` (il passe de `hwmon2` à `hwmon3`, avec un `cpu_thermal` à côté), `test_no_sensor`, `test_read_error` (`OSError`), `test_silent_sensor` (−45000 et 0, puis chacune seule avec l'autre plausible : la mesure entière est refusée), `test_impossible_values` (−40,1, 125,1, −1 %, 101 %, texte), `test_board_without_room_sensor`.
   - Niveaux, valeurs arrondies : température 15,9 orange, 16,0 jaune, 17,9 jaune, 18,0 vert, 20,0 vert, 20,1 jaune, 22,0 jaune, 22,1 orange ; humidité 29 orange, 30 jaune, 39 jaune, 40 vert, 60 vert, 61 jaune, 70 jaune, 71 orange.
   - Watcher : une mesure ratée garde la précédente jusqu'à 120 s ; un nouveau démarrage oublie tout.
   - `hardware` : `test_real_sensor` lit une valeur entre 0 et 50 °C.
@@ -473,8 +482,9 @@ Réglages : « Correction de la température (en °C) », avec son bouton, et la
 - Modify: `docs/plans/resultats-tests-prealables.md` (« Lot 10 », « Livrable »)
 
 - [ ] **Step 1: Déployer** : `just deploy`, puis `just prepare-pi`, puis redémarrer si le script le demande. Expected : trois services `active`, `NRestarts` à 0 au bout de 10 min, `uv run pytest -m hardware marmotte/climate` passe sur le Pi.
-- [ ] **Step 2: Les neuf points** du livrable du design, dans l'ordre, en suivant `tester-la-surveillance.md`. Pour le point 4, un faux périphérique dans une copie de l'unité (`systemctl edit --runtime`), jamais un fil débranché sous tension.
+- [ ] **Step 2: Les neuf points** du livrable du design, dans l'ordre, en suivant `tester-la-surveillance.md`. Pour le point 4, un faux périphérique dans une copie de l'unité (`systemctl edit --runtime`), jamais un fil débranché sous tension. Pour le point 8, `pinctrl set 2 ip pu` pendant plus de 2 min, puis `pinctrl set 2 a0 pu`, pas le fil VIN : sans lui, le capteur répond encore.
 - [ ] **Step 3: Une vraie sieste** (ou 2 h de Sieste) sans un seul message de panne. Expected : aucun.
-- [ ] **Step 4: La puce** : noter la température du babyphone, live ouvert 30 min.
+- [ ] **Step 4: La puce** : noter la température du babyphone, live ouvert 30 min (ventilateurs débranchés).
+- [ ] **Step 4 bis: go2rtc relancé dix fois** (`rpicam-vid` suspendu, cinq fois par l'API, cinq par systemd), le web en marche. Expected : à chaque fois, un seul `rpicam-vid`, encore là 15 s après, et des images. Un troisième démarrage à froid confirme `T`.
 - [ ] **Step 5: Commit** : `docs(docs): record the deliverable of lot 10`
 - [ ] **Step 6: Relecture finale** de toute la branche, puis skills `pre-push` et `pr-create` (`Closes #12`).
