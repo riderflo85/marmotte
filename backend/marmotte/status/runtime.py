@@ -24,6 +24,10 @@ from django.conf import settings
 from django.utils import timezone
 
 from marmotte.base.utils.errors import ActionRefused
+from marmotte.climate.utils.sensor import HwmonSensor
+from marmotte.climate.utils.simulated import SimulatedSensor
+from marmotte.climate.utils.watcher import SIMULATED_POLL_S
+from marmotte.climate.utils.watcher import ClimateWatcher
 from marmotte.common.boot import BootClock
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import make_boot_clock
@@ -107,6 +111,8 @@ class WebRuntime:
     """The watcher of the certificate that is served; ``None`` when there is none to watch (an address in http)."""
     name_watcher: NameWatcher | None = None
     """The watcher that keeps the name on the address of the Pi; ``None`` without a DNS zone, and in simulation."""
+    climate: ClimateWatcher | None = None
+    """The measures of the room and of the chip of the Pi; ``None`` in some tests."""
     failures: FailureWatch = field(default_factory=FailureWatch)
     """The failures of the watched parts, fed by the loop of the web."""
     latest_state: StateOut | None = None
@@ -232,7 +238,7 @@ def _create_runtime() -> WebRuntime:
     The camera is the same watcher of go2rtc in both cases: on the PC go2rtc runs a fake camera that follows the
     simulation file. The IR-cut filter is simulated in simulation, and the one of the board otherwise. The certificate
     is the simulated one in simulation, and the one served at the address of the app otherwise. The name is kept only
-    with a DNS zone, outside simulation.
+    with a DNS zone, outside simulation. The sensor of the climate is simulated in simulation.
     """
     go2rtc = Go2rtcClient(settings.GO2RTC_URL)
     live_sessions = LiveSessions(go2rtc)
@@ -240,6 +246,11 @@ def _create_runtime() -> WebRuntime:
     relaunch = make_relaunch(go2rtc, restart_go2rtc, simulation=settings.SIMULATION)
     watcher = CameraWatcher(go2rtc, read_camera_on_demand, relaunch=relaunch)
     boot_clock = make_boot_clock(settings.SIMULATION, settings.RUN_DIR)
+    climate = (
+        ClimateWatcher(SimulatedSensor(settings.RUN_DIR), boot_clock, every_s=SIMULATED_POLL_S)
+        if settings.SIMULATION
+        else ClimateWatcher(HwmonSensor(), boot_clock)
+    )
     network_watcher = make_network_watcher(settings.SIMULATION, settings.RUN_DIR, boot_clock)
     return WebRuntime(
         boot_clock=boot_clock,
@@ -256,6 +267,7 @@ def _create_runtime() -> WebRuntime:
             settings.SIMULATION, settings.RUN_DIR, settings.APP_URL, boot_clock
         ),
         name_watcher=make_name_watcher(go2rtc),
+        climate=climate,
     )
 
 

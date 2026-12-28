@@ -170,6 +170,7 @@ async def start_web_loop() -> None:
             runtime.live_sessions,
             runtime.reset_button,
             runtime.network_watcher,
+            runtime.climate,
             QueueRescue(
                 lambda: runtime.failures.status(WatchedPart.SENDING) == ComponentStatus.FAILED,
                 PywebpushSender.from_settings,

@@ -1,6 +1,7 @@
 """State simulated on the PC, kept in a file of the run folder so that every process sees the same."""
 
 import json
+import math
 import time
 import uuid
 from dataclasses import asdict
@@ -20,7 +21,7 @@ CABLE_STATES = ("online", "offline", "unplugged")
 
 @dataclass(frozen=True)
 class SimulationState:
-    """The simulated boot, camera, network, certificate, reset button and clock."""
+    """The simulated boot, camera, network, certificate, reset button, clock and climate."""
 
     boot_id: str
     """Identifier of the simulated boot."""
@@ -42,11 +43,29 @@ class SimulationState:
     """Names of the networks the simulated Pi knows. Never their passwords."""
     clock_synced: bool = True
     """Whether the simulated clock of the day was set since the boot."""
+    room_temperature_c: float | None = 19.4
+    """Temperature of the simulated room in °C; ``None`` without a sensor."""
+    room_humidity: float | None = 48.0
+    """Humidity of the simulated room in %; ``None`` without a sensor."""
+    board_temperature_c: float = 52.0
+    """Temperature of the simulated chip of the Pi in °C."""
 
 
 def _new_boot_id() -> str:
     """A random identifier of 32 characters."""
     return uuid.uuid4().hex
+
+
+def _number[T](value: object, default: T) -> float | T:
+    """``value`` as a float if it is a finite number, ``default`` otherwise."""
+    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value)
+    return default
+
+
+def _room_value(data: dict[str, object], key: str, default: float | None) -> float | None:
+    """A value of the simulated room: ``null`` is a room without a sensor, a missing or wrong value is ``default``."""
+    return None if key in data and data[key] is None else _number(data.get(key), default)
 
 
 def _parse(text: str) -> SimulationState:
@@ -80,6 +99,9 @@ def _parse(text: str) -> SimulationState:
             else defaults.saved_wifi
         ),
         clock_synced=clock_synced if isinstance(clock_synced, bool) else defaults.clock_synced,
+        room_temperature_c=_room_value(data, "room_temperature_c", defaults.room_temperature_c),
+        room_humidity=_room_value(data, "room_humidity", defaults.room_humidity),
+        board_temperature_c=_number(data.get("board_temperature_c"), defaults.board_temperature_c),
     )
 
 
@@ -96,7 +118,7 @@ def read_simulation(run_dir: Path) -> SimulationState:
     """
     try:
         return _parse((run_dir / SIMULATION_FILE_NAME).read_text(encoding="utf-8"))
-    except OSError, ValueError, KeyError, TypeError:
+    except OSError, ValueError, KeyError, TypeError, OverflowError:
         state = SimulationState(
             boot_id=_new_boot_id(),
             boot_monotonic_s=time.monotonic(),

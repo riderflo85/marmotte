@@ -16,6 +16,9 @@ from django.utils import timezone
 from pytest_django import Settings
 
 from marmotte.base.tests.linux_only import needs_linux
+from marmotte.climate.utils.sensor import HwmonSensor
+from marmotte.climate.utils.simulated import SimulatedSensor
+from marmotte.climate.utils.watcher import ClimateWatcher
 from marmotte.common.boot import SimulatedBootClock
 from marmotte.common.boot import SystemBootClock
 from marmotte.common.enums import ComponentStatus
@@ -102,11 +105,14 @@ class TestRuntime:
         assert isinstance(runtime.certificate_watcher, CertificateWatcher)
         assert runtime.name_watcher is None
         assert runtime.applied_day_night is None
+        assert isinstance(runtime.climate, ClimateWatcher)
+        assert isinstance(runtime.climate.sensor, HwmonSensor)
+        assert runtime.climate.every_s == 55.0
         assert runtime.latest_state is None
         assert runtime.latest_at_s is None
 
     def test_simulated_parts_in_simulation(self, settings: Settings) -> None:
-        """On the PC in simulation, the clock, the network, the IR-cut filter and the certificate are simulated ones."""
+        """In simulation, the clock, the network, the filter, the certificate and the sensor are simulated ones."""
         # GIVEN
         settings.SIMULATION = True
         set_runtime(None)
@@ -119,6 +125,9 @@ class TestRuntime:
         assert isinstance(runtime.ircut, SimulatedIrCutFilter)
         assert isinstance(runtime.certificate_watcher, CertificateWatcher)
         assert runtime.name_watcher is None
+        assert isinstance(runtime.climate, ClimateWatcher)
+        assert isinstance(runtime.climate.sensor, SimulatedSensor)
+        assert runtime.climate.every_s == 1.0
 
     @pytest.mark.parametrize("simulation", [pytest.param(False, marks=needs_linux), True])
     def test_runtime_uses_the_watcher_with_and_without_simulation(self, settings: Settings, simulation: bool) -> None:

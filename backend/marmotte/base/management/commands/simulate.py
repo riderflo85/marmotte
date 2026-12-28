@@ -1,5 +1,8 @@
-"""Change the simulated state of the babyphone on the PC: reboot, camera, network, certificate, button, clock."""
+"""Change the simulated state of the babyphone on the PC: reboot, camera, network, certificate, button, clock,
+climate.
+"""
 
+import math
 import time
 from argparse import ArgumentParser
 from argparse import ArgumentTypeError
@@ -8,6 +11,7 @@ from typing import cast
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.core.management.base import CommandError
 
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import SimulatedBootClock
@@ -51,9 +55,33 @@ def _certificate_days(text: str) -> int | None:
     return days
 
 
+def _number(text: str) -> float:
+    """Read a finite number."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value):
+        raise ArgumentTypeError(f"{text!r} is not a number")
+    return value
+
+
+def _number_or_none(text: str) -> float | None:
+    """Read a finite number, or ``none``."""
+    return None if text == "none" else _number(text)
+
+
+def _describe_room(state: SimulationState) -> str:
+    """The temperature and the humidity of the simulated room, or ``none``."""
+    if state.room_temperature_c is None or state.room_humidity is None:
+        return "none"
+    return f"{state.room_temperature_c:g} °C, {state.room_humidity:g} %"
+
+
 class Command(BaseCommand):
     help = (
-        "Change the simulated state of the babyphone (reboot, camera, network, certificate, button, clock) or show it."
+        "Change the simulated state of the babyphone (reboot, camera, network, certificate, button, clock, climate) "
+        "or show it."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -77,14 +105,28 @@ class Command(BaseCommand):
             "days", type=_certificate_days, help="days left (0: expired), or 'none' for no certificate"
         )
 
+        climate = subparsers.add_parser("climate", help="set the temperature and humidity of the simulated room")
+        climate.add_argument(
+            "values", nargs="+", type=_number_or_none, help="°C and %%, or 'none' for no sensor", metavar="value"
+        )
+        board = subparsers.add_parser("board", help="set the temperature of the simulated chip of the Pi")
+        board.add_argument("temperature", type=_number, help="°C")
+
     def handle(self, *args: object, **options: object) -> None:
         if not settings.SIMULATION:
             self.stderr.write(
                 self.style.WARNING("MARMOTTE_SIMULATION is not true: the services ignore the simulation file.")
             )
+        what = str(options["what"])
+        room: list[float | None] = []
+        if what == "climate":
+            values = cast("list[float | None]", options["values"])  # already read by _number_or_none
+            room = [None, None] if values == [None] else values
+            # Checked before the file is read, which writes it when missing: a refusal writes nothing.
+            if values != [None] and (len(values) != 2 or None in values):
+                raise CommandError("climate takes a temperature and a humidity, or 'none'")
         run_dir = settings.RUN_DIR
         state = read_simulation(run_dir)
-        what = str(options["what"])
         match what:
             case "reboot":
                 state = new_boot(state)
@@ -113,6 +155,14 @@ class Command(BaseCommand):
             case "reset-button":
                 write_simulation(run_dir, replace(state, reset_button_until_s=time.monotonic() + RESET_BUTTON_HOLD_S))
                 self.stdout.write(f"reset button: held for {RESET_BUTTON_HOLD_S:.0f} s")
+            case "climate":
+                state = replace(state, room_temperature_c=room[0], room_humidity=room[1])
+                write_simulation(run_dir, state)
+                self.stdout.write(f"room: {_describe_room(state)}")
+            case "board":
+                temperature_c = cast("float", options["temperature"])  # already read by _number
+                write_simulation(run_dir, replace(state, board_temperature_c=temperature_c))
+                self.stdout.write(f"board: {temperature_c:g} °C")
             case "show":
                 self._show(state, SimulatedBootClock(run_dir).read())
 
@@ -127,3 +177,5 @@ class Command(BaseCommand):
         self.stdout.write(f"saved wifi: {', '.join(state.saved_wifi) or 'none'}")
         self.stdout.write(f"certificate: {_describe(state.certificate_days)}")
         self.stdout.write(f"clock: {'synced' if state.clock_synced else 'unsynced'}")
+        self.stdout.write(f"room: {_describe_room(state)}")
+        self.stdout.write(f"board: {state.board_temperature_c:g} °C")

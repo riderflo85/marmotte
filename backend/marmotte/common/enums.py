@@ -143,6 +143,14 @@ class MicTestState(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class ClimateLevel(StrEnum):
+    """Colour of a temperature or of a humidity of the room."""
+
+    GREEN = "green"
+    YELLOW = "yellow"
+    ORANGE = "orange"
+
+
 class WatchedPart(StrEnum):
     """Part of the babyphone whose failures the web service watches, and tells the parents."""
 

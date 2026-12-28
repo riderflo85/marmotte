@@ -14,6 +14,8 @@ from django.conf import settings
 from django.utils import timezone
 from pytest_django import Settings
 
+from marmotte.climate.utils.simulated import SimulatedSensor
+from marmotte.climate.utils.watcher import ClimateWatcher
 from marmotte.common.enums import NetworkLink
 from marmotte.common.enums import NotificationKind
 from marmotte.common.round_status import ROUND_STATUS_FILE_NAME
@@ -618,6 +620,27 @@ class TestStartAndStopWebLoop:
         # THEN
         assert read
         assert "network-watcher" in running
+
+    def test_climate_watcher_runs(self) -> None:
+        """The climate watcher of the runtime measures as a task of its own."""
+        # GIVEN
+        runtime = install_runtime()
+        watcher = ClimateWatcher(SimulatedSensor(settings.RUN_DIR), runtime.boot_clock)
+        runtime.climate = watcher
+
+        async def scenario() -> tuple[bool, set[str]]:
+            await start_web_loop()
+            try:
+                read = await _wait_until(lambda: watcher.room() is not None)
+                return read, {task.get_name() for task in asyncio.all_tasks()}
+            finally:
+                await stop_web_loop()
+
+        # WHEN
+        read, running = asyncio.run(scenario())
+        # THEN
+        assert read
+        assert "climate-watcher" in running
 
     def test_name_watcher_runs_and_is_closed(self) -> None:
         """A name watcher runs as a task of its own, and is closed with the others when the web service stops."""

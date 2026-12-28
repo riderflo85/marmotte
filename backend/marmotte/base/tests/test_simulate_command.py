@@ -212,3 +212,57 @@ class TestSimulateCommand:
         assert start_s + 12.0 <= after.reset_button_until_s <= time.monotonic() + 12.0
         assert after.boot_id == before.boot_id
         assert "reset button" in out
+
+    def test_climate(self, settings: Settings) -> None:
+        """The "climate" command sets the simulated room, or removes its sensor, and "show" prints it."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        out, _err = _simulate("climate", "-5.5", "71")
+        warm = read_simulation(_run_dir(settings))
+        shown_warm, _err = _simulate("show")
+        out_none, _err = _simulate("climate", "none")
+        without = read_simulation(_run_dir(settings))
+        shown_without, _err = _simulate("show")
+        # THEN
+        assert (warm.room_temperature_c, warm.room_humidity) == (-5.5, 71.0)
+        assert out.strip() == "room: -5.5 °C, 71 %"
+        assert "room: -5.5 °C, 71 %" in shown_warm
+        assert "board: 52 °C" in shown_warm
+        assert (without.room_temperature_c, without.room_humidity) == (None, None)
+        assert out_none.strip() == "room: none"
+        assert "room: none" in shown_without
+        assert without.boot_id == warm.boot_id
+
+    def test_board(self, settings: Settings) -> None:
+        """The "board" command sets the temperature of the simulated chip."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        out, _err = _simulate("board", "81.5")
+        # THEN
+        assert read_simulation(_run_dir(settings)).board_temperature_c == 81.5
+        assert out.strip() == "board: 81.5 °C"
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ("climate", "warm", "48"),
+            ("climate", "nan", "48"),
+            ("climate", "19", "inf"),
+            ("climate", "19"),
+            ("climate", "none", "48"),
+            ("climate", "19", "48", "1"),
+            ("board", "hot"),
+            ("board", "nan"),
+            ("board", "none"),
+        ],
+    )
+    def test_climate_refuses_what_is_not_a_number(self, settings: Settings, args: tuple[str, ...]) -> None:
+        """A value that is not a finite number, or a wrong count of them, is refused, and nothing is written."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN / THEN
+        with pytest.raises(CommandError):
+            _simulate(*args)
+        assert not (_run_dir(settings) / SIMULATION_FILE_NAME).exists()
