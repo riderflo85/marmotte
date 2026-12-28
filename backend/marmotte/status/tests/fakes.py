@@ -42,9 +42,13 @@ class FakeCameraProbe:
 
     def __init__(self, status: CameraStatus = CameraStatus.OK) -> None:
         self.value = status
+        self.image_age_s: float | None = None
 
     def status(self) -> CameraStatus:
         return self.value
+
+    def last_image_age_s(self) -> float | None:
+        return self.image_age_s
 
 
 class FakeIrCutFilter:

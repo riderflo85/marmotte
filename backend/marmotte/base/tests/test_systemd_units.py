@@ -80,7 +80,7 @@ class TestPolkitRule:
         # GIVEN
         text = (SYSTEM_DIR / "polkit" / "50-marmotte.rules").read_text()
         # WHEN
-        units = re.findall(r'"([\w@.-]+\.service)"', text)
+        units = re.findall(r'"([\w@.-]+\.service)"', text.split("polkit.addRule(")[1])
         verbs = re.search(r"var verbs = \[([^\]]*)\]", text)
         # THEN
         assert sorted(units) == sorted(f"{name}.service" for name in COMMANDS)
@@ -91,6 +91,22 @@ class TestPolkitRule:
         assert 'units.indexOf(action.lookup("unit")) >= 0' in text
         assert 'verbs.indexOf(action.lookup("verb")) >= 0' in text
 
+    def test_polkit_rule_lets_go2rtc_be_restarted_and_nothing_else(self) -> None:
+        """The web service restarts a stuck go2rtc: that verb on that unit, neither stop nor start."""
+        # GIVEN
+        text = (SYSTEM_DIR / "polkit" / "50-marmotte.rules").read_text()
+        # WHEN
+        rules = [rule for rule in text.split("polkit.addRule(")[1:] if "go2rtc.service" in rule]
+        # THEN
+        assert len(rules) == 1
+        rule = " ".join(rules[0].split("});")[0].split())
+        assert (
+            'if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "@USER@" && '
+            'action.lookup("unit") == "go2rtc.service" && action.lookup("verb") == "restart") {'
+        ) in rule
+        assert rule.count("polkit.Result.YES") == 1
+        assert text.count("go2rtc.service") == 1
+
     def test_polkit_rule_gives_the_four_network_rights_only(self) -> None:
         """The web service gets four rights of NetworkManager, never the one that cuts the radio."""
         # GIVEN
@@ -100,7 +116,7 @@ class TestPolkitRule:
         # THEN
         assert sorted(rights) == ["network-control", "settings.modify.system", "wifi.scan", "wifi.share.protected"]
         assert "enable-disable-wifi" not in text
-        assert text.count("polkit.addRule(") == 2
+        assert text.count("polkit.addRule(") == 3
         assert 'if (subject.user == "@USER@" && actions.indexOf(action.id) >= 0) {' in text
 
 

@@ -1,8 +1,9 @@
 """The camera watcher: the real state of the camera, worked out from go2rtc, and the preload kept in line.
 
 Once a second a task of the web service calls ``CameraWatcher.tick``: it reads the setting of the parents (camera
-permanent or on demand), asks go2rtc how the video source does, decides the state of the camera and corrects the preload
-of go2rtc if it does not match the setting. The views and the loop of the web read the state with ``status``, which
+permanent or on demand), asks go2rtc how the video source does, decides the state of the camera, restarts go2rtc if a
+parent watches a camera that stays without an image (``camera_repair``) and otherwise corrects the preload of go2rtc if
+it does not match the setting. The views and the loop of the web read the state with ``status``, which
 asks nothing. The rules are in the design of lot 5 (« La caméra »).
 
 Only the video counts: the source is judged by its byte counter, which grows when images arrive. go2rtc that cannot be
@@ -20,6 +21,7 @@ from asgiref.sync import sync_to_async
 
 from marmotte.common.enums import CameraStatus
 from marmotte.common.log_limit import LogLimiter
+from marmotte.live.utils.camera_repair import RelaunchPlan
 from marmotte.live.utils.go2rtc import STREAM_NAME
 from marmotte.live.utils.go2rtc import Go2rtcApi
 from marmotte.live.utils.go2rtc import Go2rtcRefused
@@ -80,7 +82,8 @@ class CameraWatcher:
     One task runs ``tick`` every ``CAMERA_POLL_S`` seconds; ``status`` may be read from any thread (it reads one
     attribute). ``video_stuck`` reads two attributes that a round sets one after the other, with nothing awaited between
     them: read it from the event loop that runs ``tick``. ``read_on_demand`` reads the setting of the parents, and
-    ``monotonic`` is injected so that a test never waits.
+    ``monotonic`` is injected so that a test never waits. ``relaunch`` restarts go2rtc, told whether it answers; without
+    one, go2rtc is never restarted.
     """
 
     name = "camera watcher"
@@ -93,8 +96,10 @@ class CameraWatcher:
         api: Go2rtcApi,
         read_on_demand: Callable[[], Awaitable[bool]],
         monotonic: Callable[[], float] = time.monotonic,
+        relaunch: Callable[[bool], Awaitable[None]] | None = None,
     ) -> None:
         self._api = api
+        self._relaunch = relaunch
         self._read_on_demand = read_on_demand
         self._monotonic = monotonic
         self._limiter = LogLimiter(clock=monotonic)
@@ -105,6 +110,8 @@ class CameraWatcher:
 
     def _reset_memory(self) -> None:
         """Forget everything seen so far, the state apart."""
+        self._plan = RelaunchPlan()
+        """When go2rtc is to be restarted."""
         self._on_demand: bool | None = None
         """The setting at the last round."""
         self._grace_from: float | None = None
@@ -120,7 +127,7 @@ class CameraWatcher:
         self._viewer_since: float | None = None
         """Since when a viewer is there without a break, on demand only."""
         self._last_kick_at: float | None = None
-        """When the preload was last put again."""
+        """When the preload was last put again, or go2rtc restarted."""
         self._preload_absent_since: float | None = None
         """Since when the preload is missing without a break, counted again from each put."""
         self._preload_present_since: float | None = None
@@ -133,6 +140,17 @@ class CameraWatcher:
     def status(self) -> CameraStatus:
         """Return the state of the camera as of the last round; ``UNKNOWN`` before the first. No call to go2rtc."""
         return self._status
+
+    def last_image_age_s(self) -> float | None:
+        """Return the seconds since the last image of a failed camera; ``None`` if not failed or no image ever came.
+
+        Safe from any thread: each attribute is read once. A read in the middle of a round may at worst see the image
+        that just came with the state that has not changed yet, an age near 0.
+        """
+        last_image_at = self._last_image_at
+        if self._status != CameraStatus.FAILED or last_image_at is None:
+            return None
+        return self._monotonic() - last_image_at
 
     def video_stuck(self) -> bool:
         """Return whether go2rtc has a video source that runs while the camera is failed, as of the last round.
@@ -157,9 +175,10 @@ class CameraWatcher:
         await self._api.aclose()
 
     async def tick(self) -> None:
-        """Run one round: read the setting, ask go2rtc, decide the state, correct the preload.
+        """Run one round: read the setting, ask go2rtc, decide the state, restart go2rtc or correct the preload.
 
-        An error of go2rtc does not come out. A failure to read the setting does: the caller logs it and goes on.
+        An error of go2rtc or of the relaunch does not come out. A failure to read the setting does: the caller logs it
+        and goes on.
         """
         on_demand = await self._read_on_demand()
         now = self._monotonic()
@@ -172,7 +191,8 @@ class CameraWatcher:
         status, reason = self._judge(now, on_demand, reading)
         self._remember_reading(now, status, reading)
         self._set_status(status, reason, now)
-        if reading is not None:
+        # A go2rtc that is being restarted is not asked for its preload.
+        if not await self._relaunch_if_due(now, reading) and reading is not None:
             await self._correct_preload(now, on_demand, reading.preloaded, switched=switched)
 
     # The rules of the round: what was seen, then what it means.
@@ -306,6 +326,23 @@ class CameraWatcher:
         if info.video_running and self._recent_image(now):
             return CameraStatus.OK, ""
         return CameraStatus.STANDBY, ""
+
+    # The relaunch.
+
+    async def _relaunch_if_due(self, now: float, reading: _Reading | None) -> bool:
+        """Restart go2rtc if the plan says so, and return whether it did; an error of the relaunch is logged."""
+        if self._relaunch is None:
+            return False
+        viewers = None if reading is None else reading.info.viewers
+        if not self._plan.due(now, failed=self._status == CameraStatus.FAILED, viewers=viewers):
+            return False
+        # A kick too: an old failure must not put the preload again while the camera comes back.
+        self._last_kick_at = now
+        try:
+            await self._relaunch(reading is not None)
+        except Exception as error:
+            self._warn("relaunch", "The camera could not be relaunched: %s", error)
+        return True
 
     # The preload.
 

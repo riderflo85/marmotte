@@ -2,6 +2,8 @@ import asyncio
 import logging
 import time
 from collections.abc import Iterable
+from collections.abc import Mapping
+from collections.abc import Sequence
 from dataclasses import replace
 from itertools import chain
 from itertools import repeat
@@ -33,6 +35,7 @@ from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.naming.utils.name_watch import NameWatcher
 from marmotte.nest.models import Nest
 from marmotte.nest.utils.button_watch import RESET_HOLD_READINGS
+from marmotte.network.utils.command import CommandResult
 from marmotte.network.utils.simulated import SimulatedInternetProbe
 from marmotte.network.utils.simulated import SimulatedNetworkControl
 from marmotte.network.utils.watcher import NetworkWatcher
@@ -467,3 +470,33 @@ class TestReadProbeHosts:
         assert asyncio.run(read_probe_hosts()) == ["push.example"]
         settings.DNS_ZONE = "marmotte.example"
         assert asyncio.run(read_probe_hosts()) == ["api.infomaniak.com", "push.example"]
+
+
+class TestCameraRelaunch:
+    @pytest.mark.parametrize(
+        ("simulation", "expected"), [(False, [["systemctl", "restart", "--no-block", "go2rtc.service"]]), (True, [])]
+    )
+    def test_the_watcher_of_the_runtime_restarts_go2rtc_by_systemd(
+        self, simulation: bool, expected: list[list[str]], settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A silent go2rtc is restarted by ``systemctl`` outside simulation, and by nothing in simulation."""
+        # GIVEN
+        commands: list[list[str]] = []
+
+        async def run(args: Sequence[str], stdin: str | None, env: Mapping[str, str]) -> CommandResult:
+            commands.append(list(args))
+            return CommandResult(0, "", "")
+
+        monkeypatch.setattr(runtime_module, "run_command", run)
+        # The clock of the system can only be read on Linux.
+        monkeypatch.setattr(runtime_module, "make_boot_clock", lambda simulation, run_dir: FakeBootClock())
+        settings.SIMULATION = simulation
+        set_runtime(None)
+        watcher = get_runtime().camera_watcher
+        assert watcher is not None
+        relaunch = watcher._relaunch
+        assert relaunch is not None
+        # WHEN
+        asyncio.run(relaunch(False))
+        # THEN
+        assert commands == expected

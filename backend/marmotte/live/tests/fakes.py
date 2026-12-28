@@ -30,7 +30,8 @@ class FakeGo2rtc:
     """A go2rtc that says what the test sets. It follows ``Go2rtcApi`` and behaves as go2rtc 1.9.15 does.
 
     The test sets ``info``, ``preload`` and ``reachable`` between two rounds, and reads ``preload_calls`` and
-    ``restarts``. Like the real one, it refuses (HTTP 500) to turn off a preload that is not on.
+    ``restarts``. Like the real one, it refuses (HTTP 500) to turn off a preload that is not on. Unlike the real one, a
+    ``PUT`` on a preload already on does nothing: go2rtc 1.9.15 may then stop the camera.
     """
 
     def __init__(self, *, info: StreamInfo = IDLE_STREAM, preload: bool = True) -> None:
@@ -42,6 +43,8 @@ class FakeGo2rtc:
         """Whether go2rtc answers: when false, every call is a ``Go2rtcUnavailable``."""
         self.preload_error: Exception | None = None
         """An error ``set_preload`` raises instead of changing the preload."""
+        self.restart_error: Exception | None = None
+        """An error ``restart`` raises after it is counted."""
         self.answer = ""
         """The SDP ``offer`` answers."""
         self.offer_error: Exception | None = None
@@ -96,6 +99,8 @@ class FakeGo2rtc:
 
     async def restart(self) -> None:
         self.restarts += 1
+        if self.restart_error is not None:
+            raise self.restart_error
 
     async def aclose(self) -> None:
         self.closed = True

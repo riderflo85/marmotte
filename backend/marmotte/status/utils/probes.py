@@ -18,6 +18,10 @@ class CameraProbe(Protocol):
         """Return the state of the camera."""
         ...
 
+    def last_image_age_s(self) -> float | None:
+        """Return the seconds since the last image of a failed camera; ``None`` otherwise."""
+        ...
+
 
 class NetworkProbe(Protocol):
     """A way to know whether the network works, and how the babyphone is reached."""

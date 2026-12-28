@@ -15,6 +15,7 @@ from collections.abc import Awaitable
 from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import field
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -37,6 +38,7 @@ from marmotte.common.reset_button import simulated_reset_button
 from marmotte.common.round_status import ROUND_STATUS_FILE_NAME
 from marmotte.common.round_status import is_round_recent
 from marmotte.common.round_status import read_round_status
+from marmotte.live.utils.camera_repair import make_relaunch
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
 from marmotte.live.utils.go2rtc import Go2rtcApi
@@ -71,6 +73,7 @@ from marmotte.status.utils.failure_watch import FailureWatch
 from marmotte.status.utils.mic_test import MicTester
 from marmotte.status.utils.probes import CameraProbe
 from marmotte.status.utils.probes import NetworkProbe
+from marmotte.status.utils.systemctl import systemctl
 
 logger = logging.getLogger(__name__)
 
@@ -233,7 +236,9 @@ def _create_runtime() -> WebRuntime:
     """
     go2rtc = Go2rtcClient(settings.GO2RTC_URL)
     live_sessions = LiveSessions(go2rtc)
-    watcher = CameraWatcher(go2rtc, read_camera_on_demand)
+    restart_go2rtc = partial(systemctl, run_command, "restart", "--no-block", "go2rtc.service")
+    relaunch = make_relaunch(go2rtc, restart_go2rtc, simulation=settings.SIMULATION)
+    watcher = CameraWatcher(go2rtc, read_camera_on_demand, relaunch=relaunch)
     boot_clock = make_boot_clock(settings.SIMULATION, settings.RUN_DIR)
     network_watcher = make_network_watcher(settings.SIMULATION, settings.RUN_DIR, boot_clock)
     return WebRuntime(
