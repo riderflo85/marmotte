@@ -1,6 +1,7 @@
 import logging
 import threading
 from collections.abc import Callable
+from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC
 from datetime import datetime
@@ -33,6 +34,7 @@ from marmotte.notifications.utils.processing import expire_overdue
 from marmotte.notifications.utils.processing import process_due
 from marmotte.notifications.utils.processing import retry_delay_s
 from marmotte.notifications.utils.processing import send_claimed
+from marmotte.notifications.utils.processing import wait_for_sends
 from marmotte.notifications.utils.push import PushMessage
 from marmotte.notifications.utils.push import PushSender
 from marmotte.notifications.utils.push import PushTarget
@@ -108,6 +110,48 @@ class _RefusesWrites:
             self.refused += 1
             raise OperationalError("database is locked")
         return execute(sql, params, many, context)
+
+
+class _FakeSends:
+    """Sends that end at given times, waited on a clock that each wait moves by its whole timeout."""
+
+    def __init__(self, ends_at_s: list[float]) -> None:
+        self.now = 0.0
+        self.ends: dict[Future[object], float] = {Future(): end for end in ends_at_s}
+
+    def monotonic(self) -> float:
+        """The time of the fake clock."""
+        return self.now
+
+    def wait(
+        self, pending: set[Future[object]], timeout: float, return_when: str
+    ) -> tuple[set[Future[object]], set[Future[object]]]:
+        """Stand for ``concurrent.futures.wait``."""
+        self.now += timeout
+        done = {future for future in pending if self.ends[future] <= self.now}
+        return done, pending - done
+
+
+class TestWaitForSends:
+    def test_waiting_for_sends_is_a_sign_of_life(self) -> None:
+        """A send that ends every 50 s, 200 s in all: a sign at each second of the wait."""
+        # GIVEN
+        sends = _FakeSends([50.0, 100.0, 150.0, 200.0])
+        signs: list[float] = []
+        # WHEN
+        wait_for_sends(list(sends.ends), lambda: signs.append(sends.now), monotonic=sends.monotonic, wait=sends.wait)
+        # THEN
+        assert signs == [float(second) for second in range(1, 200)]
+
+    def test_a_send_that_never_ends_is_not(self) -> None:
+        """Past 60 s without any send ending, the wait gives no more sign."""
+        # GIVEN
+        sends = _FakeSends([200.0])
+        signs: list[float] = []
+        # WHEN
+        wait_for_sends(list(sends.ends), lambda: signs.append(sends.now), monotonic=sends.monotonic, wait=sends.wait)
+        # THEN
+        assert signs == [float(second) for second in range(1, 60)]
 
 
 class TestRetryDelay:
@@ -1092,6 +1136,33 @@ class TestProcessDue:
         assert statuses == [DeliveryStatus.SENT, DeliveryStatus.SENT]
         assert len(sending_threads) == 2
         assert all(name.startswith("pool") for name in sending_threads)
+
+    @pytest.mark.django_db(transaction=True)
+    def test_gives_on_wait_to_the_wait_for_the_sends(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Without this link, the service would give no sign of life during a long send, and be killed."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.CRY, START, now=START)
+        given: list[Callable[[], None] | None] = []
+
+        def captures(futures: list[Future[object]], on_wait: Callable[[], None] | None) -> None:
+            """Keep the callback, and let the sends end."""
+            given.append(on_wait)
+            for future in futures:
+                future.result()
+
+        monkeypatch.setattr(processing, "wait_for_sends", captures)
+
+        def on_wait() -> None:
+            """The callback of the caller."""
+
+        # WHEN
+        with ThreadPoolExecutor(1) as pool:
+            process_due(FakePushSender(), Claimant.SERVICE, _clock([START]), pool=pool, on_wait=on_wait)
+            # Django opens one connection per thread: the pool's thread closes its own.
+            pool.submit(connections.close_all).result()
+        # THEN
+        assert given == [on_wait]
 
 
 @pytest.mark.django_db

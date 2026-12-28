@@ -20,8 +20,10 @@ import logging
 import time
 from collections.abc import Callable
 from collections.abc import Collection
+from concurrent.futures import FIRST_COMPLETED
 from concurrent.futures import Executor
-from concurrent.futures import wait
+from concurrent.futures import Future
+from concurrent.futures import wait as wait_futures
 from datetime import datetime
 from datetime import timedelta
 from typing import assert_never
@@ -75,6 +77,10 @@ The push service took the message: not recording it would leave the delivery cla
 the busy timeout of SQLite (5 s), so the whole write can last longer than this window."""
 SENT_WRITE_PAUSE_S = 0.1
 """Pause between two tries of the write of a ``SENT`` result, in seconds."""
+SEND_STALL_S = 60.0
+"""Longest time without any send ending during which the wait for the sends still counts as work, in seconds."""
+WAIT_STEP_S = 1.0
+"""Time between two calls of ``on_wait`` while the sends are waited for, in seconds."""
 LAST_ERROR_MAX_CHARS = 300
 """Characters kept in ``Delivery.last_error`` (its ``max_length``)."""
 
@@ -186,12 +192,14 @@ def process_due(
     notification_ids: Collection[UUID] | None = None,
     min_due_age: timedelta = timedelta(0),
     pool: Executor | None = None,
+    on_wait: Callable[[], None] | None = None,
 ) -> int:
     """Claim the due deliveries, send each and record its result; return how many were sent to the push service.
 
     A claimed delivery taken over before its turn is neither sent nor counted. With ``pool``, the sends run in its
     threads and the call returns once they have all ended; otherwise one after the other. ``notification_ids`` and
-    ``min_due_age`` are those of ``claim_due``.
+    ``min_due_age`` are those of ``claim_due``. ``on_wait`` is called while the threads of ``pool`` are waited for
+    (``wait_for_sends``).
     """
     claimed_at = clock()
     claimed = claim_due(claimant, claimed_at, notification_ids=notification_ids, min_due_age=min_due_age)
@@ -201,10 +209,33 @@ def process_due(
         futures = [
             pool.submit(_send_and_record, delivery_id, sender, claimant, clock, claimed_at) for delivery_id in claimed
         ]
-        wait(futures)
+        wait_for_sends(futures, on_wait)
         # Raises the error of a send here, once every send has ended.
         attempts = [future.result() for future in futures]
     return sum(attempt is not None for attempt in attempts)
+
+
+def wait_for_sends[T](
+    futures: Collection[Future[T]],
+    on_wait: Callable[[], None] | None,
+    *,
+    monotonic: Callable[[], float] = time.monotonic,
+    wait: Callable[..., tuple[set[Future[T]], set[Future[T]]]] = wait_futures,
+) -> None:
+    """Return once every send has ended, calling ``on_wait`` every ``WAIT_STEP_S`` meanwhile.
+
+    ``on_wait`` is a sign that the sends go on: it is no longer called once ``SEND_STALL_S`` has passed without any of
+    them ending (or since the start of the wait), so that a sender stuck for good can be restarted.
+    """
+    pending = set(futures)
+    last_end = monotonic()
+    while pending:
+        done, pending = wait(pending, timeout=WAIT_STEP_S, return_when=FIRST_COMPLETED)
+        now = monotonic()
+        if done:
+            last_end = now
+        if on_wait is not None and pending and now - last_end < SEND_STALL_S:
+            on_wait()
 
 
 def _follow_clock_back(now: datetime) -> None:

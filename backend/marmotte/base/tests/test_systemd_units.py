@@ -14,8 +14,8 @@ COMMANDS = {
     "marmotte-notifications": "python -m marmotte.notifications",
 }
 """The command of each unit, run from the virtual environment of the back."""
-WATCHDOGS = {"marmotte-web": 30, "marmotte-detection": 15}
-"""Seconds without a sign of life after which systemd restarts each program that gives one."""
+WATCHDOGS = {"marmotte-web": 30, "marmotte-detection": 15, "marmotte-notifications": 15}
+"""Seconds without a sign of life after which systemd restarts each program."""
 
 
 @pytest.mark.parametrize("name", list(COMMANDS))
