@@ -95,6 +95,7 @@ class Command(BaseCommand):
         cable.add_argument("status", choices=CABLE_STATES)
         for name, text in (
             ("home-wifi", "bring the simulated home network around, or remove it"),
+            ("wifi-internet", "give internet to the simulated Wi-Fi, or cut it"),
             ("setup-phone", "connect a phone to the simulated setup Wi-Fi, or disconnect it"),
         ):
             subparsers.add_parser(name, help=text).add_argument("status", choices=ON_OFF)
@@ -142,6 +143,9 @@ class Command(BaseCommand):
             case "home-wifi":
                 write_simulation(run_dir, replace(state, home_wifi=options["status"] == "on"))
                 self.stdout.write(f"home wifi: {options['status']}")
+            case "wifi-internet":
+                write_simulation(run_dir, replace(state, wifi_internet=options["status"] == "on"))
+                self.stdout.write(f"wifi internet: {options['status']}")
             case "setup-phone":
                 write_simulation(run_dir, replace(state, setup_phones=int(options["status"] == "on")))
                 self.stdout.write(f"setup phone: {options['status']}")
@@ -173,6 +177,7 @@ class Command(BaseCommand):
         self.stdout.write(f"camera: {state.camera.value}")
         self.stdout.write(f"cable: {state.cable}")
         self.stdout.write(f"home wifi: {'on' if state.home_wifi else 'off'}")
+        self.stdout.write(f"wifi internet: {'on' if state.wifi_internet else 'off'}")
         self.stdout.write(f"setup phone: {'on' if state.setup_phones else 'off'}")
         self.stdout.write(f"saved wifi: {', '.join(state.saved_wifi) or 'none'}")
         self.stdout.write(f"certificate: {_describe(state.certificate_days)}")

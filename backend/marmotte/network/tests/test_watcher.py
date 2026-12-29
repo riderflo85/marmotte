@@ -20,6 +20,7 @@ from marmotte.network.tests.fakes import FakeProfile
 from marmotte.network.tests.fakes import Hold
 from marmotte.network.utils.control import JoinReason
 from marmotte.network.utils.decide import NetworkMemory
+from marmotte.network.utils.internet import TcpInternetProbe
 from marmotte.network.utils.memory import read_memory
 from marmotte.network.utils.memory import write_memory
 from marmotte.network.utils.nearby import network_id
@@ -649,8 +650,8 @@ class TestNetworkWatcherRound:
             rig.clock.boot_id, rig.clock.uptime_s = "other", 0
             # WHEN
             await rig.round()
-            # THEN
-            assert rig.control.names() == ["delete", "set_wifi"]
+            # THEN: the Wi-Fi alone is tested, as the cable is, before the preparation.
+            assert rig.control.names() == ["test", "delete", "set_wifi"]
             assert rig.watcher._memory == NetworkMemory("other")
 
         run(scenario)
@@ -1830,5 +1831,381 @@ class TestNetworkWatcherWifiAlone:
             await rig.rounds(600)
             # THEN
             assert "open_setup" not in rig.control.names()
+
+        run(scenario)
+
+
+def internet_lost(rig: Rig) -> bool:
+    return rig.watcher.status().internet_lost
+
+
+def times_tested(rig: Rig, interface: str) -> int:
+    return rig.control.calls.count(("test", interface))
+
+
+def join_a_wifi_without_internet(rig: Rig) -> None:
+    """A Pi on the Wi-Fi alone, on a network without internet."""
+    rig.control.add(HOME, saved=True)
+
+
+class TestNetworkWatcherInternet:
+    def test_wifi_alone_is_tested_without_touching_the_routes(self, rig: Rig) -> None:
+        """Without a cable the joined Wi-Fi is tested every 30 s, and no route is moved."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+        rig.probe.online.add(HOME)
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.rounds(95)
+            # THEN
+            assert (times_tested(rig, "wlan0"), times_tested(rig, "eth0")) == (4, 0)
+            assert "prefer_wifi" not in rig.control.names()
+            assert not internet_lost(rig)
+
+        run(scenario)
+
+    def test_lost_after_three_failures(self, rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+        """Two failed tests say nothing, the third says it, in one warning without the name of the network."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            await rig.rounds(60)
+            assert (times_tested(rig, "wlan0"), internet_lost(rig)) == (2, False)
+            # WHEN
+            await rig.rounds(300)
+            # THEN
+            assert internet_lost(rig)
+            assert [record.levelname for record in caplog.records] == ["WARNING"]
+            assert HOME not in caplog.text
+
+        run(scenario)
+
+    def test_back_at_the_first_success(self, rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+        """One successful test is enough, said once, in a warning: nothing below reaches the journal."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            await rig.until(lambda: internet_lost(rig))
+            failed = times_tested(rig, "wlan0")
+            # WHEN
+            rig.probe.online.add(HOME)
+            await rig.until(lambda: not internet_lost(rig))
+            # THEN
+            assert times_tested(rig, "wlan0") == failed + 1
+            await rig.rounds(100)
+            assert [record.levelname for record in caplog.records] == ["WARNING", "WARNING"]
+            assert HOME not in caplog.text
+
+        run(scenario)
+
+    def test_only_failures_in_a_row_count(self, rig: Rig) -> None:
+        """A success between two runs of two failures starts the count again."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.rounds(60)
+            rig.probe.online.add(HOME)
+            await rig.rounds(30)
+            rig.probe.online.clear()
+            await rig.rounds(60)
+            # THEN
+            assert times_tested(rig, "wlan0") == 5
+            assert not internet_lost(rig)
+
+        run(scenario)
+
+    def test_cable_offline_with_a_good_wifi_is_not_lost(self, rig: Rig) -> None:
+        """The link used is the Wi-Fi: the failures of the cable say nothing."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(HOME, saved=True)
+        rig.probe.online.add(HOME)
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.rounds(300)
+            # THEN
+            assert rig.watcher.status().link == NetworkLink.WIFI
+            assert not internet_lost(rig)
+
+        run(scenario)
+
+    def test_both_without_internet_counts_the_cable_alone(self, rig: Rig) -> None:
+        """The link used is the cable: two of its tests are not three, whatever the Wi-Fi tests add."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(HOME, saved=True)
+
+        async def scenario() -> None:
+            await rig.rounds(60)
+            assert (times_tested(rig, "eth0"), times_tested(rig, "wlan0"), internet_lost(rig)) == (2, 2, False)
+            # WHEN
+            await rig.rounds(30)
+            # THEN
+            assert rig.watcher.status().link == NetworkLink.ETHERNET
+            assert internet_lost(rig)
+
+        run(scenario)
+
+    def test_a_wifi_that_dies_under_a_dead_cable_counts_from_its_first_test(self, rig: Rig) -> None:
+        """The link moves to the cable in the round of the failure: that round already counts."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+        rig.control.add(HOME, saved=True)
+        rig.probe.online.add(HOME)
+
+        async def scenario() -> None:
+            await rig.rounds(60)
+            rig.probe.online.clear()
+            rig.control.calls.clear()
+            # WHEN
+            await rig.until(lambda: internet_lost(rig))
+            # THEN
+            assert times_tested(rig, "eth0") == 3
+
+        run(scenario)
+
+    def test_nothing_said_without_a_server(self, rig: Rig) -> None:
+        """A nest without a server to test cannot tell that the internet is missing."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def no_host() -> list[str]:
+            return []
+
+        rig.watcher = NetworkWatcher(
+            rig.control,
+            TcpInternetProbe(no_host),
+            rig.clock,
+            rig.run_dir,
+            lambda: asyncio.sleep(0, result=False),
+            rig.clock.sleep,
+        )
+
+        async def scenario() -> None:
+            # WHEN
+            await rig.rounds(300)
+            # THEN
+            assert rig.watcher.status().link == NetworkLink.WIFI
+            assert not internet_lost(rig)
+
+        run(scenario)
+
+    @pytest.mark.parametrize("in_service", [False, True])
+    def test_wifi_without_internet_does_not_open_the_setup_wifi(self, rig: Rig, in_service: bool) -> None:
+        """On the Wi-Fi alone the failed test changes nothing to the network: no opening, no search, no leaving."""
+        # GIVEN
+        rig.in_service = in_service
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            await rig.start()
+            # WHEN
+            await rig.rounds(3600)
+            # THEN
+            assert set(rig.control.names()) == {"test"}
+            assert rig.control.joined == HOME
+            status = rig.watcher.status()
+            assert (status.link, status.status) == (NetworkLink.WIFI, ComponentStatus.OK)
+
+        run(scenario)
+
+    def test_dead_cable_moves_the_route_to_the_wifi_at_once(self, rig: Rig) -> None:
+        """The result of the Wi-Fi alone is forgotten when a cable appears: tested again, route moved, same round."""
+        # GIVEN
+        rig.control.add(HOME, saved=True)
+        rig.probe.online.add(HOME)
+
+        async def scenario() -> None:
+            await rig.rounds(10)
+            rig.control.calls.clear()
+            rig.control.cable, rig.probe.cable_online = True, False
+            held = rig.control.hold("test")
+            # WHEN
+            round_ = asyncio.create_task(rig.round())
+            await held.entered.wait()
+            # Not through the Wi-Fi on the word of a test made before the cable.
+            assert rig.watcher.status().link == NetworkLink.ETHERNET
+            held.release.set()
+            await round_
+            # THEN
+            assert ("prefer_wifi", True) in rig.control.calls
+            assert times_tested(rig, "wlan0") == 1
+            assert rig.watcher.status().link == NetworkLink.WIFI
+
+        run(scenario)
+
+    @pytest.mark.parametrize("change", ["network", "no_link", "cable"])
+    def test_a_change_starts_the_count_again(self, rig: Rig, change: str) -> None:
+        """Another network, no link or another link: not lost, then three more failures."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            await rig.until(lambda: internet_lost(rig))
+            # WHEN
+            match change:
+                case "network":
+                    rig.control.add(BOX, saved=True)
+                    rig.control.joined = BOX
+                case "no_link":
+                    rig.control.around.clear()
+                    rig.control.joined = None
+                case "cable":
+                    rig.control.cable, rig.probe.cable_online = True, False
+            await rig.round()
+            # THEN
+            assert not internet_lost(rig)
+            rig.control.add(HOME, saved=True)
+            rig.clock.uptime_s += 5
+            await rig.rounds(40)
+            assert not internet_lost(rig)
+            await rig.rounds(60)
+            assert internet_lost(rig)
+
+        run(scenario)
+
+    def test_an_unknown_moment_erases_nothing(self, rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+        """Not lost while the network is unknown; neither the link nor its network changed, so lost again after."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            await rig.until(lambda: internet_lost(rig))
+            tested = times_tested(rig, "wlan0")
+            rig.control.failing.add("read")
+            # WHEN
+            await rig.round()
+            unknown = internet_lost(rig)
+            rig.control.failing.clear()
+            await rig.round()
+            # THEN
+            assert not unknown
+            assert internet_lost(rig)
+            assert times_tested(rig, "wlan0") == tested
+
+        run(scenario)
+
+    def test_another_network_after_an_unknown_moment_starts_the_count_again(self, rig: Rig) -> None:
+        """What was counted on one network says nothing about the one found after."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            await rig.until(lambda: internet_lost(rig))
+            rig.control.failing.add("read")
+            await rig.round()
+            rig.control.failing.clear()
+            rig.control.add(BOX, saved=True)
+            rig.control.joined = BOX
+            # WHEN
+            await rig.round()
+            # THEN
+            assert not internet_lost(rig)
+
+        run(scenario)
+
+    def test_no_test_on_the_wifi_alone_while_an_operation_runs(self, rig: Rig) -> None:
+        """The radio belongs to the operation that runs."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            await rig.start()
+            held = rig.control.hold("scan")
+            rig.watcher.scan()
+            await held.entered.wait()
+            rig.control.calls.clear()
+            # WHEN
+            for _ in range(40):
+                rig.clock.uptime_s += 5
+                await rig.watcher.tick()
+            # THEN
+            assert times_tested(rig, "wlan0") == 0
+            assert not internet_lost(rig)
+            held.release.set()
+            await rig.idle()
+
+        run(scenario)
+
+    def test_a_test_crossed_by_an_operation_does_not_count(self, rig: Rig) -> None:
+        """An operation that starts and ends during the third test leaves its answer unknown."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            await rig.rounds(60)
+            held = rig.control.hold("test")
+            round_ = asyncio.create_task(rig.watcher.tick())
+            await held.entered.wait()
+            rig.watcher.scan()
+            await rig.idle()
+            # WHEN
+            held.release.set()
+            await round_
+            # THEN
+            assert times_tested(rig, "wlan0") == 3
+            assert not internet_lost(rig)
+
+        run(scenario)
+
+    def test_not_lost_on_the_setup_wifi(self, rig: Rig) -> None:
+        """A dead cable is lost until the setup Wi-Fi opens: the phone is then on the babyphone itself."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+
+        async def scenario() -> None:
+            await rig.until(lambda: internet_lost(rig))
+            # WHEN
+            await rig.until(lambda: rig.control.setup)
+            # THEN
+            assert not internet_lost(rig)
+
+        run(scenario)
+
+    def test_never_lost_without_the_setup_profile(self, rig: Rig) -> None:
+        """Where the watcher only reads, nothing is tested; a profile that goes away takes the warning with it."""
+        # GIVEN
+        join_a_wifi_without_internet(rig)
+
+        async def scenario() -> None:
+            await rig.until(lambda: internet_lost(rig))
+            # WHEN
+            rig.control.setup_ready = False
+            rig.control.calls.clear()
+            await rig.rounds(200)
+            # THEN
+            assert rig.control.names() == []
+            assert not internet_lost(rig)
+
+        run(scenario)
+
+    @pytest.mark.parametrize("lost", [False, True])
+    def test_an_operation_keeps_what_is_known(self, rig: Rig, lost: bool) -> None:
+        """While an operation runs, no test counts: the value stays as it was."""
+        # GIVEN: a cable alone, tested even while an operation runs.
+        rig.control.cable, rig.probe.cable_online = True, False
+
+        async def scenario() -> None:
+            await rig.start()
+            if lost:
+                await rig.rounds(90)
+            held = rig.control.hold("scan")
+            rig.watcher.scan()
+            await held.entered.wait()
+            rig.probe.cable_online = lost
+            # WHEN
+            for _ in range(40):
+                rig.clock.uptime_s += 5
+                await rig.watcher.tick()
+            # THEN
+            assert internet_lost(rig) is lost
+            held.release.set()
+            await rig.idle()
 
         run(scenario)

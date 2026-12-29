@@ -38,6 +38,8 @@ NETWORK_POLL_S = 5.0
 """Time between two rounds of the network watcher."""
 INTERNET_POLL_S = 30.0
 """Time between two internet tests of an interface."""
+INTERNET_LOST_TESTS = 3
+"""Failed tests in a row on the link used before the babyphone says it has no internet."""
 JOIN_DELAY_S = 2.0
 """Time left to the answer to reach the phone before the setup Wi-Fi closes under it."""
 JOIN_TIMEOUT_S = 60.0

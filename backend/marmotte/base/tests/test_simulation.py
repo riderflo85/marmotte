@@ -20,6 +20,7 @@ class TestSimulation:
         assert state.camera is ComponentStatus.OK
         assert (state.cable, state.home_wifi, state.setup_phones) == ("online", True, 0)
         assert state.saved_wifi == ("Maison",)
+        assert state.wifi_internet is True
         assert len(state.boot_id) == 32
         assert (tmp_path / SIMULATION_FILE_NAME).is_file()
         assert read_simulation(tmp_path) == state
@@ -37,6 +38,7 @@ class TestSimulation:
             setup_phones=1,
             saved_wifi=("Maison", "Café"),
             clock_synced=False,
+            wifi_internet=False,
         )
         # WHEN
         write_simulation(tmp_path, state)
@@ -112,7 +114,7 @@ class TestSimulation:
         path = tmp_path / SIMULATION_FILE_NAME
         path.write_text(
             '{"boot_id": "x", "boot_monotonic_s": 1.5, "camera": "ok", "cable": "cut", "home_wifi": "no",'
-            ' "setup_phones": "two", "saved_wifi": "Maison", "clock_synced": "no"}',
+            ' "setup_phones": "two", "saved_wifi": "Maison", "clock_synced": "no", "wifi_internet": "no"}',
             encoding="utf-8",
         )
         # WHEN

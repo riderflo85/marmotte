@@ -241,7 +241,9 @@ class SimulatedNetworkControl:
 
 
 class SimulatedInternetProbe:
-    """The ``InternetProbe`` of the PC: the cable follows the file, the Wi-Fi the network it is on."""
+    """The ``InternetProbe`` of the PC: the cable follows the file, the Wi-Fi the network it is on,
+    unless the file cuts the internet of the Wi-Fi.
+    """
 
     def __init__(self, run_dir: Path) -> None:
         self._run_dir = run_dir
@@ -250,4 +252,4 @@ class SimulatedInternetProbe:
         if interface == ETHERNET_INTERFACE:
             return read_simulation(self._run_dir).cable == "online"
         control = _controls.get(self._run_dir) or SimulatedNetworkControl(self._run_dir)
-        return control.joined_ssid() not in (None, OFFLINE_SSID)
+        return read_simulation(self._run_dir).wifi_internet and control.joined_ssid() not in (None, OFFLINE_SSID)

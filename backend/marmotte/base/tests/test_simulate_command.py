@@ -91,6 +91,21 @@ class TestSimulateCommand:
         assert away is False
         assert read_simulation(_run_dir(settings)).home_wifi is True
 
+    def test_wifi_internet(self, settings: Settings) -> None:
+        """The "wifi-internet" command cuts the internet of the simulated Wi-Fi, and "show" prints it."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        out, _err = _simulate("wifi-internet", "off")
+        cut = read_simulation(_run_dir(settings)).wifi_internet
+        shown, _err = _simulate("show")
+        _simulate("wifi-internet", "on")
+        # THEN
+        assert out.strip() == "wifi internet: off"
+        assert cut is False
+        assert "wifi internet: off" in shown
+        assert read_simulation(_run_dir(settings)).wifi_internet is True
+
     def test_setup_phone(self, settings: Settings) -> None:
         """The "setup-phone" command connects a phone to the simulated setup Wi-Fi, or disconnects it."""
         # GIVEN

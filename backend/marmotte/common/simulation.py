@@ -49,6 +49,8 @@ class SimulationState:
     """Humidity of the simulated room in %; ``None`` without a sensor."""
     board_temperature_c: float = 52.0
     """Temperature of the simulated chip of the Pi in °C."""
+    wifi_internet: bool = True
+    """Whether the simulated Wi-Fi networks that have internet still give it; the cable has its own state."""
 
 
 def _new_boot_id() -> str:
@@ -69,7 +71,9 @@ def _room_value(data: dict[str, object], key: str, default: float | None) -> flo
 
 
 def _parse(text: str) -> SimulationState:
-    """Read a state from the JSON of the file; raise ``ValueError``, ``KeyError`` or ``TypeError`` if it is wrong."""
+    """Read a state from the JSON of the file; raise ``ValueError``, ``KeyError``, ``TypeError`` or
+    ``OverflowError`` if it is wrong.
+    """
     data = json.loads(text)
     boot_id = data["boot_id"]
     if not isinstance(boot_id, str):
@@ -82,6 +86,7 @@ def _parse(text: str) -> SimulationState:
     setup_phones = data.get("setup_phones")
     saved_wifi = data.get("saved_wifi")
     clock_synced = data.get("clock_synced")
+    wifi_internet = data.get("wifi_internet")
     defaults = SimulationState(boot_id=boot_id, boot_monotonic_s=0.0, camera=ComponentStatus.OK)
     return SimulationState(
         boot_id=boot_id,
@@ -102,6 +107,7 @@ def _parse(text: str) -> SimulationState:
         room_temperature_c=_room_value(data, "room_temperature_c", defaults.room_temperature_c),
         room_humidity=_room_value(data, "room_humidity", defaults.room_humidity),
         board_temperature_c=_number(data.get("board_temperature_c"), defaults.board_temperature_c),
+        wifi_internet=wifi_internet if isinstance(wifi_internet, bool) else defaults.wifi_internet,
     )
 
 

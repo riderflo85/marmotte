@@ -256,3 +256,16 @@ class TestSimulatedInternetProbe:
         away = reachable()
         # THEN
         assert (first, off, setup, deleted, added, away) == (True, False, False, False, True, False)
+
+    def test_wifi_internet_off_leaves_the_cable(self, tmp_path: Path) -> None:
+        """``wifi_internet`` cuts the internet of the Wi-Fi only."""
+        # GIVEN
+        write_simulation(tmp_path, replace(read_simulation(tmp_path), wifi_internet=False))
+        probe = SimulatedInternetProbe(tmp_path)
+
+        async def scenario() -> None:
+            # WHEN / THEN
+            assert await probe.reachable("eth0")
+            assert not await probe.reachable("wlan0")
+
+        asyncio.run(scenario())
