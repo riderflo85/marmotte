@@ -1,10 +1,10 @@
 # Fonction : notifications Web Push
 
-Dernière vérification : 2026-12-02 · ff85aa9 ; parties de l'appairage : 2026-12-24 · b5a7d2c
+Dernière vérification : 2026-12-02 · ff85aa9 ; parties de l'appairage : 2026-12-24 · b5a7d2c ; parties du lot 10 : 2026-12-29 · 9ef174f
 
 ## Résumé
 
-Le module `marmotte.notifications` envoie les notifications Web Push du babyphone : les alertes de la détection (pleur, gémissement, babillage, rire, cri) et les messages d'information (retrait d'un destinataire, abonnement invalide, changements de mode et pannes du micro du lot 4, test). Chaque notification est d'abord écrite dans une file d'envoi (SQLite) ; le service `marmotte-notifications` relit cette file en continu (250 ms de pause entre deux tours) et l'envoie à chaque téléphone abonné. Si le service est arrêté ou figé, `marmotte-detection` envoie lui-même l'alerte au bout d'environ 2 s ; si la base refuse même l'écriture, il l'envoie depuis une copie en mémoire des abonnements. Un pleur n'est donc jamais perdu à cause d'un composant en panne (F-26).
+Le module `marmotte.notifications` envoie les notifications Web Push du babyphone : les alertes de la détection (pleur, gémissement, babillage, rire, cri) et les messages d'information (retrait d'un destinataire, abonnement invalide, changements de mode et pannes du micro du lot 4, test). Chaque notification est d'abord écrite dans une file d'envoi (SQLite) ; le service `marmotte-notifications` relit cette file en continu (250 ms de pause entre deux tours) et l'envoie à chaque téléphone abonné. Si le service est arrêté ou figé, `marmotte-detection` envoie lui-même l'alerte au bout d'environ 2 s ; si la base refuse même l'écriture, il l'envoie depuis une copie en mémoire des abonnements. Un pleur n'est donc jamais perdu à cause d'un composant en panne (F-26). Depuis le lot 10, tant que le service est en panne, le web envoie lui-même toute la file (`docs/features/surveillance.md`).
 
 ## Contexte
 
@@ -43,13 +43,14 @@ flowchart TD
     LOOP -- "réserve, envoie, note le résultat" --> DB
     FALLBACK -- "reprend ce que le service laisse" --> DB
     API -- "abonnements, test" --> DB
+    API -- "service en panne : envoie la file" --> PUSH
     LOOP --> PUSH
     FALLBACK --> PUSH
     LAST -- "depuis la mémoire" --> PUSH
     PUSH --> PHONE
 ```
 
-*Trois chemins mènent au push service : le service, le filet de la détection (par la base) et le dernier recours (sans la base).*
+*Quatre chemins mènent au push service : le service, le filet de la détection et le web (par la base), et le dernier recours (sans la base).*
 
 Le module est découpé ainsi : `models/` (`PushSubscription`, `Notification`, `Delivery`), `utils/` (file, traitement, envoi, contenu, clé VAPID), `schemas/` et `views/` (l'API et la page de test), `service.py` et `__main__.py` (le service). Les téléphones sont dans le module `marmotte/phones/` (`Phone` : nom, `receives_alerts` ; les règles et l'API des destinataires du lot 4) ; le lot 8 a ajouté l'appairage (`marmotte/nest/`). `QueueSink` et `LastResort` (`marmotte/detection/`) sont le côté détection : ce sont les seuls fichiers de la détection qui importent Django, et la ligne de commande ne les charge que sans `--print`.
 
@@ -70,7 +71,7 @@ Les trois programmes passent par l'ORM de Django, sur le même fichier `DATA_DIR
 ```mermaid
 stateDiagram-v2
     [*] --> pending : mise en file
-    pending --> sending : réservée par le service ou le filet
+    pending --> sending : réservée par le service, le filet ou le web
     sending --> sending : réservation de plus de 10 s reprise
     sending --> sent : 200, 201 ou 202
     sending --> pending : réseau, 403, 429, 5xx, nouvelle tentative
@@ -89,11 +90,11 @@ stateDiagram-v2
 Les règles, telles qu'implémentées (`utils/processing.py`) :
 
 - **Réservation.** Une seule requête SQL conditionnelle fait passer la livraison à `sending` : un seul envoyeur la gagne. Elle dure 10 s (`RESERVATION`) et est renouvelée juste avant l'envoi, pour qu'une livraison qui attend son tour derrière des envois lents ne soit pas reprise entre-temps. Passé 10 s, n'importe quel envoyeur peut la reprendre : un processus mort en plein envoi est rattrapé. Un doublon n'est possible que si le détenteur se fige pendant l'envoi, ou dans deux cas très rares autour de la lecture de l'heure (« Heure qui recule », limites) ; le `Topic` du message ne remplace alors que la copie encore en attente chez Apple ou Google : un iPhone qui a déjà reçu la première copie affiche les deux.
-- **Qui prend quoi.** Le service prend les livraisons `pending` dues à chaque tour, avec une pause de 250 ms après chaque tour. Le filet de la détection ne prend que celles **dues depuis au moins 2 s** (le service ne les a pas prises : il est arrêté ou figé) et les réservations de plus de 10 s (le détenteur est mort ou figé en plein envoi). Il ne suit que les alertes écrites par son propre processus. Les deux font expirer les livraisons échues.
+- **Qui prend quoi.** Le service prend les livraisons `pending` dues à chaque tour, avec une pause de 250 ms après chaque tour. Le filet de la détection ne prend que celles **dues depuis au moins 2 s** (le service ne les a pas prises : il est arrêté ou figé) et les réservations de plus de 10 s (le détenteur est mort ou figé en plein envoi). Il ne suit que les alertes écrites par son propre processus. Le web, seulement quand le service est en panne (lot 10), prend toute la file : ce qui est dû depuis 2 s, et les réservations de plus de 10 s. Tous font expirer les livraisons échues.
 - **Ordre.** Les livraisons d'urgence haute (les alertes, et « Micro en panne » du lot 4) sont réservées avant les autres, puis les livraisons dues depuis le plus longtemps. Après un redémarrage en Surveillance avec un micro mort, « Micro en panne » peut donc arriver juste avant « Babyphone démarré en Surveillance ».
 - **Nouvelles tentatives.** Attente de 1, 2, 4, 8, 16, 32 s, puis 60 s (`BACKOFF_S`). Un `Retry-After` en secondes l'emporte, borné par l'échéance mais jamais plus court que l'attente simple. 403 est retenté (journal en ERROR) : un jeton VAPID signé par une horloge en retard (Pi allumé depuis quelques secondes) est refusé jusqu'à la synchronisation de l'heure.
 - **Fin de vie.** Une livraison expire (`expire_overdue`) quand **toutes** ces conditions sont vraies : elle attend (`pending`, ou `sending` avec une réservation de plus de 10 s), l'échéance de sa notification est passée, elle a été tentée au moins 3 fois, **et sa prochaine tentative est à l'échéance ou après**. La dernière condition est le calendrier des nouvelles tentatives : une attente est coupée à l'échéance, sans jamais être plus courte que l'attente simple (jusqu'à 60 s, `retry_delay_s`) ; une prochaine tentative à l'échéance ou après veut donc dire que le calendrier est épuisé, et une prochaine tentative encore avant l'échéance, que les tentatives ne sont pas finies. Un saut d'horloge au-delà de l'échéance (le Pi démarre avec une heure en retard, le push service refuse les jetons, puis l'heure se règle) **retarde** donc l'alerte, qui est retentée aussitôt, au lieu de la perdre ; un push service en panne plus longtemps que la garde finit toujours par l'expiration. Chaque expiration est journalisée en WARNING, avec `notification=<id> kind=… phone=<id> … attempts=N`. Un `sent` écrit par un envoyeur en retard n'est jamais annulé.
-- **Heure qui recule.** Une synchronisation, ou un redémarrage avec la dernière heure gardée, peut laisser des livraisons datées dans le futur. Avant chaque réservation, le service et le filet ramènent à l'heure actuelle les notifications non finies créées plus de 10 s dans le futur (`CLOCK_SET_BACK_MIN`), avec leur échéance et leur prochaine tentative : elles partent aussitôt, puis gardent l'attente normale entre deux tentatives. Pour une notification plus ancienne que le saut, seule la prochaine tentative est ramenée, quand son attente est impossible autrement : plus de 70 s (60 s d'attente, 10 s de marge), sans réponse HTTP ou au-delà de l'échéance. Sans rien à corriger, rien n'est écrit. L'heure écrite dans le texte ne change pas. Une réservation datée dans le futur repart pour 10 s, car son détenteur est peut-être en plein envoi. Le journal le dit en WARNING (« The clock was set back »). **Limites** : pour une notification plus ancienne que le saut, une longue attente avant l'échéance après une réponse HTTP (403, 429, 503) peut être un `Retry-After` : elle est gardée, donc en retard de la durée du saut, sans dépasser l'échéance. Et une alerte déjà tentée trois fois, dont l'heure recule puis avance au-delà de l'échéance, expire après une seule nouvelle tentative. Enfin, un doublon reste possible si un programme lit l'heure juste avant un saut, ou se fige plus de 10 s juste après l'avoir lue (saut ou non), pendant que l'autre réserve et envoie.
+- **Heure qui recule.** Une synchronisation, ou un redémarrage avec la dernière heure gardée, peut laisser des livraisons datées dans le futur. Avant chaque réservation, chaque envoyeur ramène à l'heure actuelle les notifications non finies créées plus de 10 s dans le futur (`CLOCK_SET_BACK_MIN`), avec leur échéance et leur prochaine tentative : elles partent aussitôt, puis gardent l'attente normale entre deux tentatives. Pour une notification plus ancienne que le saut, seule la prochaine tentative est ramenée, quand son attente est impossible autrement : plus de 70 s (60 s d'attente, 10 s de marge), sans réponse HTTP ou au-delà de l'échéance. Sans rien à corriger, rien n'est écrit. L'heure écrite dans le texte ne change pas. Une réservation datée dans le futur repart pour 10 s, car son détenteur est peut-être en plein envoi. Le journal le dit en WARNING (« The clock was set back »). **Limites** : pour une notification plus ancienne que le saut, une longue attente avant l'échéance après une réponse HTTP (403, 429, 503) peut être un `Retry-After` : elle est gardée, donc en retard de la durée du saut, sans dépasser l'échéance. Et une alerte déjà tentée trois fois, dont l'heure recule puis avance au-delà de l'échéance, expire après une seule nouvelle tentative. Enfin, un doublon reste possible si un programme lit l'heure juste avant un saut, ou se fige plus de 10 s juste après l'avoir lue (saut ou non), pendant que l'autre réserve et envoie.
 - **Écriture d'un `sent`.** Si la base refuse l'écriture d'un résultat `sent` (verrou), elle est retentée pendant 2 s (`SENT_WRITE_WINDOW_S`) ; au-delà, une ligne ERROR nomme la livraison, qui reste réservée et sera reprise après 10 s : un doublon est alors possible (voir plus haut).
 - **P73, amendé le 2026-11-26.** Le filet prend à environ 2 s une livraison que personne n'a réservée, et à environ 10 s une livraison réservée par un service figé.
 
@@ -101,7 +102,7 @@ Le tableau suivant donne le code HTTP reçu et ce qui en découle :
 
 | Réponse du push service | Issue | Suite |
 |---|---|---|
-| 200, 201, 202 | `sent` | `sent_at` et `sent_by` (`service` ou `detection`) |
+| 200, 201, 202 | `sent` | `sent_at` et `sent_by` (`service`, `detection` ou `web`) |
 | 404, 410 | `gone` | Abonnement invalidé, autres destinataires prévenus (voir plus bas) |
 | 400, 413 | `failed` | Message mal formé, journal en ERROR, jamais renvoyé |
 | Aucune réponse, refus de l'envoyeur lui-même | `failed` | Adresse qui n'est pas celle d'un push service connu, ou clés d'abonnement inutilisables : aucun code HTTP, journal en ERROR, jamais renvoyé |
@@ -129,19 +130,33 @@ sequenceDiagram
 
 *La boucle du micro ne touche jamais la base ni le réseau : `emit()` rend la main tout de suite.*
 
+Le web, lui, ne s'y met qu'après 10 s sans tour réussi du service (lot 10) ; la réservation empêche le doublon.
+
 ### Le service `marmotte-notifications`
 
 `python -m marmotte.notifications` charge la configuration, crée ou lit la clé VAPID, vérifie que la base n'a aucune migration à appliquer (sinon il refuse de démarrer : ligne ERROR qui nomme `manage.py migrate`, code de sortie 1 ; une autre erreur de base pendant cette vérification, fichier illisible ou erreur d'entrée-sortie, n'est pas interceptée : le démarrage s'arrête sur une trace d'erreur, code de sortie 1, sans ce message clair), puis enchaîne des tours (`NotificationService`) : faire expirer les livraisons échues, purger si c'est l'heure, réserver, envoyer dans un groupe de 4 fils (un téléphone lent ne retarde pas l'autre), écrire le résultat. Le tour suivant commence 250 ms après la fin du précédent : un envoi lent retarde le tour d'autant, et c'est le filet qui prend le relais pour les alertes. Un tour qui échoue (base verrouillée un instant) est journalisé et recommencé.
 
+Depuis le lot 10, un tour **réussit** quand ses envois sont finis et que la base accepte les écritures : une ligne (`WriteCheck`) est réécrite au plus une fois par minute. Chaque tour réussi est noté dans `RUN_DIR/notifications.json`, que le web lit (plus de 10 s : envoi en panne). Le service donne aussi un signe de vie à systemd à chaque tour et pendant l'attente des envois, et se dit prêt après son premier tour (`docs/features/surveillance.md`). Sur un Mac, il demande `MARMOTTE_SIMULATION=true`, comme le web.
+
 - **Purge** : au premier tour puis toutes les 24 h, les notifications de plus de 7 jours partent avec leurs livraisons, **sauf** celles qui ont encore une livraison en attente (`pending` ou `sending`) : après un saut d'horloge de plus de 7 jours, une alerte pas encore envoyée n'est pas supprimée ; elle part à une purge ultérieure, quand toutes ses livraisons sont finies.
 - **Arrêt** sur SIGTERM ou Ctrl+C : plus de nouvelle réservation, les envois en cours se terminent.
-- **Journal** (sortie d'erreur, F-24) : une ligne `Push attempt` par tentative, avec la notification, le type, le téléphone (jamais l'adresse d'abonnement), l'urgence, la garde, le code reçu, la durée et l'envoyeur (`claimant=service` ou `claimant=detection`).
+- **Journal** (sortie d'erreur, F-24) : une ligne `Push attempt` par tentative, avec la notification, le type, le téléphone (jamais l'adresse d'abonnement), l'urgence, la garde, le code reçu, la durée et l'envoyeur (`claimant=service` ou `claimant=detection`, dans le journal de chacun). Celles du web (`claimant=web`) n'apparaissent pas sous Uvicorn avant le lot 11 : pour un envoi réussi, lire en base le champ `sent_by` de la livraison (`Delivery`, avec `manage.py shell`).
+
+```mermaid
+flowchart LR
+    S["marmotte-notifications"] -- "notifications.json" --> W["marmotte-web"]
+    W -- "met en file ses messages" --> F[("File d'envoi")]
+    W -- "envoie si le service est en panne" --> F
+    S -- "envoie" --> F
+```
+
+*Le web met toujours ses messages en file ; il ne l'envoie que sans tour réussi du service depuis 10 s.*
 
 ### Le filet de la détection
 
 Par défaut, `python -m marmotte.detection` utilise `QueueSink` : le fil d'écriture écrit chaque alerte dans la file (`enqueue(…, notification_id=event.id)`, nouvel essai pendant 2 s si la base est occupée), puis le fil de secours applique les règles ci-dessus toutes les 0,5 s, avec 2 fils d'envoi. Une alerte n'est plus suivie quand toutes ses livraisons sont finies. Comme le service, la détection (sans `--print`) refuse de démarrer sur une base qui a des migrations à appliquer : sans table, une alerte n'irait nulle part. `--print` garde la sortie en lignes JSON, sans base ni Django ; le banc d'essai ne change pas.
 
-À la fin de la source (un fichier est lu bien plus vite que le temps réel), sur Ctrl+C **et sur SIGTERM**, la détection attend que ses alertes soient écrites et envoyées, **15 s au plus** : assez pour une reprise à 10 s. Un second signal abandonne l'attente. Ce qui n'est pas parti reste dans la file, et le service l'envoie à son retour.
+À la fin de la source (un fichier est lu bien plus vite que le temps réel), sur Ctrl+C **et sur SIGTERM**, la détection attend que ses alertes soient écrites et envoyées, **15 s au plus** : assez pour une reprise à 10 s. Un second signal abandonne l'attente. Ce qui n'est pas parti reste dans la file : le service l'envoie à son retour, ou le web s'il est en panne.
 
 ### Dernier recours : la base refuse l'écriture (D99)
 
@@ -168,7 +183,7 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 }
 ```
 
-`navigate` vaut `MARMOTTE_APP_URL` suivi du chemin de la notification. Les en-têtes sont `Urgency` (`high` pour une alerte et pour « Micro en panne », `normal` pour le reste), `TTL` et `Topic`, égal au `tag` : l'identifiant de la notification en 32 caractères hexadécimaux. Le `Topic` fait remplacer une copie encore en attente chez Apple ou Google ; le `tag` ne remplace pas une copie déjà affichée sur WebKit (iPhone), qui montre alors les deux. Les textes (D88) sont écrits au moment de la mise en file, en français, à l'heure `Europe/Paris` :
+`navigate` vaut `MARMOTTE_APP_URL` suivi du chemin de la notification. Les en-têtes sont `Urgency` (`high` ou `normal`, voir le tableau), `TTL` et `Topic`, égal au `tag` : l'identifiant de la notification en 32 caractères hexadécimaux. Le `Topic` fait remplacer une copie encore en attente chez Apple ou Google ; le `tag` ne remplace pas une copie déjà affichée sur WebKit (iPhone), qui montre alors les deux. Les textes (D88) sont écrits au moment de la mise en file, en français, à l'heure `Europe/Paris`. Tant que l'heure du Pi n'est pas réglée (`common/clock_sync.py` : le fichier `/run/systemd/timesync/synchronized` manque), aucun n'en porte une (voir sous le tableau) :
 
 | Type | Titre | Texte | Urgence | Garde | Ouvre |
 |---|---|---|---|---|---|
@@ -189,6 +204,17 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 | `mic_failed` | Micro en panne | Les alertes ne fonctionnent plus depuis 14:32 | `high` | 86 400 s | `/` |
 | `mic_restored` | Micro rétabli | Les alertes fonctionnent à nouveau | `normal` | 86 400 s | `/` |
 | `mic_restored_silent` | Micro rétabli | Tu peux relancer la sieste | `normal` | 86 400 s | `/` |
+| `detection_failed` | Détection en panne | Les alertes ne fonctionnent plus depuis 14:32 | `high` | 86 400 s | `/` |
+| `detection_unstable` | Détection instable | Elle s'arrête souvent : des pleurs peuvent être manqués | `high` | 86 400 s | `/` |
+| `detection_restored` | Détection rétablie | Les alertes fonctionnent à nouveau | `normal` | 86 400 s | `/` |
+| `detection_restored_silent` | Détection rétablie | Tu peux relancer la sieste | `normal` | 86 400 s | `/` |
+| `sending_failed` | Envoi des notifications en panne | Les alertes de pleur passent par le secours | `high` | 86 400 s | `/` |
+| `sending_failed_no_alerts` | Envoi des notifications en panne | Les alertes ne partent plus | `high` | 86 400 s | `/` |
+| `sending_restored` | Notifications rétablies | Tout fonctionne à nouveau | `normal` | 86 400 s | `/` |
+| `sending_restored_only` | Notifications rétablies | Les notifications partent à nouveau | `normal` | 86 400 s | `/` |
+| `camera_failed` | Caméra en panne | Plus d'image depuis 14:32 | `normal` | 86 400 s | `/` |
+| `camera_unstable` | Caméra instable | L'image se coupe souvent | `normal` | 86 400 s | `/` |
+| `camera_restored` | Caméra rétablie | L'image est revenue | `normal` | 86 400 s | `/` |
 | `recipient_added` | Alertes activées | Tu reçois les alertes du babyphone | `normal` | 86 400 s | `/` |
 | `certificate_late` | Certificat bientôt expiré | Laisse le babyphone branché sur un réseau qui a internet | `normal` | 86 400 s | `/` |
 | `certificate_expired` | Le certificat du babyphone a expiré | L'app ne peut plus s'y connecter | `high` | 86 400 s | `/` |
@@ -198,6 +224,21 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 | `device_removed` | Cet appareil a été retiré du nid | Il ne reçoit plus les alertes du babyphone | `normal` | 86 400 s | `/` |
 | `nest_erased` | Le nid a été effacé | Pour utiliser le babyphone, appaire de nouveau cet appareil | `normal` | 86 400 s | `/` |
 | `device_absent` | `<nom>` ne donne plus signe de vie | Marmotte n'y a pas été ouverte depuis N jours. Ouvre-la pour vérifier ses alertes. | `normal` | 86 400 s | `/` |
+
+Sans heure réglée, le titre reste et le texte change :
+
+| Types | Texte sans heure |
+|---|---|
+| Alertes (`cry` à `scream`) | L'heure du babyphone n'est pas encore réglée |
+| `test` | Envoyée par le babyphone |
+| `sieste_started` | Alertes actives à la fin du compte à rebours |
+| `sieste_resumed` | Sieste reprise, alertes actives à la fin du compte à rebours |
+| `silent_started`, `sieste_ended` | Alertes coupées ; Plus d'alertes |
+| `silent_ended` | Le babyphone n'est plus en service |
+| `mic_failed`, `detection_failed` | Les alertes ne fonctionnent plus |
+| `camera_failed` | Plus d'image |
+
+*Amendé le 2026-12-29 (lot 10)* : les types `detection_*`, `sending_*` et `camera_*` disent les pannes et leurs retours ; le web les met en file. Quand, et avec quel texte : `docs/features/surveillance.md`.
 
 *Amendé le 2026-12-24 (lot 8)* : un appareil remplacé reçoit `device_removed`, mis en file à son retrait. À l'entrée sur invitation, il ne reçoit que celui-là (pas `device_paired`) ; au retour du super admin, il reçoit aussi `admin_recovered`.
 
@@ -241,7 +282,10 @@ Constantes (dans le code, sans variable) :
 | `SEND_TIMEOUT_S` (`push.py`) | 8 s | Délai total d'un envoi, connexion et réponse (hors DNS) |
 | `SENT_WRITE_WINDOW_S` (`processing.py`) | 2 s | Durée pendant laquelle l'écriture d'un résultat `sent` refusé par la base est retentée |
 | `ALERT_TTL_S`, `INFO_TTL_S` (`texts.py`) | 600 s, 86 400 s | Garde chez Apple ou Google |
-| `FALLBACK_DELAY`, `FALLBACK_POLL_S`, `FALLBACK_WORKERS` (`queue_sink.py`) | 2 s, 0,5 s, 2 | Délai avant que le filet prenne une livraison, pas du fil de secours, fils d'envoi |
+| `FALLBACK_DELAY` (`processing.py`) | 2 s | Âge d'une livraison échue avant que le filet, ou le web, la prenne |
+| `FALLBACK_POLL_S`, `FALLBACK_WORKERS` (`queue_sink.py`) | 0,5 s, 2 | Pas du fil de secours, fils d'envoi |
+| `SEND_STALL_S` (`processing.py`), `WRITE_CHECK_EVERY_S` (`service.py`) | 60 s, 60 s | Attente d'envois comptée comme du travail ; écriture de contrôle |
+| `RESCUE_WORKERS` (`status/utils/queue_rescue.py`) | 4 | Fils d'envoi du web quand le service est en panne |
 | `ENQUEUE_RETRY_S`, `DRAIN_TIMEOUT_S` (`queue_sink.py`) | 2 s, 15 s | Essais d'écriture avant le dernier recours, attente à l'arrêt |
 | `SNAPSHOT_EVERY_S` (`last_resort.py`) | 60 s | Fréquence de la copie des abonnements |
 
@@ -284,10 +328,10 @@ La page de test (`MARMOTTE_PUSH_TEST_PAGE=true`) est servie hors de l'API : `/pu
 - **Une alerte touchée ouvre `/live`, qui n'existe pas avant le lot 6** (404 de Django). Sur iOS 27, toucher la notification de test ouvre bien la page de test : `navigate` fonctionne avec le format déclaratif (essai du 2026-11-30). Son comportement hors de la portée de l'app installée n'est pas vérifié.
 
   *Amendé le 2026-12-10 (construction du lot 6)* : `/live` existe : c'est une route de l'app, que le serveur sert par `index.html` (`marmotte.webapp` en 2026-12-10, nginx depuis le lot 7) et que l'app ouvre sur le live, quel que soit le mode. Une alerte touchée met devant la fenêtre de l'app déjà ouverte et l'envoie sur `/live` ; sans fenêtre, une nouvelle s'ouvre (`docs/features/app.md`). Le son du live après ce toucher, sur iPhone, est à confirmer à l'essai.
-- **L'heure du Pi peut être fausse au démarrage** (aucune horloge sauvegardée : après une longue extinction, l'heure est en retard jusqu'à la synchronisation NTP). Un jeton VAPID signé par une horloge en retard de plus de 12 h est refusé (403) ; en dessous, il est accepté. Le 403 est retenté et les tentatives s'étalent selon `BACKOFF_S`. Quand l'heure se synchronise et saute au-delà de l'échéance, la livraison dont les tentatives n'ont pas atteint l'échéance est **retardée, pas perdue** : elle est retentée aussitôt (règle « Fin de vie »). Le retard réel est le temps écoulé jusqu'à la synchronisation de l'horloge ; les heures ne sont que l'écart de l'horloge. Plus largement, la règle d'expiration ne borne le retard que tant qu'un envoyeur retente : si les deux s'arrêtent avant que les tentatives d'une livraison n'atteignent l'échéance (service arrêté et détection redémarrée, ou coupure de courant), la livraison n'expire pas, et l'alerte est envoyée une fois quand le service revient, peut-être en retard. Ce retard est assumé : mieux vaut une alerte tardive que pas d'alerte. Un saut d'horloge en arrière est traité à part (règle « Heure qui recule »).
+- **L'heure du Pi peut être fausse au démarrage** (aucune horloge sauvegardée : après une longue extinction, l'heure est en retard jusqu'à la synchronisation NTP). Un jeton VAPID signé par une horloge en retard de plus de 12 h est refusé (403) ; en dessous, il est accepté. Le 403 est retenté et les tentatives s'étalent selon `BACKOFF_S`. Quand l'heure se synchronise et saute au-delà de l'échéance, la livraison dont les tentatives n'ont pas atteint l'échéance est **retardée, pas perdue** : elle est retentée aussitôt (règle « Fin de vie »). Le retard réel est le temps écoulé jusqu'à la synchronisation de l'horloge ; les heures ne sont que l'écart de l'horloge. Plus largement, la règle d'expiration ne borne le retard que tant qu'un envoyeur retente : si tous les envoyeurs (service, détection, web) s'arrêtent avant que les tentatives d'une livraison n'atteignent l'échéance (service et web arrêtés et détection redémarrée, ou coupure de courant), la livraison n'expire pas, et l'alerte est envoyée une fois quand un envoyeur revient, peut-être en retard. Ce retard est assumé : mieux vaut une alerte tardive que pas d'alerte. Un saut d'horloge en arrière est traité à part (règle « Heure qui recule »).
 - **`/push-test/`** : un appareil n'a qu'un abonnement ; celui de la page remplace celui de l'app, que l'app rétablit à sa prochaine ouverture. Le champ `help_text` de `Notification.navigate_path` cite encore `/push-test/` (entrée 28 du backlog).
 - **Appareils d'avant le lot 8** : supprimés par la migration ; chaque appareil est à appairer.
-- **Le filet suit les alertes de son processus** : après un redémarrage de la détection, celles déjà écrites ne dépendent plus que du service. Une alerte envoyée par le dernier recours n'a aucune ligne en base.
+- **Le filet suit les alertes de son processus** : après un redémarrage de la détection, celles déjà écrites ne dépendent plus que du service, ou du web quand le service est en panne. Une alerte envoyée par le dernier recours n'a aucune ligne en base.
 - **Délai d'arrêt** : `close()` borne l'attente à 15 s, mais attend ensuite ses fils ; les unités systemd (lot 9) gardent le délai d'arrêt par défaut, 90 s, au-dessus de ce pire cas.
 - **Un envoi lent retarde le tour suivant du service** (jusqu'à 8 s au total, connexion et réponse ensemble, DNS excepté ; un peu plus si le push service distille ses octets, voir « L'envoi ») ; le filet envoie alors les alertes.
 
@@ -321,6 +365,8 @@ Recette à la main sans téléphone : lancer le service et le serveur de dev (r�
 | `backend/marmotte/notifications/service.py`, `__main__.py` | Boucle du service, purge, ligne de commande |
 | `backend/marmotte/notifications/views/`, `schemas/`, `api_urls.py`, `push_test_urls.py` | API et page de test |
 | `backend/marmotte/notifications/push_test/` | `index.html`, `sw.js`, `manifest.webmanifest` |
+| `backend/marmotte/status/utils/queue_rescue.py` | Envoi par le web quand le service est en panne (lot 10) |
+| `backend/marmotte/common/round_status.py`, `notifications/models/write_check.py` | Dernier tour réussi, écriture de contrôle (lot 10) |
 | `backend/marmotte/detection/queue_sink.py` | `QueueSink` : écriture, filet, arrêt |
 | `backend/marmotte/detection/last_resort.py` | Dernier recours, depuis la mémoire |
 | `backend/marmotte/phones/models/` | `Phone` |

@@ -73,6 +73,8 @@ Les cinq situations que la spec implique sans qu'aucun lot ne les teste naturell
 
 *Amendé le 2026-12-26 (lot 9)* : le **démarrage automatique** des trois programmes (unités systemd) passe du lot 11 au lot 9, dans une forme simple ; le durcissement des services (utilisateur dédié, droits réduits), l'image et l'outil de l'étiquette restent au lot 11. Voir `docs/plans/2026-12-26-lot-9-reseau-design.md`.
 
+*Amendé le 2026-12-29 (lot 10)* : le lot 10 est construit, pas encore essayé sur le Pi. F-45 (le veilleur) reste à la V2 ; une panne n'est notifiée que si elle dure ou se répète, et le redémarrage du Pi depuis l'app s'ajoute. Voir `docs/features/surveillance.md` et `docs/features/temperature.md`.
+
 ```mermaid
 flowchart LR
     L0["0. Préparation"] --> L5["5. Live"]
@@ -133,6 +135,8 @@ Le délai de la V1 est serré (§ 18.1 des specs techniques). Le calendrier suit
 | 8 à 14 | À écrire au démarrage de chaque lot, en tenant compte des résultats du lot 0 | — |
 
 *Amendé le 2026-12-26 (lot 9)* : lot 8 : `docs/plans/2026-12-23-lot-8-appairage.md` ; lot 9 : `docs/plans/2026-12-26-lot-9-reseau.md` (design : `docs/plans/2026-12-26-lot-9-reseau-design.md`).
+
+*Amendé le 2026-12-29 (lot 10)* : lot 10 : `docs/plans/2026-12-28-lot-10-capteur-surveillance.md` (design : `docs/plans/2026-12-28-lot-10-capteur-surveillance-design.md`).
 
 ---
 

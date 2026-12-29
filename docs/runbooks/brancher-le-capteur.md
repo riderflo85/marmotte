@@ -79,9 +79,10 @@ flowchart TD
 
 *Le câblage se fait entre les étapes 2 et 5, sans courant.*
 
-1. **Préparer le Pi**, depuis la racine du dépôt sur le PC :
+1. **Préparer le Pi**, depuis la racine du dépôt sur le PC. Sur un Pi où les trois services tournent déjà, `just deploy` d'abord : les unités du lot 10 attendent un signe de vie que l'ancien code ne donne pas.
 
    ```bash
+   just deploy        # Node dans le shell
    just prepare-pi
    ```
 

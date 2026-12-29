@@ -1,6 +1,6 @@
 # Fonction : le réseau autonome (Wi-Fi de configuration, réseaux enregistrés, câble)
 
-Dernière vérification : 2026-12-27 · 9910ac5
+Dernière vérification : 2026-12-27 · 9910ac5 ; parties du lot 10 : 2026-12-29 · 9ef174f
 
 > **État** : écrit d'après le code de la branche `feat/11-autonomous-network` (lot 9, pas encore fusionnée). Le code a tourné en simulation sur un PC, dans les tests et, le 2026-12-27, **sur le Pi**, avec un iPhone. Le lieu inconnu, le redémarrage, le câble et la panne d'internet imitée marchent. Le livrable n'est essayé qu'en partie (`docs/plans/resultats-tests-prealables.md`, « Lot 9 », « Livrable »).
 
@@ -108,7 +108,8 @@ Un réseau enregistré visible mais dont le mot de passe a changé ferme donc le
 - **Il a internet** : le Wi-Fi du Pi s'éteint au bout d'1 minute, et la route du câble reprend sa place.
 - **Il perd internet** : après 5 minutes, le Pi rallume le Wi-Fi et essaie les réseaux connus qu'il voit, du plus fort au plus faible (30 s chacun, 2 min au plus), jusqu'à un qui donne internet. Aucun : le Wi-Fi de configuration s'ouvre 60 s plus tard, soit environ 6 à 7 minutes après la coupure.
 - **Il est débranché** : le Wi-Fi revient tout de suite ; la page de configuration seulement après 5 minutes sans rien.
-- **Le test d'internet** passe toutes les 30 s, et seulement avec un câble branché. Il ouvre une connexion TCP (rien n'est envoyé) sur le port 443, **par l'interface testée** (`eth0` ou `wlan0`), vers des serveurs que Marmotte contacte déjà : l'API d'Infomaniak si une zone DNS est réglée, et les serveurs de notifications des appareils abonnés. Une seule réponse en 5 s suffit ; toutes les adresses d'un serveur sont essayées. Sans aucun serveur à essayer, le Pi considère qu'il a internet.
+- **Le test d'internet** passe toutes les 30 s, sur le câble, et en Wi-Fi quand aucun câble n'a internet (seul depuis le lot 10 : sans câble, il ne touche pas aux routes). Il ouvre une connexion TCP (rien n'est envoyé) sur le port 443, **par l'interface testée** (`eth0` ou `wlan0`), vers des serveurs que Marmotte contacte déjà : l'API d'Infomaniak si une zone DNS est réglée, et les serveurs de notifications des appareils abonnés. Une seule réponse en 5 s suffit ; toutes les adresses d'un serveur sont essayées. Sans aucun serveur à essayer, le Pi considère qu'il a internet.
+- **Sans internet** (lot 10) : après **3** tests ratés de suite sur la liaison utilisée (`INTERNET_LOST_TESTS`), donc 60 à 90 s, l'état porte `internet_lost` et l'app dit « Aucune alerte ne peut partir » / « Le babyphone n'a pas internet. », avec « Réseau : sans internet ». Un test réussi suffit à revenir, en 30 s environ. La Sieste n'est pas refusée. Un Wi-Fi qui coupe plus souvent que toutes les 60 s n'est jamais dit « sans internet » (le compte repart à chaque coupure) ; une recherche de réseaux ratée garde l'avertissement. Journal du web : `The internet is lost: no alert can leave`, puis `The internet is back`.
 - **Route** : quand le Pi teste ou utilise le Wi-Fi à la place d'un câble sans internet, il demande à passer par le Wi-Fi en premier (la « route par défaut » est le chemin que prend tout ce qui sort).
 
 ### Choisir un réseau
@@ -171,7 +172,7 @@ Il efface le nid (`docs/features/appairage.md`) **puis tous les réseaux enregis
 
 ### L'état du réseau
 
-`network` dans `GET /api/state` porte `status`, `link`, `ssid` et `band` (`2.4` ou `5`).
+`network` dans `GET /api/state` porte `status`, `link`, `ssid`, `band` (`2.4` ou `5`) et `internet_lost` (jamais vrai sur le Wi-Fi de configuration, sans liaison ou sans son profil).
 
 | `link` | Sens | `status` |
 |---|---|---|
@@ -192,6 +193,7 @@ Aucune variable nouvelle. Les valeurs sont des constantes de `network/constants.
 | `SETUP_OPEN_S`, `SEARCH_S`, `UNTOUCHED_S` | 300 s, 60 s, 600 s |
 | `CABLE_ONLINE_S`, `CABLE_LOST_S`, `INTERNET_POLL_S` | 60 s, 300 s, 30 s |
 | `JOIN_DELAY_S`, `JOIN_TIMEOUT_S` | 2 s, 60 s |
+| `INTERNET_LOST_TESTS` | 3 |
 | `KNOWN_TRY_S`, `KNOWN_TRIES_S`, `RETRY_KNOWN_S` | 30 s, 120 s, 120 s |
 | `NETWORK_POLL_S`, `FAREWELL_S` | 5 s, 20 s |
 | `SETUP_SEARCH_POLL_S` | 60 s |
@@ -251,6 +253,7 @@ Refus : `setup_wifi_closed` et `cross_site` (403), `network_busy`, `network_know
 uv run python manage.py simulate show                 # dont cable, home wifi, setup phone, saved wifi
 uv run python manage.py simulate cable unplugged      # ou online, offline
 uv run python manage.py simulate home-wifi off        # ou on
+uv run python manage.py simulate wifi-internet off    # ou on : internet par le Wi-Fi
 uv run python manage.py simulate setup-phone on       # ou off : un téléphone sur le Wi-Fi de configuration
 uv run python manage.py simulate reset-button
 ```
@@ -267,7 +270,7 @@ La page s'essaie avec `npm run dev`, à `http://localhost:5173/wifi.html` : Vite
 - **Un Pi débranché dans les 20 s** qui suivent le bouton peut garder ses Wi-Fi : tenir de nouveau le bouton les efface.
 - **Tenir le bouton puis arrêter le web** : l'arrêt attend la fin de l'effacement.
 - **Le bandeau** du Wi-Fi de configuration est caché par le live d'un téléphone tourné en paysage.
-- **Un Wi-Fi connu sans internet**, sans câble, compte comme connecté : les alertes ne partent pas, et rien ne le dit avant le lot 10.
+- **Un Wi-Fi connu sans internet**, sans câble, compte comme connecté : les alertes ne partent pas. Depuis le lot 10, l'app le dit ; aucune notification ne le peut (`docs/features/surveillance.md`).
 - **Qui lit l'étiquette** peut faire changer le babyphone de réseau, mais n'obtient ni l'image ni le nid.
 - **Un bug du réseau peut rendre le Pi injoignable en Wi-Fi** : le câble marche toujours, et le bouton efface les Wi-Fi.
 - **Un Android en « DNS privé »** pourrait ne pas trouver le babyphone par son nom sur ce Wi-Fi : utiliser `http://10.42.0.1`.

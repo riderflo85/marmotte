@@ -182,6 +182,8 @@ Les services tournent sous un utilisateur dédié sans privilèges, avec les seu
 
 *Amendé le 2026-12-20 (construction du lot 7, D122)* : **nginx** (paquet de Debian, ports 80 et 443) s'ajoute aux services : il sert l'app construite, relaie `/api` vers `marmotte-web` (Uvicorn n'écoute plus que sur `127.0.0.1:8000`) et porte les protections contre les abus ; le **pare-feu nftables** (table `inet marmotte`, qui ne touche jamais à SSH) les complète. La ligne « Script de NetworkManager (dispatcher) » ne s'applique plus : la mise à jour du nom est une tâche `asyncio` de `marmotte-web` (`NameWatcher`, module `naming`), de la même forme que la surveillance de la caméra ; sans elle, rien à simuler sur le PC, deux unités système en root de plus et un fichier d'état entre processus. La tâche certbot est la minuterie `marmotte-certbot.timer` (2 minutes après le démarrage, puis deux fois par jour). Les services systemd de Marmotte eux-mêmes restent au lot 11 : au lot 7, le web, la détection et les notifications se lancent à la main. Détail : `docs/features/nom-et-https.md`.
 
+*Amendé le 2026-12-29 (lot 10)* : les trois services sont en `Type=notify` avec un chien de garde (15 s ; 30 s pour le web) ; `marmotte-web` relance go2rtc quand la caméra reste sans image, envoie la file quand le service des notifications est en panne et ne redémarre le Pi qu'à la demande d'un parent. Détail : `docs/features/surveillance.md`.
+
 ### 6.4 Construction de l'image
 
 Un **seul script de préparation du système** (P64) installe les paquets, go2rtc, les services, la configuration ALSA et NetworkManager. Il sert à la fois :
@@ -453,6 +455,8 @@ sequenceDiagram
 - Un appareil retiré perd l'API et le flux ; son live est coupé par une **relance de go2rtc**, qui ne vérifie rien lui-même.
 - Des **personnes** et un **super admin** portent les droits ; 6 appareils au plus.
 
+*Amendé le 2026-12-29 (lot 10)* : `POST /api/reboot` est ouvert à tout appareil appairé, seulement quand une panne le justifie ; la règle polkit donne à l'utilisateur de Marmotte la relance de go2rtc et le redémarrage du Pi (ni son arrêt ni le passage outre un verrou).
+
 ### 12.3 Secrets
 
 Mot de passe du réseau de configuration, code d'appairage initial, empreintes des clés d'appareil, clés VAPID, jeton d'API Infomaniak, clé du certificat : **tous dans la partie données du Pi**, jamais dans le dépôt public (§ 6.12). La clé privée qui signe les mises à jour est dans les secrets de GitHub Actions.
@@ -507,6 +511,8 @@ Mot de passe du réseau de configuration, code d'appairage initial, empreintes d
 - Mesure au démarrage du mode Sieste, puis **toutes les minutes** (D43).
 - Affichage en **vert / jaune / orange** avec des seuils fixes en V1 (P31, **à sourcer**) ; heure de la dernière mesure ; « capteur indisponible » en gris, sans notification (P32).
 - **Décalage de correction** réglable dans l'app, après comparaison avec un thermomètre de référence une fois le boîtier imprimé (P62).
+
+*Amendé le 2026-12-29 (lot 10)* : le capteur est lu par le **pilote `sht3x` du noyau** (`/sys/class/hwmon`), sans bibliothèque Python ; mesure **permanente**, toutes les 55 s. Détail : `docs/features/temperature.md`.
 
 ---
 

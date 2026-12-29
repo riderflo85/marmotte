@@ -32,6 +32,8 @@
 | Capteur | une mesure toutes les 60 s, `MEASURE_MAX_AGE_S = 120.0`, valeurs possibles −40 à 125 °C et **plus de 0** à 100 % (essai du 2026-12-28 : une ligne SDA coupée peut se lire −45 °C et 0 %, sans erreur) ; `BOARD_HOT_C = 80.0` |
 | Internet | `INTERNET_LOST_TESTS = 3` |
 
+*Amendé le 2026-12-29* : la mesure du capteur est toutes les **55 s**, et non 60 (à 60 s, une mesure ratée affichait « Capteur indisponible » un instant). Le seuil d'annonce d'une panne est bien de 40 s.
+
 ## Review Focus
 
 1. **`just deploy` pendant une Sieste** : les trois programmes s'arrêtent et repartent, l'un après l'autre ; aucun message de panne ne part (tâche 6, `test_a_deploy_rings_nobody`).

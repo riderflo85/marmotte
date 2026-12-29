@@ -115,6 +115,7 @@ Le web suit trois composants de plus que le micro : la **détection**, l'**envoi
 | Caméra | `failed` (règle actuelle) |
 
 - **Annoncée** si elle dure **30 s**, ou à la **troisième panne en 10 minutes**.
+  *Amendé le 2026-12-29* : 40 s (mesure ci-dessous).
 - Seulement **en service** (compte à rebours, Sieste, Surveillance). Une panne qui dure déjà quand un parent lance un mode est annoncée tout de suite.
 - Rien pendant le démarrage du babyphone, ni pendant la maintenance, ni dans les 30 premières secondes du web.
 - **Une détection « instable » qui s'arrête 30 s est annoncée une seconde fois**, « en panne » : sinon le dernier message lu serait plus rassurant que la réalité. L'inverse ne sonne pas. Pour la caméra et l'envoi, un seul message par incident : les alertes partent toujours.
@@ -164,6 +165,7 @@ Tant que le service des notifications est en panne, **le web envoie lui-même ce
 ## La température et l'humidité
 
 - **Une mesure par minute, tout le temps**, dès le démarrage du web, et pas seulement en Sieste et en Surveillance : on voit la température avant de coucher le bébé. Rien n'est gardé en base.
+  *Amendé le 2026-12-29* : toutes les **55 s**, ici et pour la puce ; à 60 s, une mesure ratée affichait « Capteur indisponible » un instant.
 - **Correction** (`temperature_offset_c`, déjà en base) : de −5 à +5 °C par pas de 0,1, dans les Réglages, à côté de la température affichée pour comparer avec un thermomètre. Elle agit tout de suite, sans attendre la mesure suivante. L'humidité n'est pas corrigée.
 - **Couleurs**, sur la valeur corrigée et arrondie au dixième (température) ou à l'unité (humidité), celle qui est affichée :
 

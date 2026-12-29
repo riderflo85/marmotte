@@ -2,7 +2,8 @@
 # Prépare le Pi pour le live : ffmpeg, go2rtc (utilisateur et service), micro partagé (ALSA dsnoop), lignes de
 # /boot/firmware/config.txt ; puis pour le nom et le HTTPS (lot 7) : nginx, le pare-feu (nftables), un réglage du noyau,
 # le dossier de l'app, certbot et sa minuterie ; puis nos trois services, leur dossier d'exécution et la règle polkit qui
-# laisse `just deploy` les arrêter et les relancer (et donne au web ses droits sur NetworkManager) ; puis pour le réseau
+# laisse `just deploy` les arrêter et les relancer (et donne au web ses droits : relancer go2rtc, redémarrer le Pi,
+# piloter NetworkManager) ; puis pour le réseau
 # (lot 9) : iw, dnsmasq, le pays du Wi-Fi, la radio et la redirection des noms du Wi-Fi de configuration. Le reste
 # (l'utilisateur de Marmotte, le GPIO, l'image) viendra au lot 11.
 #

@@ -1,6 +1,6 @@
 # Fonction : le live (image, son, état de la caméra et Jour / Nuit)
 
-Dernière vérification : 2026-12-07 · 1807bfd ; parties de l'appairage : 2026-12-24 · b5a7d2c
+Dernière vérification : 2026-12-07 · 1807bfd ; parties de l'appairage : 2026-12-24 · b5a7d2c ; parties du lot 10 : 2026-12-29 · 9ef174f
 
 ## Résumé
 
@@ -10,7 +10,7 @@ Le live montre et fait entendre le bébé sur le réseau local, avec un délai s
 
 Les parents doivent voir et entendre le bébé tout de suite, au cadrage de la mise en place comme après une alerte (F-27, F-28). Le web doit aussi savoir si la caméra marche : le démarrage l'attend (D100) et l'app avertit d'une caméra en panne (F-60). Les décisions viennent de la conception du lot 5 : D59 à D61 (go2rtc, caméra permanente ou à la demande), D109 (Jour / Nuit à la main, bascule automatique en V2), D110 (le noir et blanc est fait par l'app, pas par la caméra), D111 (caméra en panne et micro qui marche : son seul). Le détail de la conception est dans `docs/plans/2026-12-02-lot-5-live-design.md`.
 
-Ce que le lot 5 ne fait pas : l'écran du live de l'app, le zoom, la reconnexion automatique et l'interrupteur Jour / Nuit de l'app (lot 6), le nom et le HTTPS durable (lot 7), la protection du relais par la clé d'appareil (lot 8, faite depuis : `docs/features/appairage.md`), la relance de go2rtc ou de `rpicam-vid` en panne et la notification de la panne (lot 10), les services systemd de Marmotte (faits au lot 9) et l'image (lot 11). Une panne du live (go2rtc, caméra, relais) ne touche jamais la détection ni les alertes (P34, D23).
+Ce que le lot 5 ne fait pas : l'écran du live de l'app, le zoom, la reconnexion automatique et l'interrupteur Jour / Nuit de l'app (lot 6), le nom et le HTTPS durable (lot 7), la protection du relais par la clé d'appareil (lot 8, faite depuis : `docs/features/appairage.md`), la relance de go2rtc ou de `rpicam-vid` en panne et la notification de la panne (lot 10), les services systemd de Marmotte (faits au lot 9) et l'image (lot 11). *Amendé le 2026-12-29 (lot 10)* : la relance et la notification sont faites (« La relance de go2rtc », `docs/features/surveillance.md`). Une panne du live (go2rtc, caméra, relais) ne touche jamais la détection ni les alertes (P34, D23).
 
 Le relais n'envoie chaque offre à go2rtc qu'une seule fois et la nouvelle tentative est l'affaire du client : décision de l'auteur du 2026-12-04, après un essai en navigateur, qui amende le design du lot 5 par une mention datée (voir « Le relais »).
 
@@ -84,7 +84,7 @@ Un client asynchrone (`Go2rtcClient`, `httpx`) à l'adresse `MARMOTTE_GO2RTC_URL
 | `POST /api/webrtc?src=baby`, `{"type": "offer", "sdp": …}` | Le relais | La réponse contient déjà tous les candidats (pas d'échange au fil de l'eau) ; délai `LIVE_OFFER_TIMEOUT_S` |
 | `GET /api/streams?src=baby` | La surveillance | **Jamais** avec `video` ou `audio` dans l'adresse : go2rtc ajouterait un spectateur et allumerait la caméra. Flux inconnu : 404 sans corps |
 | `GET`, `PUT`, `DELETE /api/preload?src=baby` | Caméra permanente ou à la demande | `DELETE` sans préchargement : 500 ; `PUT` met à la fois l'image et le son |
-| `POST /api/exit?code=0` | `NameWatcher`, quand l'IPv4 du Pi change (lot 7) | go2rtc sort sans répondre : une connexion coupée est le résultat normal (`Go2rtcApi.restart` ne la lève pas), et systemd le relance (`Restart=always`, `RestartSec=2`) ; un refus HTTP, lui, sort |
+| `POST /api/exit?code=0` | `NameWatcher`, quand l'IPv4 du Pi change (lot 7) ; `CameraWatcher`, pour une caméra figée (lot 10) ; le retrait d'un appareil | go2rtc sort sans répondre : une connexion coupée est le résultat normal (`Go2rtcApi.restart` ne la lève pas), et systemd le relance (`Restart=always`, `RestartSec=2`) ; un refus HTTP, lui, sort |
 
 Dans `/api/streams`, les sources se reconnaissent à leurs `medias` (la vidéo : `"video, recvonly, H264"`), pas à leur adresse, car le son passe aussi par un `exec:`. Une source qui tourne porte `source`, `medias` et `bytes_recv` ; une source arrêtée seulement `url`. Une caméra qui se fige laisse `bytes_recv` immobile ; une source relancée repart d'un compteur plus bas. Le préchargement est un consommateur dont `format_name` vaut `preload` ; un spectateur du navigateur est un consommateur `webrtc/json` **dont la connexion est établie** : go2rtc écrit alors son `remote_addr` (l'adresse du téléphone, `… host` ou `… prflx`) et un `protocol` en `http+udp` ou `http+tcp`. Une session jamais connectée (la première tentative que la page abandonne, ou un client qui a disparu avant d'appliquer la réponse) est listée dès que go2rtc répond à l'offre, **sans `remote_addr`** et en `http` seulement, jusqu'à l'expiration de son ICE (environ 30 s) : elle n'est pas un spectateur (`parse_stream` ne compte que les consommateurs qui ont un `remote_addr`, préchargement exclu). Vérifié sur go2rtc 1.9.15 (captures `streams_viewer.json` et `streams_unconnected.json`). `consumers` (et toute liste jamais remplie) peut être `null` en JSON : le client le lit comme une liste vide. Un appel qui échoue donne `Go2rtcUnavailable` (injoignable, trop lent, réponse illisible) ou `Go2rtcRefused` (statut HTTP d'erreur) : aucune erreur de `httpx` ne sort du client, et aucun appel ne se fait dans le fil des vues synchrones ni dans un tour de la boucle du web.
 
@@ -115,7 +115,7 @@ stateDiagram-v2
 
 Règles du tour (`CameraWatcher`, code et docstrings dans `live/utils/camera_watch.py`) :
 
-- **Une image** : les octets du producteur vidéo qui tourne ont changé depuis le tour d'avant (un compteur plus bas aussi : la source a été relancée). Un tour sans réponse de go2rtc garde le dernier compteur, pour qu'un compteur figé ne passe pas pour une image neuve.
+- **Une image** : les octets du producteur vidéo qui tourne ont changé depuis le tour d'avant (un compteur plus bas aussi : la source a été relancée). Un tour sans réponse de go2rtc garde le dernier compteur, pour qu'un compteur figé ne passe pas pour une image neuve. Le premier compte lu n'est pas une image : après un redémarrage du web, il peut être celui d'une image figée.
 - **Permanente** : `ok` avec une image récente, `unknown` pendant la grâce, `failed` après. La grâce part du premier tour du web (go2rtc et la caméra démarrent après lui) et **repart quand le réglage passe de « à la demande » à « permanente »** : sans cela, une caméra en veille depuis des heures s'afficherait en panne quelques secondes.
 - **À la demande, avec un spectateur** (une connexion établie, voir plus haut) : `ok` avec une image récente ; `failed` si une ouverture a échoué ; sinon `standby` (les premières secondes d'une ouverture). **Sans spectateur** : `failed` si une ouverture a échoué, `ok` tant que la source envoie encore des images, sinon `standby`.
 - **Une ouverture qui échoue** n'est notée que par cette règle : un spectateur présent depuis `CAMERA_STALE_S` sans image récente (par exemple une caméra qui se fige sous les yeux d'un parent). Le relais n'en note aucune. L'échec **reste après la fermeture du live**, jusqu'à la prochaine image. Un spectateur qui part avant `CAMERA_STALE_S` ne prouve rien, et une réouverture rapide en caméra à la demande, quand la caméra n'est pas encore libérée, n'est jamais une panne.
@@ -130,11 +130,24 @@ go2rtc ne réessaie jamais une caméra qui a échoué quand le préchargement a 
 
 | Situation | Action | Journal |
 |---|---|---|
-| Permanente, pas de préchargement | `PUT` | `Camera preload on` |
+| Permanente, pas de préchargement depuis `PRELOAD_GRACE_S` (5 s), ou tout de suite au passage en permanente | `PUT` | `Camera preload on` |
 | À la demande, préchargement présent | `DELETE` (seulement s'il existe : sinon go2rtc répond 500) | `Camera preload off` |
-| Permanente, `failed` depuis `PRELOAD_RETRY_S` (30 s), pas de relance depuis autant | `DELETE` puis `PUT` | `Camera preload restarted` |
+| Permanente, `failed` depuis `PRELOAD_RETRY_S` (30 s), pas de relance depuis autant, préchargement présent depuis 5 s | `DELETE` puis `PUT` | `Camera preload restarted` |
 
-Un changement de réglage est suivi au tour suivant. Ce n'est pas la surveillance du lot 10 (relance de go2rtc lui-même, notification) : juste ce qu'il faut pour qu'une caméra prête un peu tard soit vue.
+Un changement de réglage est suivi au tour suivant. Le délai de 5 s laisse go2rtc poser son propre préchargement, environ 1 s après son démarrage : un second `PUT` arrêterait la caméra qu'il vient de lancer.
+
+### La relance de go2rtc (lot 10)
+
+Quand la caméra est `failed` depuis 10 s avec un spectateur, ou que go2rtc ne répond plus, le web relance go2rtc (son API, sinon `systemctl restart go2rtc`), puis espace les relances. Remettre le préchargement ne suffit pas tant qu'un parent regarde. Règles, délais et limites : `docs/features/surveillance.md`. La caméra donne aussi `last_image_age_s` à l'état.
+
+```mermaid
+flowchart LR
+    A["failed depuis 10 s<br/>avec un spectateur"] --> B{"go2rtc répond ?"}
+    B -- oui --> C["POST /api/exit"]
+    B -- non --> D["systemctl restart go2rtc"]
+```
+
+*La relance, qu'un go2rtc arrêté à la main subit aussi.*
 
 ### Après un changement de réseau (lot 7)
 
@@ -243,6 +256,7 @@ Les lignes INFO n'apparaissent sous Uvicorn qu'avec la configuration des journau
 | Événement | Niveau | Ligne |
 |---|---|---|
 | État de la caméra | INFO | `Camera ok`, `Camera standby`, `Camera unknown`, `Camera failed: no image for 5 s` (ou `no answer from go2rtc about the stream`, `the live opened without an image`) |
+| go2rtc relancé pour une caméra sans image | WARNING | `The camera stayed without an image: go2rtc restarted through its API` (ou `restarting go2rtc with systemctl (…)`) ; en INFO en simulation |
 | Préchargement corrigé | INFO | `Camera preload on`, `Camera preload off`, `Camera preload restarted` |
 | Position du filtre | INFO | `IR-cut filter set to night` (ou `day`) ; en simulation aussi `Simulated IR-cut filter set to night` |
 | Filtre refusé | ERROR, au plus une fois par minute | `IR-cut filter could not be set to night: …` |
@@ -268,6 +282,7 @@ Constantes (dans le code, sans variable) :
 | `CAMERA_POLL_S` (`camera_watch.py`) | 1 s | Un tour de la surveillance |
 | `CAMERA_STALE_S` | 5 s | Âge d'une image qui n'est plus récente ; durée d'attente d'un spectateur avant une ouverture ratée |
 | `CAMERA_GRACE_S` | 15 s | Une caméra sans image est `unknown` avant d'être `failed` |
+| `PRELOAD_GRACE_S` | 5 s | Préchargement absent avant d'être posé, et présent avant d'être remis |
 | `PRELOAD_RETRY_S` | 30 s | Panne avant de remettre le préchargement, et écart minimal entre deux remises |
 | `GO2RTC_TIMEOUT_S` (`go2rtc.py`) | 1 s | Délai d'une question à go2rtc (hors offre) |
 | `LIVE_OFFER_TIMEOUT_S` (`relay.py`) | 20 s | Délai de la réponse à une offre |
@@ -305,7 +320,7 @@ Limites connues du lot 5 :
   *Mesuré le 2026-12-21/22 (lot 7, tâche 11)* : le web a relancé go2rtc 11 s après le retrait du câble et 4 s après un changement d'adresse, et son UDP 8555 était ensuite sur la nouvelle adresse ; sur le partage en 2,4 GHz, une session de l'iPhone qui partage s'est établie en UDP (son reçu, image figée par la caméra) : on en déduit (réponse du relais non relue) que l'adresse `172.20.10.x` du Pi y était ; au changement d'adresse, la caméra n'est pas passée par « en panne » (l'app a dit le Pi « injoignable »).
 
   *Amendé le 2026-12-22 (relecture finale, décision de l'auteur)* : go2rtc n'est relancé que si l'IPv4 du Pi change (voir « Après un changement de réseau »).
-- **`rpicam-vid` figé n'est pas relancé** : go2rtc le lit sans délai d'attente, donc un `rpicam-vid` vivant qui n'écrit plus n'est jamais remplacé. La surveillance l'affiche `failed` (compteur figé) ; la relance attend le lot 10 (entrée 23). `POST /api/restart` de go2rtc peut laisser un `rpicam-vid` orphelin : préférer `systemctl restart go2rtc`.
+- **`rpicam-vid` figé n'est pas relancé** : go2rtc le lit sans délai d'attente, donc un `rpicam-vid` vivant qui n'écrit plus n'est jamais remplacé. La surveillance l'affiche `failed` (compteur figé) ; la relance attend le lot 10 (entrée 23). *Amendé le 2026-12-29 (lot 10)* : le web relance go2rtc quand un parent regarde ; une caméra à la demande figée sans spectateur ne l'est pas. `POST /api/restart` de go2rtc peut laisser un `rpicam-vid` orphelin : préférer `systemctl restart go2rtc`.
 - **La caméra se fige quand le Pi émet en Wi-Fi 2,4 GHz** (constat du lot 7, pas encore corrigé : `docs/plans/resultats-tests-prealables.md`, section « Lot 7 : nom et HTTPS », entrée 39 du backlog) ; en attendant, 5 GHz, ou le câble avec internet : une fois le lot 9 déployé et le profil `marmotte-setup` créé, le web lâche alors le Wi-Fi (vu sur le Pi le 2026-12-27).
 - **Le flux brut est rose la nuit** : le gris n'existe que dans nos écrans (CSS). Tout autre lecteur du flux le verrait rose.
 - **Un `pinctrl` qui échoue est réessayé à chaque tour, sans pause** : l'erreur n'est journalisée qu'une fois par minute, mais un `pinctrl` qui se bloque retarde chaque tour de la boucle jusqu'à 2 s (`PINCTRL_TIMEOUT_S`).
@@ -356,6 +371,7 @@ Essais à la main déjà faits sur le PC par l'auteur (Firefox, fausse caméra) 
 |---|---|
 | `backend/marmotte/live/utils/go2rtc.py` | Client asynchrone de l'API de go2rtc, `StreamInfo`, `parse_stream`, `answer_has_video` |
 | `backend/marmotte/live/utils/camera_watch.py` | `CameraWatcher` : état de la caméra, préchargement, `video_stuck()` |
+| `backend/marmotte/live/utils/camera_repair.py` | Quand et comment relancer go2rtc (lot 10) |
 | `backend/marmotte/common/watch_task.py` | Tâche de la surveillance (celle de la caméra, du nom et du certificat), suit le verrou de la boucle |
 | `backend/marmotte/live/utils/candidates.py` | `with_dropped_candidate` : l'adresse en `172.16.0.0/12` que go2rtc retire |
 | `backend/marmotte/live/utils/ircut.py` | `IrCutFilter`, `PinctrlIrCutFilter`, `SimulatedIrCutFilter` |

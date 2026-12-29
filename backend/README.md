@@ -1,6 +1,6 @@
 # Marmotte : le back
 
-Les services Python de Marmotte, qui tournent sur le Raspberry Pi : le **service web** (Django et django-ninja, servis par Uvicorn : `GET /api/health`, le mode du babyphone et son état complet par SSE, les réglages, les destinataires des alertes, l'API des abonnements aux notifications et leur page de test, le relais du live et l'état de la caméra, l'app construite), le service de **détection des pleurs** et le service des **notifications** Web Push. Ils partagent une base SQLite. Le reste de l'API arrive avec les lots suivants (`docs/plans/`).
+Les services Python de Marmotte, qui tournent sur le Raspberry Pi : le **service web** (Django et django-ninja, servis par Uvicorn : `GET /api/health`, le mode du babyphone et son état complet par SSE, les réglages, les destinataires des alertes, l'API des abonnements aux notifications et leur page de test, le relais du live et l'état de la caméra, la surveillance des pannes, le redémarrage, la température, l'app construite), le service de **détection des pleurs** et le service des **notifications** Web Push. Ils partagent une base SQLite. Le reste de l'API arrive avec les lots suivants (`docs/plans/`).
 
 ## Prérequis
 
@@ -43,7 +43,7 @@ uv run python -c "from django.core.management.utils import get_random_secret_key
 | `MARMOTTE_DNS_ZONE` | Zone chez Infomaniak (facultatif) : remplie, le web tient à jour les enregistrements du nom de `MARMOTTE_APP_URL`, qui doit en être un sous-nom | vide par défaut (le PC) |
 | `MARMOTTE_DNS_CREDENTIALS` | Fichier du jeton d'Infomaniak, celui de certbot (facultatif) | `~/.config/marmotte/infomaniak.ini` par défaut |
 | `MARMOTTE_RUN_DIR` | Dossier d'exécution, en mémoire vive : état en direct de la détection, verrou du web, fichier de simulation (facultatif) | `/run/marmotte` s'il existe, sinon `$XDG_RUNTIME_DIR/marmotte`, sinon `.data/run` |
-| `MARMOTTE_SIMULATION` | Simule l'horloge du démarrage, la caméra et le réseau (facultatif ; PC seulement) | `false` par défaut ; `true` pour essayer les modes |
+| `MARMOTTE_SIMULATION` | Simule l'horloge du démarrage et l'heure, la caméra, le réseau et le capteur (facultatif ; PC seulement ; requis sur un Mac par le web, le service des notifications et la détection sans `--print`) | `false` par défaut ; `true` pour essayer les modes |
 
 Une variable déjà définie dans le terminal l'emporte sur le `.env`. `MARMOTTE_ENV_FILE` permet de lire un autre fichier que `backend/.env` ; vide, aucun fichier n'est lu. Sans `.env` ni variables, le back démarre en mode production et s'arrête aussitôt, faute de clé secrète. Sur le Pi, c'est systemd qui fournit les variables.
 
@@ -111,17 +111,18 @@ Une route nouvelle est fermée ; les routes publiques sont listées dans `marmot
 
 ## Modes, état et simulation
 
-Le web garde le mode du babyphone (démarrage, mise en place, compte à rebours, Sieste, Surveillance silencieuse, Maintenance), teste le micro, signale les pannes du micro et de la caméra, et pousse l'état complet à l'app par SSE. Sur le PC, `MARMOTTE_SIMULATION=true` simule l'horloge du démarrage, la caméra (la fausse caméra de go2rtc : `just go2rtc`, voir « Live ») et le réseau ; la détection lancée avec `--loop --realtime` sur un fichier donne un micro `ok`.
+Le web garde le mode du babyphone (démarrage, mise en place, compte à rebours, Sieste, Surveillance silencieuse, Maintenance), teste le micro, signale les pannes (détection, notifications, micro, caméra), mesure la température, redémarre le Pi à la demande, et pousse l'état complet à l'app par SSE. Sur le PC, `MARMOTTE_SIMULATION=true` simule l'horloge du démarrage, la caméra (la fausse caméra de go2rtc : `just go2rtc`, voir « Live ») et le réseau ; la détection lancée avec `--loop --realtime` sur un fichier donne un micro `ok`.
 
 ```bash
 uv run python manage.py simulate show            # le démarrage simulé, la caméra, le câble et le Wi-Fi
 uv run python manage.py simulate reboot          # simule un redémarrage (la détection n'est pas à relancer)
 uv run python manage.py simulate camera failed   # ou ok
-uv run python manage.py simulate cable unplugged # ou online, offline ; aussi home-wifi et setup-phone on|off
+uv run python manage.py simulate cable unplugged # ou online, offline ; aussi home-wifi, wifi-internet et setup-phone on|off
+uv run python manage.py simulate climate 21.5 75  # ou none ; aussi board 82 (la puce) et clock synced|unsynced
 curl --max-time 5 -b /tmp/marmotte-cookie -H 'Sec-Fetch-Site: same-origin' -X POST -H 'Content-Type: application/json' -d '{"countdown_s": 10}' http://localhost:8000/api/modes/sieste
 ```
 
-L'API demande la clé d'un appareil appairé : sans elle, ce `curl` répond 401 (voir `docs/features/appairage.md`, « Appeler l'API à la main »). Fonctionnement, routes, réglages, parcours complet en simulation et limites : `docs/features/modes-et-etat.md`.
+L'API demande la clé d'un appareil appairé : sans elle, ce `curl` répond 401 (voir `docs/features/appairage.md`, « Appeler l'API à la main »). Fonctionnement, routes, réglages, parcours complet en simulation et limites : `docs/features/modes-et-etat.md`. Pannes et redémarrage : `docs/features/surveillance.md` (sur un PC sous Linux sans `MARMOTTE_SIMULATION=true`, le bouton redémarre vraiment le PC) ; température : `docs/features/temperature.md`.
 
 ## Live
 
@@ -190,12 +191,14 @@ backend/
     modes/            le mode du babyphone : ModeState, calcul du mode (utils/machine.py), actions et démarrage,
                       API /api/modes
     preferences/      les réglages de l'app (modèle Preferences, API /api/preferences)
-    status/           l'état complet (StateOut), le micro et ses tests, la boucle du web, le flux SSE ;
-                      API /api/state, /api/mic-test, /api/camera
+    status/           l'état complet (StateOut), le micro et ses tests, la boucle du web, le flux SSE, les pannes et le
+                      redémarrage ; API /api/state, /api/mic-test, /api/camera, /api/reboot
     live/             le live : client de go2rtc, état de la caméra (CameraWatcher), filtre Jour / Nuit,
                       relais de la négociation (API /api/live/offer), page d'essai (live_test/), fausse caméra du PC
     nest/             le nid : personnes, invitations, clé d'appareil (authentification de toute l'API), code de
                       l'étiquette, bouton de réinitialisation ; API /api/pairing et /api/nest
+    climate/          température et humidité : capteur SHT31-D et puce du Pi (réels et simulés), tâche
+                      ClimateWatcher ; pas de modèle ni d'API
     phones/           les appareils des parents (modèle Phone), règles et API des destinataires et du retrait
                       (/api/phones)
     notifications/    file d'envoi (modèles, migrations), service (python -m marmotte.notifications), API des
