@@ -1,3 +1,5 @@
+import re
+from dataclasses import replace
 from datetime import UTC
 from datetime import datetime
 
@@ -225,6 +227,97 @@ class TestNotificationContent:
         # THEN
         assert content.urgency == Urgency.HIGH
         assert content.ttl_s == INFO_TTL_S
+
+    @pytest.mark.parametrize(
+        ("kind", "title", "body", "urgency"),
+        [
+            (
+                NotificationKind.DETECTION_FAILED,
+                "Détection en panne",
+                "Les alertes ne fonctionnent plus depuis 14:32",
+                Urgency.HIGH,
+            ),
+            (
+                NotificationKind.DETECTION_UNSTABLE,
+                "Détection instable",
+                "Elle s'arrête souvent : des pleurs peuvent être manqués",
+                Urgency.HIGH,
+            ),
+            (
+                NotificationKind.DETECTION_RESTORED,
+                "Détection rétablie",
+                "Les alertes fonctionnent à nouveau",
+                Urgency.NORMAL,
+            ),
+            (
+                NotificationKind.DETECTION_RESTORED_SILENT,
+                "Détection rétablie",
+                "Tu peux relancer la sieste",
+                Urgency.NORMAL,
+            ),
+            (
+                NotificationKind.SENDING_FAILED,
+                "Envoi des notifications en panne",
+                "Pendant une Sieste, les alertes de pleur passent par le service de secours",
+                Urgency.HIGH,
+            ),
+            (
+                NotificationKind.SENDING_FAILED_NO_ALERTS,
+                "Envoi des notifications en panne",
+                "Les alertes ne partent plus",
+                Urgency.HIGH,
+            ),
+            (NotificationKind.SENDING_RESTORED, "Notifications rétablies", "Tout fonctionne à nouveau", Urgency.NORMAL),
+            (
+                NotificationKind.SENDING_RESTORED_ONLY,
+                "Notifications rétablies",
+                "Les notifications partent à nouveau",
+                Urgency.NORMAL,
+            ),
+            (NotificationKind.CAMERA_FAILED, "Caméra en panne", "Plus d'image depuis 14:32", Urgency.NORMAL),
+            (NotificationKind.CAMERA_UNSTABLE, "Caméra instable", "L'image se coupe souvent", Urgency.NORMAL),
+            (NotificationKind.CAMERA_RESTORED, "Caméra rétablie", "L'image est revenue", Urgency.NORMAL),
+        ],
+    )
+    def test_lot_10_texts(self, kind: NotificationKind, title: str, body: str, urgency: Urgency) -> None:
+        """The messages about the failures have their French texts and urgency, open the home page, kept one day."""
+        # GIVEN / WHEN
+        content = notification_content(kind, EVENT_AT)
+        # THEN
+        assert content == NotificationContent(title, body, "/", urgency, INFO_TTL_S)
+
+    @pytest.mark.parametrize("kind", list(NotificationKind))
+    def test_no_text_holds_a_time_when_it_is_not_known(self, kind: NotificationKind) -> None:
+        """Whatever the kind, a babyphone that is not sure of the time writes none."""
+        # GIVEN / WHEN
+        content = notification_content(kind, EVENT_AT, phone_name="iPad", days=8, time_known=False)
+        # THEN
+        assert content.body
+        assert not re.search(r"\d\d:\d\d", f"{content.title} {content.body}")
+
+    @pytest.mark.parametrize(
+        ("kind", "body"),
+        [
+            *((NotificationKind(sound.value), "L'heure du babyphone n'est pas encore réglée") for sound in SoundClass),
+            (NotificationKind.SIESTE_STARTED, "Alertes actives à la fin du compte à rebours"),
+            (NotificationKind.SIESTE_RESUMED, "Sieste reprise, alertes actives à la fin du compte à rebours"),
+            (NotificationKind.SILENT_STARTED, "Alertes coupées"),
+            (NotificationKind.SIESTE_ENDED, "Plus d'alertes"),
+            (NotificationKind.SILENT_ENDED, "Le babyphone n'est plus en service"),
+            (NotificationKind.MIC_FAILED, "Les alertes ne fonctionnent plus"),
+            (NotificationKind.DETECTION_FAILED, "Les alertes ne fonctionnent plus"),
+            (NotificationKind.CAMERA_FAILED, "Plus d'image"),
+            (NotificationKind.TEST, "Envoyée par le babyphone"),
+        ],
+    )
+    def test_texts_without_time(self, kind: NotificationKind, body: str) -> None:
+        """A message that held a time has its own text without it; the rest of the notification does not change."""
+        # GIVEN
+        timed = notification_content(kind, EVENT_AT)
+        # WHEN
+        content = notification_content(kind, EVENT_AT, time_known=False)
+        # THEN
+        assert content == replace(timed, body=body)
 
     def test_summer_time(self) -> None:
         """The time is written in Paris time, summer time included."""

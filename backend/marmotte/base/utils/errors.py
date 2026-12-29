@@ -8,6 +8,7 @@ UNAVAILABLE_CODES = frozenset(
         RefusalCode.DETECTION_STARTING,
         RefusalCode.LIVE_UNAVAILABLE,
         RefusalCode.NETWORK_UNAVAILABLE,
+        RefusalCode.REBOOT_UNAVAILABLE,
     }
 )
 """The refusals that the API answers with 503: a service the action needs does not answer (yet)."""

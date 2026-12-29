@@ -6,6 +6,7 @@ from datetime import datetime
 from django.db import transaction
 
 from marmotte.common.boot import BootReading
+from marmotte.common.enums import FailureNotice
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import Mode
 from marmotte.common.enums import NotificationKind
@@ -34,27 +35,42 @@ class MicIncidentTracker:
         self._ok_boot_id = ""
         self._ok_since_s: float | None = None
 
-    def step(self, state: ModeState, mode: Mode, mic: MicStatus, boot: BootReading, now: datetime) -> None:
+    def step(
+        self,
+        state: ModeState,
+        mode: Mode,
+        mic: MicStatus,
+        boot: BootReading,
+        now: datetime,
+        *,
+        detection_running: bool,
+    ) -> None:
         """Do what one round owes to the micro: ``state`` is the row read at the start of the round, ``mode`` its mode.
 
         Nothing is queued while the mode is ``starting``, nor before the start-up of this boot is done (the start-up
-        tells the failure itself, so that « Micro en panne » never follows « alertes actives »). Then:
+        tells the failure itself, so that « Micro en panne » never follows « alertes actives »). Nor while the detection
+        does not run: its failure is the one to tell, and nothing says that the alerts work. Then:
 
         - in service, with the micro in failure and the incident not told: « Micro en panne » (time: ``now``);
         - with the incident told and the micro ``ok`` for ``back_after_s`` seconds: « Micro rétabli », with the text of
           the Sieste in ``countdown`` or ``sieste``, the one that says to launch it again otherwise (the silent watch,
-          or nothing launched any more: ending the service does not end the incident).
+          or nothing launched any more: ending the service does not end the incident). It also waits for the end of the
+          incident of the detection (``detection_notice``).
 
         ``state.mic_failure_notified`` follows what was written. Each notification queued writes one line in the log, a
         WARNING for the failure and an INFO for the return; a round that queues nothing writes nothing.
         """
         ok_for_s = self._follow(mic, boot)
-        if mode == Mode.STARTING or state.boot_id != boot.boot_id:
+        if mode == Mode.STARTING or state.boot_id != boot.boot_id or not detection_running:
             return
         if state.service != Service.NONE and is_mic_failure(mic) and not state.mic_failure_notified:
             if self._notify(state, True, NotificationKind.MIC_FAILED, now):
                 logger.warning("Mic failure queued: mic=%s", mic.value)
-        elif state.mic_failure_notified and ok_for_s >= self._back_after_s:
+        elif (
+            state.mic_failure_notified
+            and state.detection_notice == FailureNotice.NONE
+            and ok_for_s >= self._back_after_s
+        ):
             sieste_text = mode in (Mode.COUNTDOWN, Mode.SIESTE)
             kind = NotificationKind.MIC_RESTORED if sieste_text else NotificationKind.MIC_RESTORED_SILENT
             if self._notify(state, False, kind, now):

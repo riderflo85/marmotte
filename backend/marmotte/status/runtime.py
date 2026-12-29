@@ -14,6 +14,8 @@ import threading
 from collections.abc import Awaitable
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import field
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -22,6 +24,10 @@ from django.conf import settings
 from django.utils import timezone
 
 from marmotte.base.utils.errors import ActionRefused
+from marmotte.climate.utils.sensor import HwmonSensor
+from marmotte.climate.utils.simulated import SimulatedSensor
+from marmotte.climate.utils.watcher import SIMULATED_POLL_S
+from marmotte.climate.utils.watcher import ClimateWatcher
 from marmotte.common.boot import BootClock
 from marmotte.common.boot import BootReading
 from marmotte.common.boot import make_boot_clock
@@ -33,6 +39,10 @@ from marmotte.common.live_status import fresh_live_status
 from marmotte.common.live_status import read_live_status
 from marmotte.common.reset_button import read_reset_button
 from marmotte.common.reset_button import simulated_reset_button
+from marmotte.common.round_status import ROUND_STATUS_FILE_NAME
+from marmotte.common.round_status import is_round_recent
+from marmotte.common.round_status import read_round_status
+from marmotte.live.utils.camera_repair import make_relaunch
 from marmotte.live.utils.camera_watch import CameraWatcher
 from marmotte.live.utils.camera_watch import read_camera_on_demand
 from marmotte.live.utils.go2rtc import Go2rtcApi
@@ -63,11 +73,20 @@ from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.utils.queue import enqueue
 from marmotte.notifications.utils.queue import is_sending
 from marmotte.status.schemas import StateOut
+from marmotte.status.utils.failure_watch import FailureWatch
 from marmotte.status.utils.mic_test import MicTester
 from marmotte.status.utils.probes import CameraProbe
 from marmotte.status.utils.probes import NetworkProbe
+from marmotte.status.utils.reboot import make_reboot
+from marmotte.status.utils.systemctl import SystemctlFailed
+from marmotte.status.utils.systemctl import systemctl
 
 logger = logging.getLogger(__name__)
+
+
+async def _no_reboot() -> None:
+    """The reboot of a runtime that was given none: it fails, so that no test reboots the machine."""
+    raise SystemctlFailed("This runtime has no way to reboot")
 
 
 @dataclass
@@ -99,12 +118,20 @@ class WebRuntime:
     """The watcher of the certificate that is served; ``None`` when there is none to watch (an address in http)."""
     name_watcher: NameWatcher | None = None
     """The watcher that keeps the name on the address of the Pi; ``None`` without a DNS zone, and in simulation."""
+    climate: ClimateWatcher | None = None
+    """The measures of the room and of the chip of the Pi; ``None`` in some tests."""
+    failures: FailureWatch = field(default_factory=FailureWatch)
+    """The failures of the watched parts, fed by the loop of the web."""
     latest_state: StateOut | None = None
     """The last state built by the loop of the web; ``None`` until it has built one."""
     latest_at_s: float | None = None
     """When ``latest_state`` was built, on ``time.monotonic()`` of this process; ``None`` with it."""
     applied_day_night: DayNight | None = None
     """The position the loop of the web last set on the filter; ``None`` until it did, so its first round sets one."""
+    reboot: Callable[[], Awaitable[None]] = _no_reboot
+    """Way to restart the Pi, for the route; raises ``SystemctlFailed``."""
+    reboot_asked: BootReading | None = None
+    """When the last accepted reboot was asked, ``None`` before one and after a failed one."""
 
 
 _runtime: WebRuntime | None = None
@@ -222,12 +249,19 @@ def _create_runtime() -> WebRuntime:
     The camera is the same watcher of go2rtc in both cases: on the PC go2rtc runs a fake camera that follows the
     simulation file. The IR-cut filter is simulated in simulation, and the one of the board otherwise. The certificate
     is the simulated one in simulation, and the one served at the address of the app otherwise. The name is kept only
-    with a DNS zone, outside simulation.
+    with a DNS zone, outside simulation. The sensor of the climate is simulated in simulation.
     """
     go2rtc = Go2rtcClient(settings.GO2RTC_URL)
     live_sessions = LiveSessions(go2rtc)
-    watcher = CameraWatcher(go2rtc, read_camera_on_demand)
+    restart_go2rtc = partial(systemctl, run_command, "restart", "--no-block", "go2rtc.service")
+    relaunch = make_relaunch(go2rtc, restart_go2rtc, simulation=settings.SIMULATION)
+    watcher = CameraWatcher(go2rtc, read_camera_on_demand, relaunch=relaunch)
     boot_clock = make_boot_clock(settings.SIMULATION, settings.RUN_DIR)
+    climate = (
+        ClimateWatcher(SimulatedSensor(settings.RUN_DIR), boot_clock, every_s=SIMULATED_POLL_S)
+        if settings.SIMULATION
+        else ClimateWatcher(HwmonSensor(), boot_clock)
+    )
     network_watcher = make_network_watcher(settings.SIMULATION, settings.RUN_DIR, boot_clock)
     return WebRuntime(
         boot_clock=boot_clock,
@@ -244,6 +278,8 @@ def _create_runtime() -> WebRuntime:
             settings.SIMULATION, settings.RUN_DIR, settings.APP_URL, boot_clock
         ),
         name_watcher=make_name_watcher(go2rtc),
+        climate=climate,
+        reboot=make_reboot(settings.SIMULATION, settings.RUN_DIR, run_command),
     )
 
 
@@ -277,3 +313,8 @@ def read_live(runtime: WebRuntime, boot: BootReading) -> LiveStatus | None:
     keeps the call the same for every reader of the state.
     """
     return fresh_live_status(read_live_status(settings.RUN_DIR / LIVE_STATUS_FILE_NAME), boot)
+
+
+def is_sending_working(boot: BootReading) -> bool:
+    """Whether the notifications service succeeded a round a few seconds before ``boot`` (``is_round_recent``)."""
+    return is_round_recent(read_round_status(settings.RUN_DIR / ROUND_STATUS_FILE_NAME), boot)

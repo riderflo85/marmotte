@@ -46,6 +46,20 @@
   font-size: var(--text-sm);
 }
 
+/* What only informs: the last repair, the temperature of the babyphone. */
+.quiet {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Under its indicator: how long ago the last image came. */
+.detail {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
 .indicator[data-level="good"] {
   color: var(--color-success);
 }

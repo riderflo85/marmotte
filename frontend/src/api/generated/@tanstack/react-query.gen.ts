@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { getNearbyNetworks, getNest, getNetworks, getPairing, getPreferences, getSetupWifi, getState, getVapidKey, health, listPhones, type Options, patchNest, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postInvitation, postJoin, postMicTest, postNest, postNetwork, postNetworkRemoval, postNetworkScan, postNetworkTouch, postOffer, postPhoneRemoval, postRecover, postSetupWifiJoin, postSetupWifiScan, postSetupWifiTouch, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
-import type { GetNearbyNetworksData, GetNearbyNetworksError, GetNearbyNetworksResponse, GetNestData, GetNestError, GetNestResponse, GetNetworksData, GetNetworksError, GetNetworksResponse, GetPairingData, GetPairingResponse, GetPreferencesData, GetPreferencesResponse, GetSetupWifiData, GetSetupWifiError, GetSetupWifiResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchNestData, PatchNestError, PatchNestResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostInvitationData, PostInvitationError, PostInvitationResponse, PostJoinData, PostJoinError, PostJoinResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostNestData, PostNestError, PostNestResponse, PostNetworkData, PostNetworkError, PostNetworkRemovalData, PostNetworkRemovalError, PostNetworkRemovalResponse, PostNetworkResponse, PostNetworkScanData, PostNetworkScanError, PostNetworkTouchData, PostNetworkTouchError, PostNetworkTouchResponse, PostOfferData, PostOfferError, PostOfferResponse, PostPhoneRemovalData, PostPhoneRemovalError, PostPhoneRemovalResponse, PostRecoverData, PostRecoverError, PostRecoverResponse, PostSetupWifiJoinData, PostSetupWifiJoinError, PostSetupWifiJoinResponse, PostSetupWifiScanData, PostSetupWifiScanError, PostSetupWifiTouchData, PostSetupWifiTouchError, PostSetupWifiTouchResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
+import { getNearbyNetworks, getNest, getNetworks, getPairing, getPreferences, getSetupWifi, getState, getVapidKey, health, listPhones, type Options, patchNest, patchPhone, patchPreferences, postAcceptCameraFailure, postEnd, postInvitation, postJoin, postMicTest, postNest, postNetwork, postNetworkRemoval, postNetworkScan, postNetworkTouch, postOffer, postPhoneRemoval, postReboot, postRecover, postSetupWifiJoin, postSetupWifiScan, postSetupWifiTouch, postSieste, postSilent, queueTestNotification, registerSubscription, takePhoneAlerts } from '../sdk.gen';
+import type { GetNearbyNetworksData, GetNearbyNetworksError, GetNearbyNetworksResponse, GetNestData, GetNestError, GetNestResponse, GetNetworksData, GetNetworksError, GetNetworksResponse, GetPairingData, GetPairingResponse, GetPreferencesData, GetPreferencesResponse, GetSetupWifiData, GetSetupWifiError, GetSetupWifiResponse, GetStateData, GetStateResponse, GetVapidKeyData, GetVapidKeyResponse, HealthData, HealthResponse, ListPhonesData, ListPhonesResponse, PatchNestData, PatchNestError, PatchNestResponse, PatchPhoneData, PatchPhoneError, PatchPhoneResponse, PatchPreferencesData, PatchPreferencesResponse, PostAcceptCameraFailureData, PostAcceptCameraFailureError, PostAcceptCameraFailureResponse, PostEndData, PostEndError, PostEndResponse, PostInvitationData, PostInvitationError, PostInvitationResponse, PostJoinData, PostJoinError, PostJoinResponse, PostMicTestData, PostMicTestError, PostMicTestResponse, PostNestData, PostNestError, PostNestResponse, PostNetworkData, PostNetworkError, PostNetworkRemovalData, PostNetworkRemovalError, PostNetworkRemovalResponse, PostNetworkResponse, PostNetworkScanData, PostNetworkScanError, PostNetworkTouchData, PostNetworkTouchError, PostNetworkTouchResponse, PostOfferData, PostOfferError, PostOfferResponse, PostPhoneRemovalData, PostPhoneRemovalError, PostPhoneRemovalResponse, PostRebootData, PostRebootError, PostRecoverData, PostRecoverError, PostRecoverResponse, PostSetupWifiJoinData, PostSetupWifiJoinError, PostSetupWifiJoinResponse, PostSetupWifiScanData, PostSetupWifiScanError, PostSetupWifiTouchData, PostSetupWifiTouchError, PostSetupWifiTouchResponse, PostSiesteData, PostSiesteError, PostSiesteResponse, PostSilentData, PostSilentError, PostSilentResponse, QueueTestNotificationData, QueueTestNotificationResponse, RegisterSubscriptionData, RegisterSubscriptionResponse, TakePhoneAlertsData, TakePhoneAlertsError, TakePhoneAlertsResponse } from '../types.gen';
 
 /**
  * Post Accept Camera Failure
@@ -630,6 +630,29 @@ export const patchPreferencesMutation = (options?: Partial<Options<PatchPreferen
     const mutationOptions: UseMutationOptions<PatchPreferencesResponse, DefaultError, Options<PatchPreferencesData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await patchPreferences({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Post Reboot
+ *
+ * Restart the Pi: 202 once systemd was asked, the live then drops until the babyphone is back.
+ *
+ * Refused when nothing that a reboot may repair is failing (409, ``reboot_not_needed``) and during an update (409,
+ * ``maintenance``); 503 (``reboot_unavailable``) when systemd could not be asked. A request that follows an accepted
+ * one of the same boot within ``REBOOT_ONCE_S`` is 202 and asks nothing.
+ */
+export const postRebootMutation = (options?: Partial<Options<PostRebootData>>): UseMutationOptions<unknown, PostRebootError, Options<PostRebootData>> => {
+    const mutationOptions: UseMutationOptions<unknown, PostRebootError, Options<PostRebootData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postReboot({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

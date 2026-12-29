@@ -63,7 +63,7 @@ class TcpInternetProbe:
 
     async def reachable(self, interface: str) -> bool:
         hosts = await self._hosts()
-        # Nothing to test (a new nest without a zone): a working cable must not count as cut.
+        # Nothing to test (a new nest without a zone): a working cable or Wi-Fi must not count as cut.
         if not hosts:
             return True
         try:

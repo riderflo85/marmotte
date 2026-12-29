@@ -45,8 +45,8 @@ class TestMicIncidentTrackerFailure:
         state = set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
         tracker = MicIncidentTracker()
         # WHEN
-        tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW)
-        tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.5), NOW)
+        tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
+        tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.5), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == [NotificationKind.MIC_FAILED]
         assert Notification.objects.get().event_at == NOW
@@ -60,8 +60,8 @@ class TestMicIncidentTrackerFailure:
         tracker = MicIncidentTracker()
         # WHEN
         with caplog.at_level(logging.INFO, logger=LOGGER):
-            tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW)
-            tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.5), NOW)
+            tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
+            tracker.step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.5), NOW, detection_running=True)
         # THEN
         assert log_lines(caplog, LOGGER) == [(logging.WARNING, "Mic failure queued: mic=silent")]
 
@@ -72,7 +72,7 @@ class TestMicIncidentTrackerFailure:
         ModeState.objects.update(mic_failure_notified=True)
         # WHEN
         with caplog.at_level(logging.INFO, logger=LOGGER):
-            MicIncidentTracker().step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW)
+            MicIncidentTracker().step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
         # THEN
         assert log_lines(caplog, LOGGER) == []
 
@@ -82,7 +82,7 @@ class TestMicIncidentTrackerFailure:
         # GIVEN
         state = set_mode_state(Service.SILENT)
         # WHEN
-        MicIncidentTracker().step(state, Mode.SILENT, mic, boot_at(100.0), NOW)
+        MicIncidentTracker().step(state, Mode.SILENT, mic, boot_at(100.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == [NotificationKind.MIC_FAILED]
 
@@ -92,7 +92,7 @@ class TestMicIncidentTrackerFailure:
         # GIVEN
         state = set_mode_state(Service.SILENT)
         # WHEN
-        MicIncidentTracker().step(state, Mode.SILENT, mic, boot_at(100.0), NOW)
+        MicIncidentTracker().step(state, Mode.SILENT, mic, boot_at(100.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == []
         assert ModeState.load().mic_failure_notified is False
@@ -102,7 +102,7 @@ class TestMicIncidentTrackerFailure:
         # GIVEN
         state = set_mode_state(Service.NONE)
         # WHEN
-        MicIncidentTracker().step(state, Mode.SETUP, MicStatus.SILENT, boot_at(100.0), NOW)
+        MicIncidentTracker().step(state, Mode.SETUP, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == []
         assert ModeState.load().mic_failure_notified is False
@@ -112,7 +112,7 @@ class TestMicIncidentTrackerFailure:
         # GIVEN
         state = set_mode_state(Service.SILENT, boot_id="old")
         # WHEN
-        MicIncidentTracker().step(state, Mode.STARTING, MicStatus.SILENT, boot_at(100.0), NOW)
+        MicIncidentTracker().step(state, Mode.STARTING, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == []
 
@@ -121,7 +121,7 @@ class TestMicIncidentTrackerFailure:
         # GIVEN: silent resumes at once (D106), so its mode is not ``starting``, but the start-up is not done
         state = set_mode_state(Service.SILENT, boot_id="old")
         # WHEN
-        MicIncidentTracker().step(state, Mode.SILENT, MicStatus.SILENT, boot_at(100.0), NOW)
+        MicIncidentTracker().step(state, Mode.SILENT, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == []
         assert ModeState.load().mic_failure_notified is False
@@ -131,7 +131,7 @@ class TestMicIncidentTrackerFailure:
         # GIVEN
         state = set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0, mic_failure_notified=True)
         # WHEN
-        MicIncidentTracker().step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW)
+        MicIncidentTracker().step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == []
 
@@ -141,7 +141,7 @@ class TestMicIncidentTrackerFailure:
         state = set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
         ModeState.objects.update(mic_failure_notified=True)
         # WHEN
-        MicIncidentTracker().step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW)
+        MicIncidentTracker().step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == []
         assert state.mic_failure_notified is True
@@ -152,7 +152,7 @@ class TestMicIncidentTrackerFailure:
         state = set_mode_state(Service.SILENT)
         ModeState.objects.update(service=Service.NONE.value)
         # WHEN
-        MicIncidentTracker().step(state, Mode.SILENT, MicStatus.SILENT, boot_at(100.0), NOW)
+        MicIncidentTracker().step(state, Mode.SILENT, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == []
         assert ModeState.load().mic_failure_notified is False
@@ -163,7 +163,7 @@ class TestMicIncidentTrackerFailure:
         state = set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
         ModeState.objects.update(service=Service.SILENT.value, countdown_ends_at_s=None)
         # WHEN
-        MicIncidentTracker().step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW)
+        MicIncidentTracker().step(state, Mode.SIESTE, MicStatus.SILENT, boot_at(100.0), NOW, detection_running=True)
         # THEN
         saved = ModeState.load()
         assert saved.mic_failure_notified is True
@@ -178,11 +178,13 @@ class TestMicIncidentTrackerRestore:
         # GIVEN
         state = set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0, mic_failure_notified=True)
         tracker = MicIncidentTracker()
-        tracker.step(state, Mode.SIESTE, MicStatus.OK, boot_at(100.0), NOW)
+        tracker.step(state, Mode.SIESTE, MicStatus.OK, boot_at(100.0), NOW, detection_running=True)
         # WHEN
-        tracker.step(state, Mode.SIESTE, MicStatus.OK, boot_at(100.0 + MIC_BACK_AFTER_S - 0.1), NOW)
+        tracker.step(
+            state, Mode.SIESTE, MicStatus.OK, boot_at(100.0 + MIC_BACK_AFTER_S - 0.1), NOW, detection_running=True
+        )
         before = queued_kinds()
-        tracker.step(state, Mode.SIESTE, MicStatus.OK, boot_at(100.0 + MIC_BACK_AFTER_S), NOW)
+        tracker.step(state, Mode.SIESTE, MicStatus.OK, boot_at(100.0 + MIC_BACK_AFTER_S), NOW, detection_running=True)
         # THEN
         assert before == []
         assert queued_kinds() == [NotificationKind.MIC_RESTORED]
@@ -205,9 +207,9 @@ class TestMicIncidentTrackerRestore:
         # GIVEN
         state = set_mode_state(service, countdown_ends_at_s=countdown_ends_at_s, mic_failure_notified=True)
         tracker = MicIncidentTracker()
-        tracker.step(state, mode, MicStatus.OK, boot_at(100.0), NOW)
+        tracker.step(state, mode, MicStatus.OK, boot_at(100.0), NOW, detection_running=True)
         # WHEN
-        tracker.step(state, mode, MicStatus.OK, boot_at(105.0), NOW)
+        tracker.step(state, mode, MicStatus.OK, boot_at(105.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == [kind]
 
@@ -230,11 +232,11 @@ class TestMicIncidentTrackerRestore:
         # GIVEN
         state = set_mode_state(service, countdown_ends_at_s=countdown_ends_at_s, mic_failure_notified=True)
         tracker = MicIncidentTracker()
-        tracker.step(state, mode, MicStatus.OK, boot_at(100.0), NOW)
+        tracker.step(state, mode, MicStatus.OK, boot_at(100.0), NOW, detection_running=True)
         # WHEN
         with caplog.at_level(logging.INFO, logger=LOGGER):
-            tracker.step(state, mode, MicStatus.OK, boot_at(105.0), NOW)
-            tracker.step(state, mode, MicStatus.OK, boot_at(105.5), NOW)
+            tracker.step(state, mode, MicStatus.OK, boot_at(105.0), NOW, detection_running=True)
+            tracker.step(state, mode, MicStatus.OK, boot_at(105.5), NOW, detection_running=True)
         # THEN
         assert log_lines(caplog, LOGGER) == [(logging.INFO, f"Mic restored queued: text={text}")]
 
@@ -243,13 +245,13 @@ class TestMicIncidentTrackerRestore:
         # GIVEN
         state = set_mode_state(Service.SILENT, mic_failure_notified=True)
         tracker = MicIncidentTracker()
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(100.0), NOW)
-        tracker.step(state, Mode.SILENT, MicStatus.UNKNOWN, boot_at(103.0), NOW)
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(104.0), NOW)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(100.0), NOW, detection_running=True)
+        tracker.step(state, Mode.SILENT, MicStatus.UNKNOWN, boot_at(103.0), NOW, detection_running=True)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(104.0), NOW, detection_running=True)
         # WHEN
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(108.9), NOW)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(108.9), NOW, detection_running=True)
         before = queued_kinds()
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(109.0), NOW)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(109.0), NOW, detection_running=True)
         # THEN
         assert before == []
         assert queued_kinds() == [NotificationKind.MIC_RESTORED_SILENT]
@@ -260,8 +262,8 @@ class TestMicIncidentTrackerRestore:
         state = set_mode_state(Service.SILENT)
         tracker = MicIncidentTracker()
         # WHEN
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(100.0), NOW)
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(200.0), NOW)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(100.0), NOW, detection_running=True)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(200.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == []
 
@@ -270,11 +272,11 @@ class TestMicIncidentTrackerRestore:
         # GIVEN
         state = set_mode_state(Service.SILENT, boot_id="c", mic_failure_notified=True)
         tracker = MicIncidentTracker()
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(100.0, boot_id="b"), NOW)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(100.0, boot_id="b"), NOW, detection_running=True)
         # WHEN
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(200.0, boot_id="c"), NOW)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(200.0, boot_id="c"), NOW, detection_running=True)
         before = queued_kinds()
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(205.0, boot_id="c"), NOW)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(205.0, boot_id="c"), NOW, detection_running=True)
         # THEN
         assert before == []
         assert queued_kinds() == [NotificationKind.MIC_RESTORED_SILENT]
@@ -284,10 +286,10 @@ class TestMicIncidentTrackerRestore:
         # GIVEN
         state = set_mode_state(Service.SILENT, mic_failure_notified=True)
         tracker = MicIncidentTracker()
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(100.0), NOW)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(100.0), NOW, detection_running=True)
         ModeState.objects.update(mic_failure_notified=False)
         # WHEN
-        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(105.0), NOW)
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(105.0), NOW, detection_running=True)
         # THEN
         assert queued_kinds() == []
         assert state.mic_failure_notified is False
@@ -297,11 +299,37 @@ class TestMicIncidentTrackerRestore:
         # GIVEN
         state = set_mode_state(Service.NONE, mic_failure_notified=True)
         tracker = MicIncidentTracker()
-        tracker.step(state, Mode.SETUP, MicStatus.OK, boot_at(100.0), NOW)
+        tracker.step(state, Mode.SETUP, MicStatus.OK, boot_at(100.0), NOW, detection_running=True)
         ModeState.objects.update(service=Service.SILENT.value)
         # WHEN
-        tracker.step(state, Mode.SETUP, MicStatus.OK, boot_at(105.0), NOW)
+        tracker.step(state, Mode.SETUP, MicStatus.OK, boot_at(105.0), NOW, detection_running=True)
         # THEN
         saved = ModeState.load()
         assert saved.mic_failure_notified is False
         assert saved.service == Service.SILENT
+
+    def test_failure_waits_for_the_detection(self) -> None:
+        """A failed noise test is not told while the detection does not run: its own failure is the one to tell."""
+        # GIVEN
+        state = set_mode_state(Service.SILENT)
+        tracker = MicIncidentTracker()
+        # WHEN
+        tracker.step(state, Mode.SILENT, MicStatus.TEST_FAILED, boot_at(100.0), NOW, detection_running=False)
+        before = queued_kinds()
+        tracker.step(state, Mode.SILENT, MicStatus.TEST_FAILED, boot_at(100.5), NOW, detection_running=True)
+        # THEN
+        assert before == []
+        assert queued_kinds() == [NotificationKind.MIC_FAILED]
+
+    @pytest.mark.parametrize(("running", "notice"), [(False, "none"), (True, "failed"), (True, "unstable")])
+    def test_return_waits_for_the_detection(self, running: bool, notice: str) -> None:
+        """« Micro rétabli » says the alerts work: it waits for a detection that runs and has no open incident."""
+        # GIVEN
+        state = set_mode_state(Service.SILENT, mic_failure_notified=True)
+        state.detection_notice = notice
+        tracker = MicIncidentTracker()
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(100.0), NOW, detection_running=running)
+        # WHEN
+        tracker.step(state, Mode.SILENT, MicStatus.OK, boot_at(110.0), NOW, detection_running=running)
+        # THEN
+        assert queued_kinds() == []

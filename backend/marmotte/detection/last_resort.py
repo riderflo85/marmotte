@@ -58,6 +58,7 @@ from uuid import UUID
 from django.db import DatabaseError
 from django.utils import timezone
 
+from marmotte.common.clock_sync import clock_synced
 from marmotte.common.enums import NotificationKind
 from marmotte.detection.types import AlertEvent
 from marmotte.notifications.models import PushSubscription
@@ -194,7 +195,7 @@ class LastResort:
         Meant for the writer thread, once the write was refused.
         """
         kind = NotificationKind(event.kind.value)
-        content = notification_content(kind, event.at)
+        content = notification_content(kind, event.at, time_known=clock_synced())
         message = build_message(event.id, content, self._app_url)
         started = self._monotonic()
         with self._lock:

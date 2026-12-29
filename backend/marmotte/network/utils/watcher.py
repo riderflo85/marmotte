@@ -24,6 +24,7 @@ from marmotte.common.enums import WifiBand
 from marmotte.common.log_limit import LogLimiter
 from marmotte.network.constants import CONNECTING_GRACE_S
 from marmotte.network.constants import ETHERNET_INTERFACE
+from marmotte.network.constants import INTERNET_LOST_TESTS
 from marmotte.network.constants import INTERNET_POLL_S
 from marmotte.network.constants import JOIN_DELAY_S
 from marmotte.network.constants import JOIN_TIMEOUT_S
@@ -69,6 +70,11 @@ class NetworkStatus:
     """Name of the Wi-Fi the Pi has joined, whatever the link."""
     band: WifiBand | None
     """Band of that Wi-Fi."""
+    internet_lost: bool = False
+    """``True`` once ``INTERNET_LOST_TESTS`` tests of the rounds in a row failed on ``link``, the Ethernet cable or
+    the Wi-Fi, until one succeeds or the link or its network changes. Never ``True`` when the network is unknown,
+    on the setup Wi-Fi, without a link, or without the profile of the setup Wi-Fi (nothing is tested then).
+    """
 
 
 @dataclass(frozen=True)
@@ -138,7 +144,17 @@ class NetworkWatcher:
         """What the last test through the cable said, ``None`` before it."""
         self._cable_tested_at: float | None = None
         self._wifi_online: bool | None = None
-        """What the last test through the Wi-Fi ``_wifi_ssid`` said, ``None`` before it."""
+        """What the last test through the Wi-Fi ``_wifi_ssid`` said, ``None`` before it, and again when a cable
+        appears after a test made without one.
+        """
+        self._wifi_alone = False
+        """Whether that test was made without a cable."""
+        self._used: tuple[NetworkLink, str | None] | None = None
+        """The link whose failed tests are counted, with its network when it is the Wi-Fi."""
+        self._failures = 0
+        """Tests of the rounds failed in a row on ``_used``."""
+        self._said_lost = False
+        """Whether the loss of internet was logged, and not yet its return."""
         self._wifi_ssid: str | None = None
         self._wifi_tested_at: float | None = None
         self._last_phone_s: float | None = None
@@ -177,7 +193,10 @@ class NetworkWatcher:
         else:
             link = NetworkLink.NONE
         status = ComponentStatus.OK if not setup and (reading.ethernet or joined) else ComponentStatus.FAILED
-        return NetworkStatus(status, link, reading.ssid if joined else None, reading.band if joined else None)
+        ssid, band = (reading.ssid, reading.band) if joined else (None, None)
+        # The profile can go away after the count.
+        lost = reading.setup_ready and self._failures >= INTERNET_LOST_TESTS
+        return NetworkStatus(status, link, ssid, band, lost)
 
     @property
     def setup_open(self) -> bool:
@@ -371,10 +390,15 @@ class NetworkWatcher:
                 self._cable_online = self._cable_tested_at = None
             if reading.wifi != WifiState.CONNECTED or reading.ssid != self._wifi_ssid:
                 self._wifi_online = self._wifi_ssid = self._wifi_tested_at = None
+            # Else a dead cable would get the route moved to the Wi-Fi at its next test only, up to 30 s later.
+            if reading.ethernet and self._wifi_alone:
+                self._wifi_online = self._wifi_tested_at = None
+                self._wifi_alone = False
             if reading.wifi != WifiState.SETUP:
                 self._known_seen = self._setup_searched_at = None
             elif self._setup_searched_at is None:
                 self._setup_searched_at = self._now()
+            self._follow_link()
         return reading
 
     def _say_setup(self, phones: int) -> None:
@@ -397,26 +421,58 @@ class NetworkWatcher:
     async def _test_due(self) -> bool:
         """Run the internet tests of a round that are due; return whether one ran."""
         reading = self._reading
-        if reading is None or not reading.setup_ready or not reading.ethernet:
+        if reading is None or not reading.setup_ready:
             return False
-        tested = False
-        if self._due(self._cable_tested_at):
+        results: dict[NetworkLink, bool] = {}
+        if reading.ethernet and self._due(self._cable_tested_at):
             self._cable_tested_at = self._now()
-            self._cable_online = await self._internet.reachable(ETHERNET_INTERFACE)
-            tested = True
-        # The Wi-Fi only matters while the cable has no internet, and belongs to the operation that runs.
+            self._cable_online = results[NetworkLink.ETHERNET] = await self._internet.reachable(ETHERNET_INTERFACE)
+        # The Wi-Fi only matters while no cable has internet, and belongs to the operation that runs.
         if (
             self._operation is None
             and reading.wifi == WifiState.CONNECTED
-            and self._cable_offline(reading)
+            and (not reading.ethernet or self._cable_offline(reading))
             and self._due(self._wifi_tested_at)
         ):
             marks = (self._started, self._ended)
-            online = await self._probe_wifi()
+            # Without a cable the route is already the Wi-Fi: moving it could only fail the test for nothing.
+            if reading.ethernet:
+                online = await self._probe_wifi()
+            else:
+                online = await self._internet.reachable(WIFI_INTERFACE)
             if marks == (self._started, self._ended):
-                self._note_wifi(reading.ssid, online)
-                tested = True
-        return tested
+                self._note_wifi(reading.ssid, online, alone=not reading.ethernet)
+                results[NetworkLink.WIFI] = online
+        self._count(results)
+        return bool(results)
+
+    def _follow_link(self) -> None:
+        """Start the count of failed tests again when the link used, or its network, is another."""
+        # An unknown network is not another one.
+        if self._reading is None:
+            return
+        status = self.status()
+        used = (status.link, status.ssid if status.link == NetworkLink.WIFI else None)
+        if used != self._used:
+            self._used, self._failures = used, 0
+
+    def _count(self, results: dict[NetworkLink, bool]) -> None:
+        """Count the test of the link used among those of a round, and log a loss of internet and its end."""
+        self._follow_link()
+        # The link followed: an unknown network says ``none``, and the result of its test still counts.
+        online = None if self._used is None else results.get(self._used[0])
+        # An operation is changing the network: what was known stays.
+        if online is None or self._operation is not None:
+            return
+        self._failures = 0 if online else self._failures + 1
+        # No name of network in these lines. Kept across a change of link: one warning for one outage.
+        if online and self._said_lost:
+            self._said_lost = False
+            # A warning too: under Uvicorn nothing below reaches the journal.
+            logger.warning("The internet is back")
+        elif self._failures >= INTERNET_LOST_TESTS and not self._said_lost:
+            self._said_lost = True
+            logger.warning("The internet is lost: no alert can leave")
 
     async def _probe_wifi(self) -> bool:
         """Put the route through the Wi-Fi, so that names resolve by it too, then test the internet through it."""
@@ -429,8 +485,9 @@ class NetworkWatcher:
             return False
         return await self._internet.reachable(WIFI_INTERFACE)
 
-    def _note_wifi(self, ssid: str | None, online: bool) -> None:
+    def _note_wifi(self, ssid: str | None, online: bool, *, alone: bool = False) -> None:
         self._wifi_ssid, self._wifi_online, self._wifi_tested_at = ssid, online, self._now()
+        self._wifi_alone = alone
 
     async def _test_wifi(self, ssid: str | None) -> bool:
         """Test the internet through the joined Wi-Fi, for an operation."""

@@ -153,7 +153,7 @@ flowchart TD
   cd ~/marmotte/backend && uv run python manage.py migrate phones 0001
   ```
 
-  puis, sur le PC, revenir sur `main` et `just deploy`. **Sans la première commande, plus aucun appareil ne peut s'abonner** (la base garde une colonne obligatoire que `main` ne connaît pas). Les appareils d'avant le lot 8 ne reviennent pas ; ceux retirés pendant l'essai réapparaissent dans la liste, sans recevoir les alertes. Les tables du nid restent, sans gêner `main`. Si le lot 8 revient ensuite, le nid est toujours là mais les appareils sont de nouveau effacés : retour du super admin (étape 10) ou bouton.
+  puis, sur le PC, revenir sur `main` et `just deploy` (pour un `main` d'avant le lot 10 : `just prepare-pi`, puis `just deploy`). **Sans la première commande, plus aucun appareil ne peut s'abonner** (la base garde une colonne obligatoire que `main` ne connaît pas). Les appareils d'avant le lot 8 ne reviennent pas ; ceux retirés pendant l'essai réapparaissent dans la liste, sans recevoir les alertes. Les tables du nid restent, sans gêner `main`. Si le lot 8 revient ensuite, le nid est toujours là mais les appareils sont de nouveau effacés : retour du super admin (étape 10) ou bouton.
 - **La copie de la base** : si la commande échoue, services arrêtés, écarter `.data/` et remettre la copie à sa place (`mv ~/marmotte/backend/.data ~/marmotte-data-lot8 && cp -a ~/marmotte-data-avant-lot8 ~/marmotte/backend/.data`), puis revenir sur `main`. Sans cette copie, la suppression des anciens appareils est **définitive**. Les deux dossiers écartés se suppriment ensuite.
 - **Le câblage** : débrancher, Pi éteint. La ligne `gpio=27=ip,pu` sans bouton ne gêne rien.
 

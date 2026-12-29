@@ -1,10 +1,32 @@
 // Droits de l'utilisateur de Marmotte sans mot de passe, installés par system/prepare-pi.sh (qui remplace @USER@) :
-// démarrer, arrêter et relancer les trois services de Marmotte, et eux seuls, pour `just deploy`.
+// démarrer, arrêter et relancer les trois services de Marmotte, pour `just deploy` ; les règles suivantes donnent au
+// web ses autres droits.
 polkit.addRule(function (action, subject) {
     var units = ["marmotte-web.service", "marmotte-detection.service", "marmotte-notifications.service"];
     var verbs = ["start", "stop", "restart"];
     if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "@USER@" &&
         units.indexOf(action.lookup("unit")) >= 0 && verbs.indexOf(action.lookup("verb")) >= 0) {
+        return polkit.Result.YES;
+    }
+});
+
+// Et la seule relance de go2rtc (ni arrêt ni démarrage) : le web la demande quand un parent regarde une caméra qui
+// reste sans image et que l'API de go2rtc ne suffit pas.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "@USER@" &&
+        action.lookup("unit") == "go2rtc.service" && action.lookup("verb") == "restart") {
+        return polkit.Result.YES;
+    }
+});
+
+// Et le redémarrage du Pi, qu'un parent demande depuis l'app quand une panne dure, même avec une session SSH ouverte.
+// Ni l'arrêt, ni le passage outre un verrou qui retient l'arrêt.
+polkit.addRule(function (action, subject) {
+    var actions = [
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions"
+    ];
+    if (subject.user == "@USER@" && actions.indexOf(action.id) >= 0) {
         return polkit.Result.YES;
     }
 });

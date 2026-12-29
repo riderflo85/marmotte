@@ -10,6 +10,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from marmotte.common.clock_sync import clock_synced
 from marmotte.common.enums import NotificationKind
 from marmotte.notifications.models import UNFINISHED_STATUSES
 from marmotte.notifications.models import Delivery
@@ -67,7 +68,7 @@ def enqueue(
     ``phone_name`` and ``days`` go into the texts that need them (see ``notification_content``).
     """
     now = timezone.now() if now is None else now
-    content = notification_content(kind, event_at, phone_name=phone_name, days=days)
+    content = notification_content(kind, event_at, phone_name=phone_name, days=days, time_known=clock_synced())
     with transaction.atomic():
         if notification_id is not None:
             replayed = Notification.objects.filter(pk=notification_id).first()

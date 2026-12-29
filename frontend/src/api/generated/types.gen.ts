@@ -5,6 +5,20 @@ export type ClientOptions = {
 };
 
 /**
+ * BoardOut
+ */
+export type BoardOut = {
+    /**
+     * Hot
+     */
+    hot: boolean;
+    /**
+     * Temperature C
+     */
+    temperature_c: number | null;
+};
+
+/**
  * CameraOut
  */
 export type CameraOut = {
@@ -13,6 +27,10 @@ export type CameraOut = {
      * Failure Accepted
      */
     failure_accepted: boolean;
+    /**
+     * Last Image Age S
+     */
+    last_image_age_s: number | null;
     status: CameraStatus;
 };
 
@@ -78,9 +96,49 @@ export type ChosenOut = {
 };
 
 /**
+ * ClimateLevel
+ *
+ * Colour of a temperature or of a humidity of the room.
+ */
+export const ClimateLevel = {
+    GREEN: 'green',
+    YELLOW: 'yellow',
+    ORANGE: 'orange'
+} as const;
+
+/**
+ * ClimateLevel
+ *
+ * Colour of a temperature or of a humidity of the room.
+ */
+export type ClimateLevel = typeof ClimateLevel[keyof typeof ClimateLevel];
+
+/**
+ * ClimateOut
+ *
+ * The room; every field is ``null`` without a sensor, or once its last measure is too old.
+ */
+export type ClimateOut = {
+    /**
+     * Age S
+     */
+    age_s: number | null;
+    /**
+     * Humidity
+     */
+    humidity: number | null;
+    humidity_level: ClimateLevel | null;
+    /**
+     * Temperature C
+     */
+    temperature_c: number | null;
+    temperature_level: ClimateLevel | null;
+};
+
+/**
  * ComponentStatus
  *
- * State of a part of the babyphone that the web service cannot see for itself (camera, network).
+ * State of a part of the babyphone as the web service sees it (detection, sending, network).
  */
 export const ComponentStatus = {
     OK: 'ok',
@@ -91,7 +149,7 @@ export const ComponentStatus = {
 /**
  * ComponentStatus
  *
- * State of a part of the babyphone that the web service cannot see for itself (camera, network).
+ * State of a part of the babyphone as the web service sees it (detection, sending, network).
  */
 export type ComponentStatus = typeof ComponentStatus[keyof typeof ComponentStatus];
 
@@ -162,6 +220,24 @@ export type ErrorOut = {
      */
     suggested_name?: string | null;
 };
+
+/**
+ * FailureNotice
+ *
+ * What is said of the failures of a watched part; as an announcement, ``none`` says that it works again.
+ */
+export const FailureNotice = {
+    NONE: 'none',
+    FAILED: 'failed',
+    UNSTABLE: 'unstable'
+} as const;
+
+/**
+ * FailureNotice
+ *
+ * What is said of the failures of a watched part; as an announcement, ``none`` says that it works again.
+ */
+export type FailureNotice = typeof FailureNotice[keyof typeof FailureNotice];
 
 /**
  * HealthOut
@@ -299,6 +375,7 @@ export type MicOut = {
      */
     level_db: number | null;
     status: MicStatus;
+    warning: FailureNotice;
 };
 
 /**
@@ -493,6 +570,10 @@ export type NetworkLink = typeof NetworkLink[keyof typeof NetworkLink];
  */
 export type NetworkOut = {
     band: WifiBand | null;
+    /**
+     * Internet Lost
+     */
+    internet_lost: boolean;
     link: NetworkLink;
     /**
      * Ssid
@@ -546,6 +627,14 @@ export type PairingOut = {
      * Setup Open
      */
     setup_open: boolean;
+};
+
+/**
+ * PartOut
+ */
+export type PartOut = {
+    status: ComponentStatus;
+    warning: FailureNotice;
 };
 
 /**
@@ -706,6 +795,8 @@ export const RefusalCode = {
     DETECTION_UNAVAILABLE: 'detection_unavailable',
     DETECTION_STARTING: 'detection_starting',
     CAMERA_NOT_FAILED: 'camera_not_failed',
+    REBOOT_NOT_NEEDED: 'reboot_not_needed',
+    REBOOT_UNAVAILABLE: 'reboot_unavailable',
     LIVE_UNAVAILABLE: 'live_unavailable',
     NOT_PAIRED: 'not_paired',
     CROSS_SITE: 'cross_site',
@@ -731,6 +822,17 @@ export const RefusalCode = {
  * Why an action asked by the parents is refused (the API answers with it, the app shows a text for it).
  */
 export type RefusalCode = typeof RefusalCode[keyof typeof RefusalCode];
+
+/**
+ * RepairedOut
+ */
+export type RepairedOut = {
+    /**
+     * Age S
+     */
+    age_s: number;
+    part: WatchedPart;
+};
 
 /**
  * SavedNetworkOut
@@ -828,24 +930,37 @@ export type SiesteIn = {
  *
  * The whole state of the babyphone, as the parents' app shows it and as the event stream pushes it.
  *
- * Durations are relative (``…_remaining_s``): the clock of a phone may differ from the one of the Pi, so the app
- * counts down by itself from the moment it receives them.
+ * Durations and ages are relative (``…_remaining_s``, ``…age_s``): the clock of a phone may differ from the one of
+ * the Pi, so the app counts down, or up, by itself from the moment it receives them.
  */
 export type StateOut = {
+    board: BoardOut;
     camera: CameraOut;
     certificate: CertificateOut;
+    climate: ClimateOut;
+    /**
+     * Clock Synced
+     */
+    clock_synced: boolean;
     /**
      * Countdown Remaining S
      */
     countdown_remaining_s: number | null;
+    detection: PartOut;
+    last_repaired: RepairedOut | null;
     mic: MicOut;
     mic_test: MicTestOut;
     mode: Mode;
     network: NetworkOut;
     /**
+     * Reboot Allowed
+     */
+    reboot_allowed: boolean;
+    /**
      * Recipients
      */
     recipients: Array<PhoneOut>;
+    sending: PartOut;
     service: Service;
     /**
      * Sieste Blocked By
@@ -929,6 +1044,25 @@ export type VapidKeyOut = {
      */
     public_key: string;
 };
+
+/**
+ * WatchedPart
+ *
+ * Part of the babyphone whose failures the web service watches, and tells the parents.
+ */
+export const WatchedPart = {
+    DETECTION: 'detection',
+    SENDING: 'sending',
+    CAMERA: 'camera',
+    MIC: 'mic'
+} as const;
+
+/**
+ * WatchedPart
+ *
+ * Part of the babyphone whose failures the web service watches, and tells the parents.
+ */
+export type WatchedPart = typeof WatchedPart[keyof typeof WatchedPart];
 
 /**
  * WifiBand
@@ -1743,6 +1877,37 @@ export type PatchPreferencesResponses = {
 };
 
 export type PatchPreferencesResponse = PatchPreferencesResponses[keyof PatchPreferencesResponses];
+
+export type PostRebootData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/reboot';
+};
+
+export type PostRebootErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorOut;
+    /**
+     * Conflict
+     */
+    409: ErrorOut;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorOut;
+};
+
+export type PostRebootError = PostRebootErrors[keyof PostRebootErrors];
+
+export type PostRebootResponses = {
+    /**
+     * Accepted
+     */
+    202: unknown;
+};
 
 export type GetSetupWifiData = {
     body?: never;

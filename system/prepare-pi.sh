@@ -2,7 +2,8 @@
 # Prépare le Pi pour le live : ffmpeg, go2rtc (utilisateur et service), micro partagé (ALSA dsnoop), lignes de
 # /boot/firmware/config.txt ; puis pour le nom et le HTTPS (lot 7) : nginx, le pare-feu (nftables), un réglage du noyau,
 # le dossier de l'app, certbot et sa minuterie ; puis nos trois services, leur dossier d'exécution et la règle polkit qui
-# laisse `just deploy` les arrêter et les relancer (et donne au web ses droits sur NetworkManager) ; puis pour le réseau
+# laisse `just deploy` les arrêter et les relancer (et donne au web ses droits : relancer go2rtc, redémarrer le Pi,
+# piloter NetworkManager) ; puis pour le réseau
 # (lot 9) : iw, dnsmasq, le pays du Wi-Fi, la radio et la redirection des noms du Wi-Fi de configuration. Le reste
 # (l'utilisateur de Marmotte, le GPIO, l'image) viendra au lot 11.
 #
@@ -30,8 +31,10 @@ GO2RTC_UNIT="/etc/systemd/system/go2rtc.service"
 ASOUND_CONF="/etc/asound.conf"
 BOOT_CONFIG="/boot/firmware/config.txt"
 # Lignes à garder dans config.txt : le micro I2S ; GPIO 17 (filtre IR-Cut) relâché au démarrage, donc en mode jour ; et
-# GPIO 27 (bouton de réinitialisation, broche 13, vers la masse) en entrée tirée vers le haut : relâché, il se lit haut.
-BOOT_LINES=("dtparam=i2s=on" "dtoverlay=googlevoicehat-soundcard" "gpio=17=ip,pn" "gpio=27=ip,pu")
+# GPIO 27 (bouton de réinitialisation, broche 13, vers la masse) en entrée tirée vers le haut : relâché, il se lit haut ;
+# le capteur SHT31-D (I2C, broches 3 et 5, adresse 0x44), lu par le pilote sht3x du noyau.
+BOOT_LINES=("dtparam=i2s=on" "dtparam=i2c_arm=on" "dtoverlay=googlevoicehat-soundcard" "dtoverlay=i2c-sensor,sht3x"
+    "gpio=17=ip,pn" "gpio=27=ip,pu")
 # Le nom et le HTTPS : le dossier d'où nginx sert l'app (celui où `just deploy` l'envoie), les fichiers installés, et la
 # version de certbot et de son extension Infomaniak (installés par uv : celle de Debian est trop ancienne).
 APP_DIR="/srv/marmotte/frontend"
@@ -240,7 +243,7 @@ else
     say "redémarrer le Pi, avant de partager le micro"
 fi
 
-# --- 6. Les lignes de config.txt (micro I2S, GPIO 17 et 27) ---
+# --- 6. Les lignes de config.txt (micro I2S, capteur I2C, GPIO 17 et 27) ---
 
 step="config.txt"
 comment_written=0
@@ -257,7 +260,7 @@ for line in "${BOOT_LINES[@]}"; do
         # Un fichier qui finit par un filtre de modèle (`[cm5]`, `[pi5]`…) réserverait à ce modèle les lignes ajoutées
         # derrière lui : `[all]` les rend valables pour tous, le Pi 4 compris. Écrit une seule fois, et seulement
         # quand une ligne est ajoutée : un second passage, qui n'ajoute rien, ne touche pas au fichier.
-        printf '[all]\n# Marmotte : micro I2S, filtre IR-Cut et bouton (system/prepare-pi.sh)\n' >>"$BOOT_CONFIG"
+        printf '[all]\n# Marmotte : micro I2S, capteur, filtre IR-Cut et bouton (system/prepare-pi.sh)\n' >>"$BOOT_CONFIG"
         say "[all] écrite avant les lignes de Marmotte : elles valent pour tous les modèles"
         comment_written=1
     fi
@@ -494,20 +497,24 @@ if [ "${#changed_services[@]}" -gt 0 ]; then
 fi
 for service in "${SERVICES[@]}"; do
     if systemctl is-enabled --quiet "${service}.service"; then was_enabled=1; else was_enabled=0; fi
-    if systemctl is-active --quiet "${service}.service"; then was_active=1; else was_active=0; fi
-    systemctl enable --now "${service}.service"
+    # « activating » compte : avec Type=notify, tout le démarrage, pendant lequel une unité changée doit aussi être relancée.
+    state=$(systemctl is-active "${service}.service" || true)
+    if [ "$state" = active ] || [ "$state" = activating ]; then was_active=1; else was_active=0; fi
+    systemctl enable "${service}.service"
+    # --no-block : avec Type=notify, systemctl attendrait que le programme soit prêt.
+    systemctl start --no-block "${service}.service"
     if [ "$was_enabled" -eq 0 ]; then
         say "${service} activé au démarrage du Pi"
     fi
     if [ ! -x "${marmotte_home}/marmotte/backend/.venv/bin/python" ]; then
         say "${service} pas encore démarré : le back n'est pas déployé (just deploy le lancera)"
     elif [ "$was_active" -eq 0 ]; then
-        say "${service} démarré (s'il ne reste pas actif : journalctl -u ${service} -n 30 --no-pager)"
+        say "${service} : démarrage demandé (s'il ne devient pas actif : journalctl -u ${service} -n 30 --no-pager)"
     elif [[ " ${changed_services[*]-} " == *" ${service} "* ]]; then
-        systemctl restart "${service}.service"
-        say "${service} relancé (son unité a changé)"
+        systemctl restart --no-block "${service}.service"
+        say "${service} : relance demandée (son unité a changé)"
     else
-        say "${service} déjà actif, rien à changer"
+        say "${service} déjà actif ou en train de démarrer, rien à changer"
     fi
 done
 

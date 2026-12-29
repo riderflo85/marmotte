@@ -20,6 +20,7 @@ class TestSimulation:
         assert state.camera is ComponentStatus.OK
         assert (state.cable, state.home_wifi, state.setup_phones) == ("online", True, 0)
         assert state.saved_wifi == ("Maison",)
+        assert state.wifi_internet is True
         assert len(state.boot_id) == 32
         assert (tmp_path / SIMULATION_FILE_NAME).is_file()
         assert read_simulation(tmp_path) == state
@@ -36,6 +37,8 @@ class TestSimulation:
             home_wifi=False,
             setup_phones=1,
             saved_wifi=("Maison", "Café"),
+            clock_synced=False,
+            wifi_internet=False,
         )
         # WHEN
         write_simulation(tmp_path, state)
@@ -73,10 +76,19 @@ class TestSimulation:
         first = read_simulation(tmp_path)
         path.write_text('{"boot_id": "x"}', encoding="utf-8")
         second = read_simulation(tmp_path)
+        huge = "9" * 400  # a whole number too large for a float
+        path.write_text(f'{{"boot_id": "x", "boot_monotonic_s": {huge}, "camera": "ok"}}', encoding="utf-8")
+        third = read_simulation(tmp_path)
+        path.write_text(
+            f'{{"boot_id": "x", "boot_monotonic_s": 1.0, "camera": "ok", "room_humidity": {huge}}}', encoding="utf-8"
+        )
+        fourth = read_simulation(tmp_path)
         # THEN
         assert first.camera is ComponentStatus.OK
         assert second.camera is ComponentStatus.OK
         assert len(second.boot_id) == 32
+        assert len(third.boot_id) == 32
+        assert (len(fourth.boot_id), fourth.room_humidity) == (32, 48.0)
 
     def test_file_without_certificate_keeps_its_boot(self, tmp_path: Path) -> None:
         """A file written before the certificate existed is kept as it is: same boot, no certificate simulated."""
@@ -102,7 +114,7 @@ class TestSimulation:
         path = tmp_path / SIMULATION_FILE_NAME
         path.write_text(
             '{"boot_id": "x", "boot_monotonic_s": 1.5, "camera": "ok", "cable": "cut", "home_wifi": "no",'
-            ' "setup_phones": "two", "saved_wifi": "Maison"}',
+            ' "setup_phones": "two", "saved_wifi": "Maison", "clock_synced": "no", "wifi_internet": "no"}',
             encoding="utf-8",
         )
         # WHEN
@@ -133,3 +145,27 @@ class TestSimulation:
         # THEN
         assert (state.boot_id, state.camera) == ("x", ComponentStatus.FAILED)
         assert state.reset_button_until_s == expected
+
+    @pytest.mark.parametrize(
+        ("fields", "expected"),
+        [
+            # A file written before the climate: the defaults, not an absent sensor.
+            ("", (19.4, 48.0, 52.0)),
+            (', "room_temperature_c": null, "room_humidity": null', (None, None, 52.0)),
+            (', "room_temperature_c": 23, "room_humidity": 71.5, "board_temperature_c": 81', (23.0, 71.5, 81.0)),
+            (', "room_temperature_c": "warm", "room_humidity": true, "board_temperature_c": null', (19.4, 48.0, 52.0)),
+            (', "room_temperature_c": NaN, "room_humidity": [1], "board_temperature_c": Infinity', (19.4, 48.0, 52.0)),
+        ],
+    )
+    def test_climate_fields(
+        self, tmp_path: Path, fields: str, expected: tuple[float | None, float | None, float]
+    ) -> None:
+        """A missing or wrong value of the climate is its default, ``null`` is no room sensor; the boot is kept."""
+        # GIVEN
+        path = tmp_path / SIMULATION_FILE_NAME
+        path.write_text(f'{{"boot_id": "x", "boot_monotonic_s": 1.5, "camera": "ok"{fields}}}', encoding="utf-8")
+        # WHEN
+        state = read_simulation(tmp_path)
+        # THEN
+        assert state.boot_id == "x"
+        assert (state.room_temperature_c, state.room_humidity, state.board_temperature_c) == expected

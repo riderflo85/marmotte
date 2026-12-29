@@ -12,7 +12,7 @@ La partie A essaie le Wi-Fi de configuration, sa page, les réseaux de l'app et 
 
 ## Prérequis
 
-- [ ] `backend/.env` avec `MARMOTTE_SIMULATION=true` et `MARMOTTE_APP_URL=http://localhost:4173` (le web ne lit ce fichier qu'à son lancement).
+- [ ] `backend/.env` avec `MARMOTTE_SIMULATION=true`, `MARMOTTE_APP_URL=http://localhost:4173` et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example` (sans lui, le web, qui remplace le service des notifications arrêté, écrit une erreur chaque minute) (le web ne lit ce fichier qu'à son lancement).
 - [ ] `uv sync`, `uv run python manage.py migrate` (dans `backend/`) ; `npm ci` (dans `frontend/`, après `nvm use`).
 - [ ] Partie B : un Pi branché à la box par **un câble Ethernet**, l'accès à la box, Node et `npm ci` sur le PC, un iPhone et un Android.
 
@@ -114,7 +114,7 @@ flowchart LR
 
 10. **Un réseau sans internet** : `uv run python manage.py simulate cable offline`, puis toucher `Café` sur la page (réseau ouvert : pas de mot de passe). Attendu : « Ce réseau n'a pas internet », la page revient, `Café` reste enregistré.
 
-11. **Internet perdu par le câble** (long) : `uv run python manage.py simulate cable online`, attendre 1 min 30, puis `uv run python manage.py simulate cable offline` (`home-wifi` toujours `off`). Attendu : le Wi-Fi de configuration s'ouvre après environ 6 à 7 min (5 min, puis une recherche de 60 s), aucun réseau enregistré ne donnant internet.
+11. **Internet perdu par le câble** (long) : `uv run python manage.py simulate cable online`, attendre 1 min 30, puis `uv run python manage.py simulate cable offline` (`home-wifi` toujours `off`). Attendu : le Wi-Fi de configuration s'ouvre après environ 6 à 7 min (5 min, puis une recherche de 60 s), aucun réseau enregistré ne donnant internet. Avant cela, 60 à 90 s après la coupure, l'app dit « Aucune alerte ne peut partir » / « Le babyphone n'a pas internet. » (lot 10, non rejoué ici).
 
 12. **Remettre en état**, avec `uv run python manage.py` devant chacune : `simulate cable online`, `simulate home-wifi on`, `simulate setup-phone off`, `simulate reboot`. Pour retrouver `saved wifi: Maison`, supprimer `simulation.json` dans le dossier d'exécution (`backend/.data/run/` sur un Mac).
 
@@ -134,7 +134,7 @@ Attendu : la 3e valeur est une des adresses d'`eth0`, IPv4 ou IPv6 « lien local
 
 Dans cet ordre :
 
-1. **Préparer** : `just prepare-pi`. Attendu : la session SSH tient, l'étape « réseau » va au bout, et le script dit que le Wi-Fi de configuration reste à créer. Session perdue : rebrancher le câble (« Reprendre la main », plus bas).
+1. **Préparer** : `just prepare-pi` (sur un Pi qui fait déjà tourner un code d'avant le lot 10, `just deploy` d'abord). Attendu : la session SSH tient, l'étape « réseau » va au bout, et le script dit que le Wi-Fi de configuration reste à créer. Session perdue : rebrancher le câble (« Reprendre la main », plus bas).
 2. **Relancer** `just prepare-pi`. Attendu : à l'étape « réseau », tout dit « déjà » (le pays surtout), sauf la dernière ligne (pas encore de Wi-Fi de configuration).
 3. **Déployer, essayer le matériel, puis créer le Wi-Fi** :
 
@@ -214,7 +214,7 @@ table inet coupure {
 EOF
 ```
 
-Attendu après environ 5 min : le Pi rallume son Wi-Fi et cherche les réseaux enregistrés. Si l'un d'eux donne internet, il le rejoint et la page de configuration **ne s'ouvre pas**. Sinon (aucun qui donne internet), elle s'ouvre environ 6 à 7 minutes après la coupure. Pour rétablir (le Wi-Fi s'éteint après 1 à 2 minutes) :
+Depuis le lot 10, l'app dit d'abord, après 60 à 90 s, « Le babyphone n'a pas internet. » (non rejoué ici). Attendu après environ 5 min : le Pi rallume son Wi-Fi et cherche les réseaux enregistrés. Si l'un d'eux donne internet, il le rejoint et la page de configuration **ne s'ouvre pas**. Sinon (aucun qui donne internet), elle s'ouvre environ 6 à 7 minutes après la coupure. Pour rétablir (le Wi-Fi s'éteint après 1 à 2 minutes) :
 
 ```bash
 sudo nft delete table inet coupure

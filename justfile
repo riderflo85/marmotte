@@ -13,7 +13,8 @@ lint:
 
 # Tests sans le matériel, le modèle ni le banc complet (comme la CI)
 test:
-    cd backend && uv run pytest -m "not hardware and not model and not bench"
+    # Cinq processus, chacun avec sa base ; un test à la fois, pour répartir les plus longs. Pas de `--dist loadfile` : les tests qui vident la base doivent passer en dernier.
+    cd backend && uv run pytest -n 5 --maxschedchunk 1 -m "not hardware and not model and not bench"
     cd backend && uv run pytest ../scripts
     cd frontend && npx vitest --run
 
@@ -74,11 +75,18 @@ deploy host="marmotte-dev.local" key="~/.ssh/id_ed25519_raspi":
         status=$?
         # Un programme qui plante en boucle paraît actif entre deux relances : NRestarts le trahit.
         if ! ssh -i "{{key}}" "{{host}}" bash -s <<'EOF'
-    systemctl start marmotte-web marmotte-detection marmotte-notifications
-    sleep 10
+    # --no-block : avec Type=notify, systemctl attendrait que chaque programme soit prêt ; on attend ici, 90 s au plus.
+    systemctl start --no-block marmotte-web marmotte-detection marmotte-notifications
+    for _ in $(seq 90); do
+        states=$(systemctl is-active marmotte-web marmotte-detection marmotte-notifications)
+        grep -qvx active <<<"$states" || break
+        sleep 1
+    done
+    # 20 s : plus que le chien de garde de la détection (15 s), qui a ainsi le temps d'agir ; pas celui du web (30 s).
+    sleep 20
     for service in marmotte-web marmotte-detection marmotte-notifications; do
         if [ "$(systemctl is-active "$service")" != active ] || [ "$(systemctl show -p NRestarts --value "$service")" != 0 ]; then
-            echo "ATTENTION : $service ne reste pas actif : journalctl -u $service -n 30 --no-pager" >&2
+            echo "ATTENTION : $service n'est pas actif ou a été relancé : journalctl -u $service -n 30 --no-pager" >&2
         fi
     done
     EOF

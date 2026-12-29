@@ -1,10 +1,12 @@
 import time
+from pathlib import Path
 
 import pytest
 from django.test import Client
 from pytest_django import Settings
 
 from marmotte.__version__ import __version__
+from marmotte.common import clock_sync
 from marmotte.modes.tests.factories import set_mode_state
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.phones.models import Phone
@@ -39,10 +41,20 @@ def runtime() -> WebRuntime:
 
 @pytest.mark.django_db
 class TestStateView:
-    def test_get_state(self, phone_client: Client, admin_phone: Phone, runtime: WebRuntime, settings: Settings) -> None:
+    def test_get_state(
+        self,
+        phone_client: Client,
+        admin_phone: Phone,
+        runtime: WebRuntime,
+        settings: Settings,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
         """GET /api/state gives the whole state of the babyphone."""
         # GIVEN
         set_mode_state()
+        # A machine without systemd-timesyncd: its clock is taken as set, whatever the one that runs the test.
+        monkeypatch.setattr(clock_sync, "TIMESYNC_DIR", tmp_path / "timesync")
         phone = make_phone("iPhone")
         write_live(settings.RUN_DIR, make_live(UPTIME_S))
         # WHEN
@@ -54,11 +66,24 @@ class TestStateView:
             "service": "none",
             "countdown_remaining_s": None,
             "startup_remaining_s": None,
-            "mic": {"status": "ok", "level_db": None},
+            "mic": {"status": "ok", "level_db": None, "warning": "none"},
             "mic_test": {"state": "idle", "remaining_s": None},
-            "camera": {"status": "ok", "failure_accepted": False, "day_night": "day"},
-            "network": {"status": "ok", "link": "ethernet", "ssid": None, "band": None},
+            "camera": {"status": "ok", "failure_accepted": False, "day_night": "day", "last_image_age_s": None},
+            "detection": {"status": "unknown", "warning": "none"},
+            "sending": {"status": "unknown", "warning": "none"},
+            "network": {"status": "ok", "link": "ethernet", "ssid": None, "band": None, "internet_lost": False},
             "certificate": {"expires_in_days": None, "renewal_late": False},
+            "climate": {
+                "temperature_c": None,
+                "temperature_level": None,
+                "humidity": None,
+                "humidity_level": None,
+                "age_s": None,
+            },
+            "board": {"temperature_c": None, "hot": False},
+            "clock_synced": True,
+            "last_repaired": None,
+            "reboot_allowed": False,
             "recipients": [
                 _recipient(admin_phone, False, False),
                 _recipient(phone, True, True),

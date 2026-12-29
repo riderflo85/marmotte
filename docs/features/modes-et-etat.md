@@ -1,6 +1,6 @@
 # Fonction : modes, état du babyphone et simulation
 
-Dernière vérification : 2026-12-07 · 0fe40fb ; parties de l'appairage : 2026-12-24 · b5a7d2c
+Dernière vérification : 2026-12-07 · 0fe40fb ; parties de l'appairage : 2026-12-24 · b5a7d2c ; parties du lot 10 : 2026-12-29 · 9ef174f
 
 ## Résumé
 
@@ -13,6 +13,8 @@ Les parents doivent toujours savoir dans quel mode est le babyphone et s'il peut
 Les décisions viennent de la conception du lot (D100 à D108, P74, D88 complété) ; elles sont reportées dans les specs (F-08, F-11 à F-14, F-32 à F-35, F-56 à F-60). Le détail de la conception est dans `docs/plans/2026-11-30-lot-4-web-socle-design.md`.
 
 Ce que le lot 4 ne fait pas : les écrans de l'app (lot 6), la vraie caméra (faite au lot 5 : `docs/features/live.md`), le vrai état du réseau (lot 9 : `docs/features/reseau.md`), la relance des services en panne et la notification « IA en panne » (lot 10), les services systemd (lot 9), la protection de l'API par la clé d'appareil (lot 8), l'entrée en Maintenance par une mise à jour (lot 11), le capteur de température (lot 10). Le réseau était simulé à ce lot ; la caméra l'était au lot 4, et vient de go2rtc depuis le lot 5.
+
+*Amendé le 2026-12-29 (lot 10)* : les pannes sont surveillées, réparées et notifiées (`docs/features/surveillance.md`), et le capteur est lu (`docs/features/temperature.md`).
 
 *Amendé le 2026-12-24 (lot 8)* : l'API demande la clé d'un appareil appairé, les écritures viennent de la même origine, et les destinataires sont les appareils du nid (`docs/features/appairage.md`).
 
@@ -124,13 +126,15 @@ Le Pi n'a pas d'horloge qui garde l'heure éteint : son heure est fausse jusqu'�
 
 ### Le démarrage
 
-À chaque tour, la boucle du web regarde si le démarrage courant est fait (`ModeState.boot_id` égal à l'identifiant du démarrage). Sinon, elle attend que **le micro, la caméra et le réseau soient `ok`** (une caméra à la demande en veille, `standby`, compte comme prête : elle n'est vérifiée qu'à l'ouverture du live), ou que **120 s** (`STARTUP_MAX_S`) se soient écoulées depuis l'allumage, puis `start_boot` fait, dans une transaction, selon le service gardé :
+À chaque tour, la boucle du web regarde si le démarrage courant est fait (`ModeState.boot_id` égal à l'identifiant du démarrage). Sinon, elle attend que **le micro, la caméra et le réseau soient `ok`** (une caméra à la demande en veille, `standby`, compte comme prête : elle n'est vérifiée qu'à l'ouverture du live), ou que l'attente soit finie, puis `start_boot` fait, dans une transaction, selon le service gardé :
 
 | Service | Ce qui est fait | Message |
 |---|---|---|
 | `sieste` | Le compte à rebours repart, avec le réglage `countdown_s` (qui devient la durée gardée dans la ligne) : fin = `min(uptime_s + countdown_s, 120 + durée gardée avant)`, la durée gardée étant celle du lancement d'avant l'arrêt, lue avant d'être remplacée | « Babyphone redémarré » (« Sieste reprise, alertes actives à HH:MM ») si le micro est `ok` ; sinon « Micro en panne » seul, jamais un « alertes actives » faux |
 | `silent` | Le mode était déjà `silent` | « Babyphone démarré en Surveillance », puis « Micro en panne » si le micro n'est pas `ok` |
 | `none` | Rien : le mode devient `setup` | aucun |
+
+*Amendé le 2026-12-29 (lot 10)* : passé **120 s** (`STARTUP_MAX_S`) depuis l'allumage, l'attente finit à la première de ces situations : la détection en panne depuis 40 s ; la détection en marche et le micro jugé ; 60 s après le plus tard des 120 s et du premier tour du web. Si la détection ne tourne pas, « Détection en panne » remplace « Micro en panne » dans le tableau ci-dessus. Les annonces de panne (`detection_notice`, `sending_notice`, `camera_notice`) sont aussi remises à zéro.
 
 Dans tous les cas, `boot_id` prend la valeur du démarrage courant et l'indicateur « Micro en panne déjà envoyé » est remis à zéro (puis posé si « Micro en panne » vient de partir). Le plafond `120 + durée gardée` sur la fin du compte à rebours est le moment où la détection reprend seule la Sieste, avec la durée que la ligne garde : celle du lancement d'avant l'arrêt, qui n'est pas forcément le réglage d'aujourd'hui (un lancement peut la fixer à 10 s, et le réglage peut avoir changé depuis). Un web en retard ne remet donc pas en compte à rebours une Sieste déjà reprise. La ligne garde ensuite le réglage, pour le prochain redémarrage.
 
@@ -206,6 +210,8 @@ sequenceDiagram
 - Incident annoncé et micro `ok` depuis 5 s de suite (`MIC_BACK_AFTER_S`, pour ne pas sonner à chaque coupure brève) : **« Micro rétabli »**, avec le texte de la Sieste (« Les alertes fonctionnent à nouveau ») en `countdown` ou `sieste`, et « Tu peux relancer la sieste » sinon (Surveillance, ou plus rien en service : terminer ne met pas fin à l'incident). En Sieste, les alertes n'ont jamais cessé côté détection : seuls l'affichage et le message changent. La Surveillance reste en Surveillance.
 - Une détection arrêtée (`unknown`) n'envoie rien au lot 4, sauf au démarrage (voir plus haut) : c'est la panne « IA » du lot 10 (F-44).
 
+*Amendé le 2026-12-29 (lot 10)* : la détection arrêtée est notifiée (`docs/features/surveillance.md`). Elle n'envoie toujours rien au titre du micro, et « Micro rétabli » attend la fin de l'incident de la détection.
+
 ### Caméra et réseau
 
 `CameraProbe` rend un `CameraStatus` (`ok`, `failed`, `unknown`, `standby`) et `NetworkProbe` un `ComponentStatus` (`ok`, `failed`, `unknown`).
@@ -227,7 +233,7 @@ Une caméra en panne s'affiche et **ne bloque jamais la Sieste** (D104). `POST /
 | `countdown_s` | 30 | 5 à 300 | Le lancement de la Sieste (F-11) et sa reprise après un redémarrage |
 | `camera_on_demand` | `false` | | Le `CameraWatcher` et go2rtc (F-31) : la caméra ne tourne que quand un téléphone regarde |
 | `day_night` | `day` | `day`, `night` | Le filtre IR-Cut, posé par la boucle du web, et le noir et blanc de l'écran (D109, lot 5) |
-| `temperature_offset_c` | 0,0 | -5,0 à +5,0 | Gardé pour le lot 10 (F-41) |
+| `temperature_offset_c` | 0,0 | -5,0 à +5,0 | La température affichée, tout de suite (F-41, `docs/features/temperature.md`) |
 
 `GET /api/preferences` rend les six champs ; `PATCH /api/preferences` n'écrit que les champs donnés, **refuse `null`** (422, un champ se laisse de côté pour rester tel quel) et refuse une valeur hors bornes, une sensibilité inconnue ou une valeur de `day_night` inconnue (422). Deux PATCH simultanés sur des champs différents ne s'écrasent pas.
 
@@ -246,7 +252,7 @@ Le comptage et le changement se font dans la même transaction `IMMEDIATE` : deu
 
 ### L'API et `StateOut`
 
-Toute l'API demande la clé d'appareil (401 `not_paired`), et une écriture une requête de la même origine (403 `cross_site`). Un refus métier répond **409** avec `{"detail": "…", "code": "mic_not_ok"}` (le texte est pour un développeur, l'app affiche le sien d'après `code`), sauf `detection_unavailable`, `detection_starting` et `live_unavailable` qui répondent **503**.
+Toute l'API demande la clé d'appareil (401 `not_paired`), et une écriture une requête de la même origine (403 `cross_site`). Un refus métier répond **409** avec `{"detail": "…", "code": "mic_not_ok"}` (le texte est pour un développeur, l'app affiche le sien d'après `code`), sauf `detection_unavailable`, `detection_starting`, `live_unavailable`, `network_unavailable` et `reboot_unavailable` qui répondent **503**.
 
 | Route | Réponse | Rôle |
 |---|---|---|
@@ -257,11 +263,12 @@ Toute l'API demande la clé d'appareil (401 `not_paired`), et une écriture une 
 | `POST /api/modes/end` | 200 `StateOut`, 409 | Terminer |
 | `POST /api/mic-test` | 202 `StateOut`, 409, 503 | Lancer le test avec un bruit |
 | `POST /api/camera/accept-failure` | 200 `StateOut`, 409 | Accepter la panne de caméra |
+| `POST /api/reboot` | 202, 409, 503 | Redémarrer le babyphone (`docs/features/surveillance.md`) |
 | `GET`, `PATCH /api/preferences` | `PreferencesOut`, 422 | Les réglages |
 | `POST /api/live/offer` | 200 `{sdp, video}`, 503, 422 | Le relais de la négociation du live (lot 5, `docs/features/live.md`) |
 | `GET /api/phones`, `PATCH /api/phones/{id}`, `POST /api/phones/take-alerts`, `POST /api/phones/{id}/remove` | `PhoneOut`, 204, 404, 409 | Les appareils et les destinataires |
 
-Les codes d'un 409 : `maintenance`, `mic_not_ok`, `no_recipient`, `no_valid_recipient`, `already_running`, `not_in_service`, `last_recipient`, `test_running`, `camera_not_failed`, `setup_network` ; 503 : `detection_unavailable`, `detection_starting`, `live_unavailable`. `sieste_running` n'est rendu que par `enter_maintenance()`, sans route.
+Les codes d'un 409 : `maintenance`, `mic_not_ok`, `no_recipient`, `no_valid_recipient`, `already_running`, `not_in_service`, `last_recipient`, `test_running`, `camera_not_failed`, `setup_network`, `reboot_not_needed` ; 503 : `detection_unavailable`, `detection_starting`, `live_unavailable`, `network_unavailable`, `reboot_unavailable`. `sieste_running` n'est rendu que par `enter_maintenance()`, sans route. Ceux du réseau et de l'appairage : `docs/features/reseau.md`, `docs/features/appairage.md`.
 
 Exemple de l'état pendant un compte à rebours (les champs et leur ordre sont ceux de la réponse réelle, les valeurs sont choisies) :
 
@@ -287,22 +294,24 @@ Exemple de l'état pendant un compte à rebours (les champs et leur ordre sont c
 - `mic.level_db` n'est rempli que pendant un test avec un bruit : sinon il changerait à chaque tour et le flux enverrait sans arrêt.
 - `sieste_blocked_by` et `silent_blocked_by` listent tous les motifs de refus du lancement, dans l'ordre où il les contrôle : l'app grise le bouton et affiche l'explication (F-32, F-59).
 - `certificate` (lot 7) : le certificat que nginx sert vraiment. `expires_in_days` : les jours entiers qui restent (0 une fois expiré), `null` quand on ne les connaît pas (le PC, nginx arrêté, un Pi à l'heure fausse, une seconde instance du web sans la boucle) ; `renewal_late` : il reste moins d'un cinquième de sa durée. C'est le back qui décide, l'app affiche. Qui le lit, quand et pourquoi : `docs/features/nom-et-https.md`.
+- *Amendé le 2026-12-29 (lot 10)* : l'état a aussi `mic.warning`, `camera.last_image_age_s`, `detection` et `sending` (`status`, `warning`), `network.internet_lost`, `climate`, `board`, `clock_synced`, `last_repaired` (`part`, `age_s`) et `reboot_allowed`. L'exemple ci-dessus ne les montre pas.
 - `recipients` : tous les téléphones, par `id`. `version` : celle de `marmotte/__version__.py`.
 
 ### Le flux SSE et la boucle du web
 
-`GET /api/state/events` est une vue **asynchrone** (`response=SSE[StateOut]`, django-ninja) : un message `data: {…}` par état, séparés par une ligne vide. Le premier part tout de suite à la connexion ; ensuite un message part **à chaque changement** et, de toute façon, **toutes les 15 s** (`KEEPALIVE_S`) : le signe de vie garde la connexion ouverte à travers les box et montre à l'app que le babyphone répond (F-43). Les trois durées ne comptent pas comme un changement (elles baissent à chaque tour) : elles partent avec l'état suivant, et l'app décompte entre-temps. Le flux lit son état toutes les 0,5 s : celui que la boucle du web a construit s'il date de moins de 2 s, sinon il le reconstruit (`current_state`). Le navigateur se reconnecte seul après une coupure (`EventSource`) ; à la déconnexion d'un téléphone, Django annule le générateur (`CancelledError`) et rien n'est à nettoyer. Une erreur de la source de l'état termine le flux, et `EventSource` se reconnecte.
+`GET /api/state/events` est une vue **asynchrone** (`response=SSE[StateOut]`, django-ninja) : un message `data: {…}` par état, séparés par une ligne vide. Le premier part tout de suite à la connexion ; ensuite un message part **à chaque changement** et, de toute façon, **toutes les 15 s** (`KEEPALIVE_S`) : le signe de vie garde la connexion ouverte à travers les box et montre à l'app que le babyphone répond (F-43). Les durées et les âges (`…_remaining_s`, `…age_s`) ne comptent pas comme un changement (ils bougent à chaque tour) : ils partent avec l'état suivant, et l'app les suit entre-temps. Le flux lit son état toutes les 0,5 s : celui que la boucle du web a construit s'il date de moins de 2 s, sinon il le reconstruit (`current_state`). Le navigateur se reconnecte seul après une coupure (`EventSource`) ; à la déconnexion d'un téléphone, Django annule le générateur (`CancelledError`) et rien n'est à nettoyer. Une erreur de la source de l'état termine le flux, et `EventSource` se reconnecte.
 
 **La boucle du web** (`WebLoop`, `status/utils/web_loop.py`) tourne toutes les **0,5 s** dans une tâche `asyncio` lancée au démarrage d'Uvicorn ; un tour est une fonction synchrone (l'ORM l'est), exécutée dans un fil par `sync_to_async`. Un tour lit l'horloge du démarrage, `ModeState`, le fichier en direct, la caméra et le réseau, puis, dans l'ordre :
 
-1. fait le démarrage s'il ne l'est pas et si tout est prêt (ou après 120 s) ;
+1. fait le démarrage s'il ne l'est pas et si tout est prêt (ou quand l'attente est finie) ;
 2. termine le test avec un bruit s'il est arrivé à échéance ;
 3. suit le micro (« Micro en panne », « Micro rétabli ») ;
-4. remet `camera_failure_accepted` à faux si la caméra est revenue (`ok`, pas `standby`) ;
-5. pose le réglage Jour / Nuit sur le filtre IR-Cut s'il diffère de la position posée en dernier (lot 5) ; un filtre qui échoue n'arrête pas le tour ;
-6. reconstruit `StateOut` et le range pour le flux.
+4. annonce les autres pannes et leurs retours (lot 10, `docs/features/surveillance.md`) ;
+5. remet `camera_failure_accepted` à faux si la caméra est revenue (`ok`, pas `standby`) ;
+6. pose le réglage Jour / Nuit sur le filtre IR-Cut s'il diffère de la position posée en dernier (lot 5) ; un filtre qui échoue n'arrête pas le tour ;
+7. reconstruit `StateOut` et le range pour le flux.
 
-La caméra, elle, est lue telle que le `CameraWatcher` la garde (une autre tâche du même processus, qui suit le même verrou : `docs/features/live.md`). Un tour n'écrit que les champs qu'il possède (`mic_test_failed`, `mic_failure_notified`, `camera_failure_accepted`, et ce que `start_boot` écrit dans sa propre transaction), jamais la ligne entière : une action des parents peut avoir changé le mode entre-temps.
+La caméra, elle, est lue telle que le `CameraWatcher` la garde (une autre tâche du même processus, qui suit le même verrou : `docs/features/live.md`). Un tour n'écrit que les champs qu'il possède (`mic_test_failed`, `mic_failure_notified`, `camera_failure_accepted`, les trois `*_notice`, et ce que `start_boot` écrit dans sa propre transaction), jamais la ligne entière : une action des parents peut avoir changé le mode entre-temps.
 
 **Cycle de vie.** Django ne gère pas le `lifespan` d'ASGI : `marmotte/asgi.py` enveloppe l'application Django dans `LifespanApp`, qui répond aux messages de démarrage (lance la tâche) et d'arrêt (l'arrête et attend la fin du tour en cours), et passe le reste à Django. **Une seule boucle** : un verrou `fcntl.flock` sur `RUN_DIR/web.lock` ; une seconde instance du web, lancée par erreur, sert l'API **sans boucle**, le journalise (avertissement) et retente le verrou toutes les 5 s ; elle prend la relève si la première s'arrête (le système libère le verrou si le processus meurt). Une erreur dans un tour est journalisée, au plus une fois par minute pour la même erreur, et la boucle continue.
 
@@ -347,6 +356,10 @@ uv run python manage.py simulate cable unplugged     # ou online, offline
 uv run python manage.py simulate home-wifi off       # ou on : le réseau « Maison »
 uv run python manage.py simulate setup-phone on      # ou off : un téléphone sur le Wi-Fi de configuration
 uv run python manage.py simulate certificate 5     # 5 jours restants (l'alerte de l'app) ; 40 l'enlève ; 0 : expiré ; none : inconnu
+uv run python manage.py simulate climate 21.5 75   # température et humidité ; none : pas de capteur
+uv run python manage.py simulate board 82          # la puce du Pi
+uv run python manage.py simulate clock unsynced    # ou synced : l'heure du Pi
+uv run python manage.py simulate wifi-internet off # ou on : internet par le Wi-Fi
 ```
 
 Sortie de `show` (essai du 2026-12-02) : `boot: <32 caractères>`, `uptime: 0 s`, `camera: ok`, `network: ok` (depuis le lot 9, `network` est remplacé par `cable`, `home wifi`, `setup phone` et `saved wifi`). La ligne `camera` est celle **du fichier**, ce que lit la fausse caméra, pas l'état vu à travers go2rtc (celui de `GET /api/state`). Sans `just go2rtc` lancé, la caméra du PC est `failed` et le démarrage simulé attend 2 min. La commande prévient si `MARMOTTE_SIMULATION` n'est pas vrai : les services ignorent alors le fichier. Le micro se simule avec la détection lancée sur un fichier au rythme réel : un fichier avec du son donne un micro `ok`, un fichier de silence parfait donne `silent` au bout de 10 s, arrêter la détection donne `unknown`.
@@ -358,7 +371,7 @@ Variables d'environnement (voir `backend/.env.example`), en plus de celles de `d
 | Réglage | Défaut | Effet |
 |---|---|---|
 | `MARMOTTE_RUN_DIR` | `/run/marmotte` s'il existe (le Pi préparé), sinon `$XDG_RUNTIME_DIR/marmotte` si `XDG_RUNTIME_DIR` n'est pas vide, sinon `DATA_DIR/run` | Dossier d'exécution, en mémoire vive : fichier en direct de la détection, verrou du web, fichier de simulation |
-| `MARMOTTE_SIMULATION` | `false` | Horloge du démarrage, caméra et réseau simulés (PC seulement) |
+| `MARMOTTE_SIMULATION` | `false` | Horloge du démarrage, heure, caméra, réseau et capteur simulés (PC seulement) |
 
 Constantes (dans le code, sans variable) :
 
@@ -451,10 +464,10 @@ Un essai facultatif sur le Pi, avec le vrai micro (`just deploy`) : en Sieste, d
 Limites connues du lot 4 :
 
 - **Tout membre du nid** peut passer le babyphone en Surveillance (plus d'alertes), retirer un destinataire, lancer un test ou changer un réglage (F-34). Un 409 ne protège de rien : il décrit l'état.
-- **Une détection arrêtée est affichée (`mic.status` = `unknown`) mais pas notifiée** avant le lot 10 (F-44), sauf au démarrage (voir plus haut).
+- **Une détection arrêtée** : réglé au lot 10, elle est affichée et notifiée (`docs/features/surveillance.md`).
 - **Maintenance bloquée** : un drapeau `maintenance` resté posé (mise à jour interrompue) coupe les alertes, puisque seule la Sieste alerte. Le lot 11 doit le retirer après la vérification ou le retour arrière.
-- **Web absent après un redémarrage** : si une Sieste était en service, la détection la reprend seule à 2 min 30, mais aucun message ne le dit. Le lot 10 surveillera le web.
-- **Les heures des textes (`HH:MM`) restent soumises au saut d'heure du démarrage** (voir `docs/features/notifications.md`).
+- **Web absent après un redémarrage** : si une Sieste était en service, la détection la reprend seule à 2 min 30, mais aucun message ne le dit. *Amendé le 2026-12-29 (lot 10)* : systemd relance un web arrêté ou bloqué, mais un web qui ne revient pas n'est toujours annoncé par rien.
+- **Les heures des textes (`HH:MM`) restent soumises au saut d'heure du démarrage** (voir `docs/features/notifications.md`). Depuis le lot 10, les textes n'ont pas d'heure tant qu'elle n'est pas réglée.
 - **Le micro n'est pas `ok` tout de suite** : il faut 2 s d'écoute et un signal franc. Une détection qui vient de redémarrer affiche `unknown` quelques secondes ; la Sieste ne peut pas être lancée pendant ce temps (`mic_not_ok`).
 
 À savoir pour l'exploitation et la simulation :

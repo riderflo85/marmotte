@@ -3,8 +3,8 @@
 go2rtc relays the image and the sound of the baby (the stream ``baby``) to the phones. Marmotte asks it four things
 through this API: how the stream is doing (``GET /api/streams``), whether the stream is preloaded (``/api/preload``),
 the WebRTC answer to the offer of a phone (``POST /api/webrtc``), and to restart (``POST /api/exit``). Only coroutines
-call it (the camera watcher, the relay view, the name watcher and the live cutter for a restart), never a synchronous
-view nor a round of the web loop. It does not need Django.
+call it, never a synchronous view nor a round of the web loop: the camera watcher (state, preload and restart), the
+relay view (offer), the name watcher and the live cutter (restart). It does not need Django.
 """
 
 from dataclasses import dataclass
@@ -170,7 +170,8 @@ class Go2rtcApi(Protocol):
 
         Not idempotent: in go2rtc 1.9.15, turning it off when it is not on is refused (HTTP 500, ``preload not found``),
         and turning it on can be refused (HTTP 500) after go2rtc applied it, when it cannot write its configuration
-        file. Both are a ``Go2rtcRefused``.
+        file. Both are a ``Go2rtcRefused``. Turning it on when it is already on drops the consumer of the previous
+        preload (1.9.15), which stops the camera when nobody else takes the video.
         """
         ...
 
@@ -230,8 +231,8 @@ class Go2rtcClient:
     async def set_preload(self, on: bool) -> None:
         """Turn the preload on (``PUT``, video and audio) or off (``DELETE``).
 
-        go2rtc starts the sources at once when the preload is put, even when it is already on: that also restarts a
-        source that did not come up.
+        go2rtc starts the sources at once when the preload is put. A ``PUT`` on a preload already on is not a harmless
+        restart of the source (see ``Go2rtcApi.set_preload``).
         """
         if on:
             await self._send("PUT", f"/api/preload?src={STREAM_NAME}&video&audio")

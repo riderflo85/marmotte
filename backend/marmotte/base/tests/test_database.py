@@ -38,7 +38,8 @@ class TestDatabaseSettings:
             "timeout": 5,
             "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
         }
-        assert str(database["NAME"]).endswith("marmotte.sqlite3")
+        # pytest-xdist adds the name of its worker at the end ("_gw0").
+        assert "marmotte.sqlite3" in Path(database["NAME"]).name
 
     def test_creates_the_data_folder(self, tmp_path: Path) -> None:
         """Loading the settings creates the data folder, where SQLite then creates its file."""

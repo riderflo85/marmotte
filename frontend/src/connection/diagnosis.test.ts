@@ -75,15 +75,26 @@ describe("problemMessage", () => {
     // WHEN each one is written for the screen
     // THEN it has its title and its detail (the record above has a key per problem: `tsc` refuses a missing one)
     for (const [problem, message] of Object.entries(expected)) {
-      expect(problemMessage(problem as Problem)).toEqual(message);
+      expect(problemMessage(problem as Problem, true)).toEqual(message);
     }
   });
 
   it("the strong warning and the alarm have their texts", () => {
     // GIVEN the messages that do not come from `diagnose`
     // THEN the live that does not come back says that the alerts go on, and the alarm says since when
-    expect(durableCutMessage).toEqual({ title: "Le live ne revient pas.", detail: "Les alertes continuent." });
+    expect(durableCutMessage(true)).toEqual({ title: "Le live ne revient pas.", detail: "Les alertes continuent." });
     expect(ALARM_MESSAGE).toBe("Le babyphone ne répond plus depuis 2 min.");
+  });
+
+  it("says nothing about the alerts unless they go on", () => {
+    // GIVEN alerts that do not go on
+    // WHEN the causes that would say they go on are written
+    // THEN they keep their title and say nothing about the alerts
+    expect(problemMessage("live-broken", false)).toEqual({
+      title: "Le live est en panne sur le babyphone, nouvel essai…",
+      detail: "",
+    });
+    expect(durableCutMessage(false)).toEqual({ title: "Le live ne revient pas.", detail: "" });
   });
 
   it("the alarm names the same delay as the durable cut", () => {

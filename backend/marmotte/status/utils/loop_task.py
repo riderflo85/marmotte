@@ -15,10 +15,15 @@ from pathlib import Path
 from asgiref.sync import sync_to_async
 from django.conf import settings
 
+from marmotte.common.enums import ComponentStatus
+from marmotte.common.enums import WatchedPart
 from marmotte.common.log_limit import LogLimiter
+from marmotte.common.service_notify import ServiceNotifier
 from marmotte.common.watch_task import Watcher
 from marmotte.common.watch_task import run_watcher
+from marmotte.notifications.utils.push import PywebpushSender
 from marmotte.status.runtime import get_runtime
+from marmotte.status.utils.queue_rescue import QueueRescue
 from marmotte.status.utils.web_loop import LOOP_EVERY_S
 from marmotte.status.utils.web_loop import WebLoop
 
@@ -80,6 +85,7 @@ async def run_web_loop(
     *,
     every_s: float = LOOP_EVERY_S,
     lock_retry_s: float = LOCK_RETRY_S,
+    notifier: ServiceNotifier | None = None,
 ) -> None:
     """Run a round of ``loop`` every ``every_s`` seconds until ``stop`` is set, then give the lock back.
 
@@ -87,7 +93,12 @@ async def run_web_loop(
     seconds, and the first refusal is logged. A round is plain synchronous code that uses the database, so it runs in a
     thread; it is never cut short, a stop waits for the round in progress. A round that fails, or a lock that cannot be
     taken (an error of the file, not a refusal), is logged (once a minute for the same error) and the loop goes on.
+
+    Every turn, whatever it did, gives ``notifier`` a sign of life; the first one says the service is ready. A database
+    that refuses writes, or a second web service without the lock, must not get the web killed by systemd.
     """
+    notifier = notifier or ServiceNotifier()
+    ready_said = False
     limiter = LogLimiter()
     refusal_logged = False
     held = False
@@ -116,6 +127,10 @@ async def run_web_loop(
                 except Exception as error:
                     if limiter.allow(type(error).__name__):
                         logger.exception("A round of the web loop failed")
+            if not ready_said:
+                ready_said = True
+                notifier.ready()
+            notifier.alive()
             await _wait_or_stop(stop, every_s if held else lock_retry_s)
     finally:
         lock.release()
@@ -143,7 +158,9 @@ async def start_web_loop() -> None:
     loop = WebLoop(runtime)
     lock = LoopLock(settings.RUN_DIR / LOCK_FILE_NAME)
     _stop = asyncio.Event()
-    _task = asyncio.create_task(run_web_loop(loop, lock, _stop), name="web-loop")
+    _task = asyncio.create_task(
+        run_web_loop(loop, lock, _stop, notifier=ServiceNotifier.from_environment()), name="web-loop"
+    )
     watchers: list[Watcher] = [
         watcher
         for watcher in (
@@ -153,6 +170,11 @@ async def start_web_loop() -> None:
             runtime.live_sessions,
             runtime.reset_button,
             runtime.network_watcher,
+            runtime.climate,
+            QueueRescue(
+                lambda: runtime.failures.status(WatchedPart.SENDING) == ComponentStatus.FAILED,
+                PywebpushSender.from_settings,
+            ),
         )
         if watcher is not None
     ]

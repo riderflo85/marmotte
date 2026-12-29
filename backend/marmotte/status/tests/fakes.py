@@ -42,9 +42,13 @@ class FakeCameraProbe:
 
     def __init__(self, status: CameraStatus = CameraStatus.OK) -> None:
         self.value = status
+        self.image_age_s: float | None = None
 
     def status(self) -> CameraStatus:
         return self.value
+
+    def last_image_age_s(self) -> float | None:
+        return self.image_age_s
 
 
 class FakeIrCutFilter:
@@ -72,14 +76,16 @@ class FakeProbe:
         link: NetworkLink = NetworkLink.ETHERNET,
         ssid: str | None = None,
         band: WifiBand | None = None,
+        internet_lost: bool = False,
     ) -> None:
         self.value = status
         self.link = link
         self.ssid = ssid
         self.band = band
+        self.internet_lost = internet_lost
 
     def status(self) -> NetworkStatus:
-        return NetworkStatus(self.value, self.link, self.ssid, self.band)
+        return NetworkStatus(self.value, self.link, self.ssid, self.band, self.internet_lost)
 
 
 def make_runtime(

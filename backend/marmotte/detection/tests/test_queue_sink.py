@@ -24,7 +24,6 @@ from marmotte.common.enums import SoundClass
 from marmotte.detection import queue_sink
 from marmotte.detection.queue_sink import DRAIN_TIMEOUT_S
 from marmotte.detection.queue_sink import ENQUEUE_RETRY_S
-from marmotte.detection.queue_sink import FALLBACK_DELAY
 from marmotte.detection.queue_sink import THREAD_PREFIX
 from marmotte.detection.queue_sink import QueueSink
 from marmotte.detection.types import AlertEvent
@@ -35,6 +34,7 @@ from marmotte.notifications.models import Notification
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.notifications.tests.fakes import FakePushSender
 from marmotte.notifications.tests.fakes import status_result
+from marmotte.notifications.utils.processing import FALLBACK_DELAY
 from marmotte.notifications.utils.processing import Clock
 from marmotte.notifications.utils.processing import claim_due
 from marmotte.notifications.utils.processing import process_due

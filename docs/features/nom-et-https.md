@@ -1,6 +1,6 @@
 # Fonction : le nom et le HTTPS (nginx, pare-feu, certificat, nom qui suit le Pi)
 
-Dernière vérification : 2026-12-22 · 5db453e ; parties de l'appairage : 2026-12-24 · b5a7d2c
+Dernière vérification : 2026-12-22 · 5db453e ; parties de l'appairage : 2026-12-24 · b5a7d2c ; parties du lot 10 : 2026-12-29 · 9ef174f
 
 > **État** : écrit d'après le code de la branche `feat/9-https` (relu, testé en CI). **Les essais à la main de la tâche 1 ont eu lieu sur le Pi le 2026-12-21** : l'API d'Infomaniak, le partage de connexion d'un iPhone avec un Mac invité, la diffusion d'une correction du nom, le live sur la box et sur le partage. Ils se sont faits sur la version 0.1.0 déployée (celle du lot 6), avec un Uvicorn en HTTPS sur le port 8443 et le nom changé à la main par l'API : leurs mesures sont dans `docs/plans/resultats-tests-prealables.md`, section « Lot 7 : nom et HTTPS », et reprises ici.
 >
@@ -14,7 +14,7 @@ L'app s'ouvre en `https://sentinelle.<domaine>.fr`, sans numéro de port, sur to
 
 Avant le lot 7, tout cela se faisait à la main : Uvicorn servait le HTTPS sur le port 8443, le certificat du lot 3 n'avait pas de renouvellement, et l'enregistrement DNS se changeait avec Postman. Le lot 7 (issue #9) y met de l'automatisme, et le dit quand l'automatisme tombe. Les décisions sont D121 à D126, puis D129 à D132 après les essais à la main (le live d'un invité en IPv6 seul, la portée de la règle d'un seul saut, le `AAAA`, le délai d'un changement d'adresse) ; la conception complète est dans `docs/plans/2026-12-15-lot-7-nom-https-design.md`, qui argumente chaque choix (nginx contre Caddy, tâche du web contre déclencheur NetworkManager, limites par adresse).
 
-Ce que le lot 7 ne fait pas : l'appairage, la clé d'appareil et le plafond exact de 6 appareils (lot 8), le choix du Wi-Fi dans l'app et le DNS local (lot 9), l'affichage d'une heure non synchronisée (lot 10, D126), les services systemd du web, de la détection et des notifications (lot 11 : au lot 7 ils se lancent à la main), l'accès depuis internet (V2, tunnel WireGuard).
+Ce que le lot 7 ne fait pas : l'appairage, la clé d'appareil et le plafond exact de 6 appareils (lot 8), le choix du Wi-Fi dans l'app et le DNS local (lot 9), l'affichage d'une heure non synchronisée (lot 10, D126 ; fait depuis), les services systemd du web, de la détection et des notifications (lot 11 : au lot 7 ils se lancent à la main), l'accès depuis internet (V2, tunnel WireGuard).
 
 *Amendé le 2026-12-26 (lot 9)* : le choix du Wi-Fi et les services des trois programmes sont faits (`docs/features/reseau.md`). Le port 80 sert aussi, sur `10.42.0.1` seulement, la page de configuration, et le pare-feu a deux règles de plus (ci-dessous). Le choix du Wi-Fi et cette page sont essayés en partie sur le Pi (2026-12-27).
 
@@ -264,7 +264,7 @@ Mesuré à la tâche 11 (Pi sur la box, adresse changée en pleine Sieste, live 
 | 11. Pare-feu | `nft --check` sur le fichier **avant** de remplacer `/etc/nftables.conf` (l'ancien gardé une seule fois en `.bak`) ; service `nftables` activé ; **rechargé** (jamais redémarré : cela viderait les règles de NetworkManager). Le script demande d'ouvrir une seconde session SSH avant de fermer la première |
 | 12. certbot | `uv tool install certbot==5.10.0 --with certbot-dns-infomaniak==0.3.3`, sous l'utilisateur |
 | 13. Minuterie | Unité et minuterie installées (l'utilisateur et son dossier remplis), minuterie activée |
-| 14. Services (lot 9) | `marmotte-web`, `marmotte-detection`, `marmotte-notifications`, `/run/marmotte` et la règle polkit |
+| 14. Services (lot 9) | `marmotte-web`, `marmotte-detection`, `marmotte-notifications`, `/run/marmotte` et la règle polkit (depuis le lot 10, unités à chien de garde, et droits de relancer go2rtc et de redémarrer le Pi : `docs/features/surveillance.md`) |
 | 15. Réseau (lot 9) | `iw`, `dnsmasq-base`, pays du Wi-Fi, radio, redirection des noms (`docs/features/reseau.md`) |
 | 16. nginx | Lit la seule ligne `MARMOTTE_APP_URL` du `.env` du Pi (`~/marmotte/backend/.env`) ; **sautée en le disant** si la variable manque, si l'adresse a un port ou un chemin, ou si le premier certificat n'existe pas encore (renvoi vers le runbook). Sinon, la configuration est remplie dans un fichier temporaire, vérifiée par `nginx -t -c` **avant** la copie (ancienne gardée une seule fois en `.bak`, un fichier refusé laisse l'ancien en service), puis nginx est activé et rechargé ou démarré |
 
@@ -273,7 +273,7 @@ Tant que l'étape 16 est sautée, le script finit par « TERMINÉ, mais nginx re
 ### Sur le PC
 
 - Pas de nginx sur le PC : sa configuration est testée par la CI (`system/nginx/nginx.conf` lancé pour de vrai). `just web` ne sert plus aucune page de l'app.
-- L'app construite, son service worker et les notifications s'essaient avec `npm run build` puis **`npm run preview`** (port 4173, qui relaie `/api` vers `just web` et sert la même `Content-Security-Policy`). Dans `backend/.env`, `MARMOTTE_APP_URL=http://localhost:4173` : c'est là que mène une notification touchée. `/push-test/` et `/live-test/` restent sur le port 8000 (Django). Vérifié le 2026-12-15 : les pages, l'API et le flux d'état passent ; les notifications par ce chemin restent à essayer.
+- L'app construite, son service worker et les notifications s'essaient avec `npm run build` puis **`npm run preview`** (port 4173, qui relaie `/api` vers `just web` et sert la même `Content-Security-Policy`). Dans `backend/.env`, `MARMOTTE_APP_URL=http://localhost:4173` (là où mène une notification touchée) et `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`. `/push-test/` et `/live-test/` restent sur le port 8000 (Django). Vérifié le 2026-12-15 : les pages, l'API et le flux d'état passent ; les notifications par ce chemin restent à essayer.
 - Sans zone DNS réglée, `NameWatcher` ne démarre pas. `manage.py simulate certificate <jours>` (et `none`) montre l'avertissement du certificat, sans recharger l'app.
 
 ## Configuration & Utilisation
@@ -350,7 +350,7 @@ Les lignes de niveau INFO du web (changement de réseau, `Camera ok`…) n'appar
 - **Après un rechargement de nginx**, les anciens processus ferment au bout de 30 s les connexions restantes (`worker_shutdown_timeout`), dont les flux d'état, que le navigateur rouvre de lui-même en quelques secondes.
 - **Une zone dont la liste d'enregistrements tient sur plusieurs pages** n'est pas lue : le client refuse une réponse paginée plutôt que d'en lire une partie (il recréerait l'enregistrement à chaque tour). La forme des réponses d'Infomaniak a été comparée à celle de la vraie API à la tâche 1 (2026-12-21) : aucune pagination vue sur une zone de 15 enregistrements, `per_page` ignoré. Le refus d'une réponse paginée reste comme garde.
 - **Le premier certificat s'obtient à la main**, une fois, et le `.env` du Pi se crée à la main : `just prepare-pi` saute nginx tant que l'un ou l'autre manque.
-- **L'heure du Pi** : sans horloge sauvegardée, un Pi rallumé a une heure fausse jusqu'à la synchronisation. Le certificat est alors « inconnu » et rien n'est dit ; l'affichage d'une heure non synchronisée vient au lot 10 (D126, entrées 8 et 12 du backlog). Le lot 7 vérifie seulement que l'heure se règle (`timedatectl`).
+- **L'heure du Pi** : sans horloge sauvegardée, un Pi rallumé a une heure fausse jusqu'à la synchronisation. Le certificat est alors « inconnu » et rien n'est dit ; l'affichage d'une heure non synchronisée est venu au lot 10 : l'app dit « Le babyphone n'est pas encore à l'heure » et les notifications ne portent pas d'heure (D126, `docs/features/notifications.md`). Le lot 7 vérifie seulement que l'heure se règle (`timedatectl`).
 - **Un certificat expiré** coupe l'app : le seul recours est un onglet du navigateur qui passe outre l'avertissement (il n'y a pas de HSTS), ce que l'app installée ne permet sans doute pas.
 - **Les tests de nginx** (`backend/marmotte/naming/tests/test_nginx.py`) sont sautés sur un Mac et partout où nginx manque, jamais dans la CI (`CI` défini). La CI a nginx 1.24, le Pi 1.26 : la configuration n'emploie que des directives que les deux connaissent. À lancer **sur le Pi**.
 - **go2rtc 1.10** (entrée 24 du backlog) changera peut-être ces limites ; à revoir au passage. Le défaut d'UDP IPv6 y est aussi (lu dans 1.10.0 et 1.11.0, non essayé).

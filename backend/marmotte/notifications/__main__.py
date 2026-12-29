@@ -1,7 +1,8 @@
 """Command line of the notifications service: `python -m marmotte.notifications`.
 
 Sends the queued notifications until SIGTERM (systemd) or Ctrl+C, then waits for the sends in progress.
-The log goes to the error output.
+The log goes to the error output. systemd is told when the first round is over, then given a sign of life by the loop;
+each successful round is written to the run folder, for the web service.
 """
 
 import argparse
@@ -9,11 +10,19 @@ import logging
 import signal
 import sys
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import django
 
 from marmotte.__version__ import __version__
+from marmotte.common.boot import BootClock
+from marmotte.common.boot import make_boot_clock
+from marmotte.common.log_limit import LogLimiter
+from marmotte.common.round_status import ROUND_STATUS_FILE_NAME
+from marmotte.common.round_status import write_round_status
+from marmotte.common.service_notify import ServiceNotifier
 from marmotte.settings import prepare_environment
 
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
@@ -28,11 +37,30 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _round_writer(path: Path, boot_clock: BootClock) -> Callable[[], None]:
+    """Return what writes the status of a successful round to ``path``.
+
+    A write that fails is logged at most once a minute, never raised: it is also called while sends are in progress.
+    """
+    log_limiter = LogLimiter()
+
+    def write() -> None:
+        try:
+            write_round_status(path, boot_clock.read())
+        except OSError as error:
+            if log_limiter.allow("round_status"):
+                logger.warning("Status of the round not written: %s", error)
+
+    return write
+
+
 def main(argv: list[str] | None = None) -> int:
     _parse_args(argv)
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(message)s")
     prepare_environment()
     django.setup()
+    from django.conf import settings
+
     # Imported once Django is ready: they load the models.
     from marmotte.base.utils.migrations import PendingMigrationsError
     from marmotte.base.utils.migrations import ensure_migrations_applied
@@ -48,7 +76,15 @@ def main(argv: list[str] | None = None) -> int:
         # Refuse to start: a missing table would fail every round. systemd shows this line, and tries again later.
         logger.error("Notifications service not started: %s", error)
         return 1
-    service = NotificationService(sender, pool=ThreadPoolExecutor(SERVICE_WORKERS, thread_name_prefix="push"))
+    notifier = ServiceNotifier.from_environment()
+    boot_clock = make_boot_clock(settings.SIMULATION, settings.RUN_DIR)
+    service = NotificationService(
+        sender,
+        pool=ThreadPoolExecutor(SERVICE_WORKERS, thread_name_prefix="push"),
+        on_alive=notifier.alive,
+        on_success=_round_writer(settings.RUN_DIR / ROUND_STATUS_FILE_NAME, boot_clock),
+        on_ready=notifier.ready,
+    )
     stop = threading.Event()
     # The loop runs in its own thread: Python runs the signal handlers in the main thread, between two instructions.
     # Were the loop there, a handler could interrupt stop.wait() while it holds the lock of the event, and stop.set()

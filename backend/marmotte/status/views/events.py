@@ -22,9 +22,9 @@ router = Router(tags=["status"])
 async def stream_state(request: HttpRequest) -> AsyncIterator[StateOut]:
     """Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.
 
-    The durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the
-    loop is late), and do not count as a change: the app counts them down by itself between two events. A phone that
-    leaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.
+    The durations (``…_remaining_s``) and the ages (``…age_s``) come from the last state of the loop of the web, at
+    most 0.5 s old (2 s if the loop is late), and do not count as a change: the app follows them between two events. A
+    phone that leaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.
     """
     runtime = get_runtime()
     phone = calling_phone(request)

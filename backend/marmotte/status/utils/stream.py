@@ -15,13 +15,21 @@ open through the box, and shows the app that the babyphone answers."""
 
 
 def comparable(state: StateOut) -> dict[str, object]:
-    """Return what makes a state a different one: all of it but the durations that go down at every round.
+    """Return what makes a state a different one: all of it but the durations that change at every round.
 
-    ``countdown_remaining_s``, ``startup_remaining_s`` and ``mic_test.remaining_s`` change at every look, and the app
-    counts them down by itself; they are left out here, and sent fresh with each state that is sent.
+    ``countdown_remaining_s``, ``startup_remaining_s`` and ``mic_test.remaining_s`` go down at every look, the ages
+    (``camera.last_image_age_s``, ``climate.age_s``, ``last_repaired.age_s``) go up, and the app follows them by
+    itself; they are left out here, and sent fresh with each state that is sent.
     """
     return state.model_dump(
-        exclude={"countdown_remaining_s": True, "startup_remaining_s": True, "mic_test": {"remaining_s": True}}
+        exclude={
+            "countdown_remaining_s": True,
+            "startup_remaining_s": True,
+            "mic_test": {"remaining_s": True},
+            "camera": {"last_image_age_s": True},
+            "climate": {"age_s": True},
+            "last_repaired": {"age_s": True},
+        }
     )
 
 

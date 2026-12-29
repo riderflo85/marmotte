@@ -8,10 +8,12 @@ import { DURABLE_CUT_MS, steadyNow } from "../connection/diagnosis.ts";
 import { SOUND_KEPT_MUTED_KEY } from "../live/sound.ts";
 import { DOUBLE_TAP_MS } from "../live/usePinchZoom.ts";
 import { fakeLiveSource, type FakeLiveSource, fakeStream } from "../test/fakeLiveSource.ts";
-import { makeState } from "../test/stateFixture.ts";
+import { stubMatchMedia } from "../test/fakeMatchMedia.ts";
+import { makePhone, makeState } from "../test/stateFixture.ts";
 import { streamIs } from "../test/stream.ts";
 import { LiveView } from "./LiveView.tsx";
 import styles from "./LiveView.module.css";
+import { WIDE_QUERY } from "./useMediaQuery.ts";
 
 /** The policy of the fake browser: whether it lets a video play with its sound (a touch of the user does). */
 type Autoplay = { allowSound: boolean };
@@ -638,11 +640,58 @@ describe("LiveView", () => {
     stubPlay({ allowSound: true });
     renderLive({
       source: fakeLiveSource({ status: "retrying", trouble: "broken", troubleSince: steadyNow() - DURABLE_CUT_MS }),
+      state: makeState({ mode: "sieste", service: "sieste", recipients: [makePhone()] }),
     });
 
     // THEN the warning is the strong one
     expect(screen.getByRole("alert")).toHaveTextContent("Le live ne revient pas.");
     expect(screen.getByRole("alert")).toHaveTextContent("Les alertes continuent.");
+  });
+
+  it("shows one warning only, the gravest, and the restart", () => {
+    // GIVEN a phone, a detection and a sending that failed
+    stubMatchMedia({ [WIDE_QUERY]: false });
+    stubPlay({ allowSound: true });
+    renderLive({
+      state: makeState({
+        mode: "sieste",
+        service: "sieste",
+        detection: { status: "failed", warning: "failed" },
+        sending: { status: "failed", warning: "failed" },
+        reboot_allowed: true,
+      }),
+    });
+
+    // THEN
+    expect(screen.getByRole("alert")).toHaveTextContent("La détection est en panne.");
+    expect(screen.queryByText("Envoi des notifications en panne")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Redémarrer le babyphone" })).toBeInTheDocument();
+  });
+
+  it("leaves the restart to the state on a wide screen", () => {
+    // GIVEN a tablet
+    stubMatchMedia({ [WIDE_QUERY]: true });
+    stubPlay({ allowSound: true });
+
+    // WHEN
+    renderLive({ state: makeState({ detection: { warning: "failed" }, reboot_allowed: true }) });
+
+    // THEN
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Redémarrer le babyphone" })).not.toBeInTheDocument();
+  });
+
+  it("opens the window of the restart outside the zone of the zoom", () => {
+    // GIVEN a phone
+    stubMatchMedia({ [WIDE_QUERY]: false });
+    stubPlay({ allowSound: true });
+    const { zone } = renderLive({ state: makeState({ reboot_allowed: true }) });
+
+    // WHEN
+    fireEvent.click(screen.getByRole("button", { name: "Redémarrer le babyphone" }));
+
+    // THEN
+    expect(zone).not.toContainElement(screen.getByRole("dialog"));
   });
 
   describe("the screen", () => {
@@ -1207,4 +1256,56 @@ describe("LiveView", () => {
       expect(clearTimer).toHaveBeenCalledWith(waiting);
     });
   });
+});
+
+describe("LiveView, the climate", () => {
+  const NO_SENSOR = {
+    temperature_c: null,
+    temperature_level: null,
+    humidity: null,
+    humidity_level: null,
+    age_s: null,
+  };
+
+  it("shows the temperature and the humidity under the mode, and nothing else", () => {
+    // GIVEN / WHEN
+    renderLive();
+
+    // THEN
+    const line = screen.getByText(/19,4 °C/).parentElement!;
+    expect(line.previousElementSibling).toHaveTextContent("Sieste");
+    expect(screen.getByText(/48 %/)).toBeInTheDocument();
+    expect(screen.queryByText(/mesuré/)).not.toBeInTheDocument();
+    expect(line).toHaveAttribute("data-stale", "false");
+  });
+
+  it("greys the climate with the title when the state is old", () => {
+    // GIVEN a silent babyphone
+    streamIs({ status: "silent", lastMessageAt: Date.now() - 60_000, reachedSinceOpening: true });
+
+    // WHEN
+    renderLive();
+
+    // THEN
+    expect(screen.getByText(/19,4 °C/).parentElement).toHaveAttribute("data-stale", "true");
+  });
+
+  it("shows nothing without a sensor", () => {
+    // GIVEN / WHEN
+    renderLive({ state: makeState({ climate: NO_SENSOR }) });
+
+    // THEN
+    expect(screen.queryByText(/°C|%|Capteur/)).not.toBeInTheDocument();
+  });
+
+  it.each([[{ temperature_c: 52, hot: false }], [{ temperature_c: 82, hot: true }]])(
+    "never shows the board: %j",
+    (board) => {
+      // GIVEN / WHEN
+      renderLive({ state: makeState({ board }) });
+
+      // THEN
+      expect(screen.queryByText(/Babyphone :|chauffe/)).not.toBeInTheDocument();
+    },
+  );
 });

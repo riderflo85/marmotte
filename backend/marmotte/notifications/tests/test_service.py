@@ -22,13 +22,18 @@ from django.utils import timezone
 from pytest_django import Settings
 
 from marmotte.base.tests.migration_leaf import unapply_leaf_migration
+from marmotte.common.boot import make_boot_clock
 from marmotte.common.enums import NotificationKind
+from marmotte.common.round_status import is_round_recent
+from marmotte.common.round_status import read_round_status
+from marmotte.common.service_notify import ServiceNotifier
 from marmotte.notifications import __main__ as notifications_main
 from marmotte.notifications import service as service_module
 from marmotte.notifications.models import Claimant
 from marmotte.notifications.models import Delivery
 from marmotte.notifications.models import DeliveryStatus
 from marmotte.notifications.models import Notification
+from marmotte.notifications.models import WriteCheck
 from marmotte.notifications.service import PURGE_EVERY
 from marmotte.notifications.service import RETENTION
 from marmotte.notifications.service import SERVICE_WORKERS
@@ -151,9 +156,16 @@ class _FakeService:
     asked_to_stop: ClassVar[bool] = True
     """Whether ``run`` returns as if a signal had asked for the stop; if not, as a loop that died."""
 
-    def __init__(self, sender: PushSender, clock: Clock = timezone.now, pool: Executor | None = None) -> None:
+    def __init__(
+        self,
+        sender: PushSender,
+        clock: Clock = timezone.now,
+        pool: Executor | None = None,
+        **callbacks: Callable[[], None],
+    ) -> None:
         self.sender = sender
         self.pool = pool
+        self.callbacks = callbacks
         self.stops: list[threading.Event] = []
         self.built.append(self)
 
@@ -485,6 +497,117 @@ class TestNotificationService:
         assert Delivery.objects.get().status == DeliveryStatus.SENT
 
 
+def _recording_service(calls: list[str], now: list[float], sender: PushSender | None = None) -> NotificationService:
+    """A service that writes its callbacks into ``calls``, and whose monotonic clock is ``now[0]``."""
+    return NotificationService(
+        sender or FakePushSender(),
+        _clock([START]),
+        on_alive=lambda: calls.append("alive"),
+        on_success=lambda: calls.append("success"),
+        on_ready=lambda: calls.append("ready"),
+        monotonic=lambda: now[0],
+    )
+
+
+@pytest.mark.django_db
+class TestRoundSigns:
+    def test_idle_round_on_a_read_only_base_is_not_a_success(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """An empty queue writes nothing: the write check tells that the base refuses, logged once a minute."""
+
+        # GIVEN
+        def refuse(now: datetime) -> None:
+            """Fail as a write on a read-only card."""
+            raise OperationalError("attempt to write a readonly database")
+
+        monkeypatch.setattr(WriteCheck, "touch", refuse)
+        calls: list[str] = []
+        now = [0.0]
+        service = _recording_service(calls, now)
+        # WHEN
+        with caplog.at_level(logging.WARNING, logger=SERVICE_LOGGER):
+            for second in range(3):
+                now[0] = float(second)
+                service.run_once()
+        # THEN
+        assert calls == ["alive"] * 3
+        assert len([record for record in caplog.records if record.name == SERVICE_LOGGER]) == 1
+
+    def test_the_base_is_written_once_a_minute(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The first round writes, then one every 60 s; a refused write is tried again at the next round."""
+        # GIVEN
+        written_at_s: list[float] = []
+        now = [0.0]
+
+        def touch(at: datetime) -> None:
+            """Record the try, and refuse the one of second 60."""
+            written_at_s.append(now[0])
+            if now[0] == 60.0:
+                raise OperationalError("database is locked")
+
+        monkeypatch.setattr(WriteCheck, "touch", touch)
+        calls: list[str] = []
+        service = _recording_service(calls, now)
+        # WHEN
+        for second in (0.0, 59.0, 60.0, 61.0, 62.0):
+            now[0] = second
+            service.run_once()
+        # THEN
+        assert written_at_s == [0.0, 60.0, 61.0]
+        assert calls.count("success") == 4
+
+    def test_alerts_leave_before_the_write_check(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A write that waits or fails never delays an alert."""
+        # GIVEN
+        make_phone("iPhone")
+        enqueue(NotificationKind.CRY, START, now=START)
+        sender = FakePushSender()
+        sent_before: list[int] = []
+        monkeypatch.setattr(WriteCheck, "touch", lambda at: sent_before.append(len(sender.sent)))
+        # WHEN
+        _recording_service([], [0.0], sender).run_once()
+        # THEN
+        assert sent_before == [1]
+
+    def test_waiting_for_the_sends_counts_as_alive_and_successful(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """What the round calls while it waits gives both signs."""
+        # GIVEN
+        calls: list[str] = []
+
+        def waits_once(*args: object, on_wait: Callable[[], None], **kwargs: object) -> int:
+            """Stand for ``process_due`` waiting for a slow send."""
+            on_wait()
+            calls.append("sent")
+            return 1
+
+        monkeypatch.setattr(service_module, "process_due", waits_once)
+        # WHEN
+        _recording_service(calls, [0.0]).run_once()
+        # THEN
+        assert calls == ["alive", "success", "sent", "success", "alive"]
+
+    def test_ready_after_a_first_round_that_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The service is ready once its first round is over, successful or not, and says so only once."""
+        # GIVEN
+        stop = threading.Event()
+        rounds: list[datetime] = []
+
+        def fails(now: datetime) -> int:
+            """Fail every round; stop the loop at the second."""
+            rounds.append(now)
+            if len(rounds) == 2:
+                stop.set()
+            raise OperationalError("database is locked")
+
+        monkeypatch.setattr(service_module, "expire_overdue", fails)
+        calls: list[str] = []
+        # WHEN
+        _recording_service(calls, [0.0]).run(stop)
+        # THEN
+        assert calls == ["alive", "ready", "alive"]
+
+
 class TestCommandLine:
     @pytest.fixture
     def fake_service(self, monkeypatch: pytest.MonkeyPatch) -> type[_FakeService]:
@@ -501,6 +624,7 @@ class TestCommandLine:
         """The command line creates the VAPID key, runs the service with the real sender, then restores the signals."""
         # GIVEN
         settings.DATA_DIR = tmp_path
+        settings.SIMULATION = True
         handlers_before = [signal.getsignal(number) for number in notifications_main.STOP_SIGNALS]
         # WHEN
         status = notifications_main.main([])
@@ -511,6 +635,57 @@ class TestCommandLine:
         assert isinstance(fake_service.built[0].sender, PywebpushSender)
         assert isinstance(fake_service.built[0].pool, ThreadPoolExecutor)
         assert [signal.getsignal(number) for number in notifications_main.STOP_SIGNALS] == handlers_before
+
+    @pytest.mark.django_db
+    def test_main_wires_the_signs_of_life_and_the_round_status(
+        self,
+        fake_service: type[_FakeService],
+        monkeypatch: pytest.MonkeyPatch,
+        settings: Settings,
+        tmp_path: Path,
+    ) -> None:
+        """systemd hears the loop, and each successful round is written to the run folder for the web."""
+        # GIVEN
+        settings.DATA_DIR = tmp_path
+        settings.RUN_DIR = tmp_path / "run"
+        settings.SIMULATION = True
+        sent: list[str] = []
+        monkeypatch.setattr(ServiceNotifier, "ready", lambda self: sent.append("ready"))
+        monkeypatch.setattr(ServiceNotifier, "alive", lambda self: sent.append("alive"))
+        notifications_main.main([])
+        callbacks = fake_service.built[0].callbacks
+        # WHEN
+        callbacks["on_ready"]()
+        callbacks["on_alive"]()
+        callbacks["on_success"]()
+        # THEN
+        status = read_round_status(settings.RUN_DIR / "notifications.json")
+        assert sent == ["ready", "alive"]
+        assert is_round_recent(status, make_boot_clock(True, settings.RUN_DIR).read())
+
+    @pytest.mark.django_db
+    def test_a_status_that_cannot_be_written_is_only_logged(
+        self,
+        fake_service: type[_FakeService],
+        caplog: pytest.LogCaptureFixture,
+        settings: Settings,
+        tmp_path: Path,
+    ) -> None:
+        """A full or missing run folder never interrupts a round in the middle of its sends; logged once."""
+        # GIVEN
+        settings.DATA_DIR = tmp_path
+        settings.RUN_DIR = tmp_path / "run"
+        settings.SIMULATION = True
+        notifications_main.main([])
+        on_success = fake_service.built[0].callbacks["on_success"]
+        # A folder where the file should be: the write fails.
+        (settings.RUN_DIR / "notifications.json").mkdir(parents=True)
+        # WHEN
+        with caplog.at_level(logging.WARNING, logger="marmotte.notifications"):
+            on_success()
+            on_success()
+        # THEN
+        assert len([record for record in caplog.records if record.name == "marmotte.notifications"]) == 1
 
     @pytest.mark.django_db
     def test_main_fails_when_the_loop_ends_without_a_stop_asked(
@@ -524,6 +699,7 @@ class TestCommandLine:
         """A loop that ends while nobody asked for the stop makes the command return 1, for systemd to restart it."""
         # GIVEN
         settings.DATA_DIR = tmp_path
+        settings.SIMULATION = True
         monkeypatch.setattr(fake_service, "asked_to_stop", False)
         # WHEN
         with caplog.at_level(logging.INFO, logger="marmotte.notifications"):
@@ -574,7 +750,14 @@ class TestCommandLine:
     def test_stops_cleanly_on_sigterm(self, tmp_path: Path) -> None:
         """Started for real on a migrated database, the service stops at SIGTERM (systemd) and returns 0."""
         # GIVEN
-        env = {**os.environ, "MARMOTTE_ENV_FILE": "", "MARMOTTE_DATA_DIR": str(tmp_path)}
+        env = {
+            **os.environ,
+            "MARMOTTE_ENV_FILE": "",
+            "MARMOTTE_DATA_DIR": str(tmp_path),
+            # The boot clock of a Mac, and never the real run folder of a Pi.
+            "MARMOTTE_SIMULATION": "true",
+            "MARMOTTE_RUN_DIR": str(tmp_path / "run"),
+        }
         migrate = [sys.executable, "-m", "django", "migrate", "--verbosity=0"]
         subprocess.run(migrate, env=env, capture_output=True, check=True, timeout=120)
         command = [sys.executable, "-m", "marmotte.notifications"]

@@ -37,6 +37,7 @@ dev = [
     "django-stubs>=6.0",
     "http-ece>=1.2.1",
     "pyyaml>=6.0.4",
+    "pytest-xdist>=3.8",
 ]
 
 [build-system]

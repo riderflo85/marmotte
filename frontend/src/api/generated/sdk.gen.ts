@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetNearbyNetworksData, GetNearbyNetworksErrors, GetNearbyNetworksResponses, GetNestData, GetNestErrors, GetNestResponses, GetNetworksData, GetNetworksErrors, GetNetworksResponses, GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetSetupWifiData, GetSetupWifiErrors, GetSetupWifiResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchNestData, PatchNestErrors, PatchNestResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostNetworkData, PostNetworkErrors, PostNetworkRemovalData, PostNetworkRemovalErrors, PostNetworkRemovalResponses, PostNetworkResponses, PostNetworkScanData, PostNetworkScanErrors, PostNetworkScanResponses, PostNetworkTouchData, PostNetworkTouchErrors, PostNetworkTouchResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostPhoneRemovalData, PostPhoneRemovalErrors, PostPhoneRemovalResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSetupWifiJoinData, PostSetupWifiJoinErrors, PostSetupWifiJoinResponses, PostSetupWifiScanData, PostSetupWifiScanErrors, PostSetupWifiScanResponses, PostSetupWifiTouchData, PostSetupWifiTouchErrors, PostSetupWifiTouchResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
+import type { GetNearbyNetworksData, GetNearbyNetworksErrors, GetNearbyNetworksResponses, GetNestData, GetNestErrors, GetNestResponses, GetNetworksData, GetNetworksErrors, GetNetworksResponses, GetPairingData, GetPairingResponses, GetPreferencesData, GetPreferencesResponses, GetSetupWifiData, GetSetupWifiErrors, GetSetupWifiResponses, GetStateData, GetStateResponses, GetVapidKeyData, GetVapidKeyResponses, HealthData, HealthResponses, ListPhonesData, ListPhonesResponses, PatchNestData, PatchNestErrors, PatchNestResponses, PatchPhoneData, PatchPhoneErrors, PatchPhoneResponses, PatchPreferencesData, PatchPreferencesResponses, PostAcceptCameraFailureData, PostAcceptCameraFailureErrors, PostAcceptCameraFailureResponses, PostEndData, PostEndErrors, PostEndResponses, PostInvitationData, PostInvitationErrors, PostInvitationResponses, PostJoinData, PostJoinErrors, PostJoinResponses, PostMicTestData, PostMicTestErrors, PostMicTestResponses, PostNestData, PostNestErrors, PostNestResponses, PostNetworkData, PostNetworkErrors, PostNetworkRemovalData, PostNetworkRemovalErrors, PostNetworkRemovalResponses, PostNetworkResponses, PostNetworkScanData, PostNetworkScanErrors, PostNetworkScanResponses, PostNetworkTouchData, PostNetworkTouchErrors, PostNetworkTouchResponses, PostOfferData, PostOfferErrors, PostOfferResponses, PostPhoneRemovalData, PostPhoneRemovalErrors, PostPhoneRemovalResponses, PostRebootData, PostRebootErrors, PostRebootResponses, PostRecoverData, PostRecoverErrors, PostRecoverResponses, PostSetupWifiJoinData, PostSetupWifiJoinErrors, PostSetupWifiJoinResponses, PostSetupWifiScanData, PostSetupWifiScanErrors, PostSetupWifiScanResponses, PostSetupWifiTouchData, PostSetupWifiTouchErrors, PostSetupWifiTouchResponses, PostSiesteData, PostSiesteErrors, PostSiesteResponses, PostSilentData, PostSilentErrors, PostSilentResponses, QueueTestNotificationData, QueueTestNotificationResponses, RegisterSubscriptionData, RegisterSubscriptionResponses, StreamStateData, StreamStateResponse, StreamStateResponses, TakePhoneAlertsData, TakePhoneAlertsErrors, TakePhoneAlertsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -513,6 +513,25 @@ export const patchPreferences = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
+ * Post Reboot
+ *
+ * Restart the Pi: 202 once systemd was asked, the live then drops until the babyphone is back.
+ *
+ * Refused when nothing that a reboot may repair is failing (409, ``reboot_not_needed``) and during an update (409,
+ * ``maintenance``); 503 (``reboot_unavailable``) when systemd could not be asked. A request that follows an accepted
+ * one of the same boot within ``REBOOT_ONCE_S`` is 202 and asks nothing.
+ */
+export const postReboot = <ThrowOnError extends boolean = false>(options?: Options<PostRebootData, ThrowOnError>): RequestResult<PostRebootResponses, PostRebootErrors, ThrowOnError> => (options?.client ?? client).post<PostRebootResponses, PostRebootErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'marmotte-device',
+            type: 'apiKey'
+        }],
+    url: '/api/reboot',
+    ...options
+});
+
+/**
  * Get Setup Wifi
  *
  * Give what the setup page shows: nothing about the nest, the devices or the networks out of range.
@@ -569,9 +588,9 @@ export const getState = <ThrowOnError extends boolean = false>(options?: Options
  *
  * Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.
  *
- * The durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the
- * loop is late), and do not count as a change: the app counts them down by itself between two events. A phone that
- * leaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.
+ * The durations (``…_remaining_s``) and the ages (``…age_s``) come from the last state of the loop of the web, at
+ * most 0.5 s old (2 s if the loop is late), and do not count as a change: the app follows them between two events. A
+ * phone that leaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.
  */
 export const streamState = <ThrowOnError extends boolean = false>(options?: Options<StreamStateData, ThrowOnError, StreamStateResponse>): Promise<ServerSentEventsResult<StreamStateResponses>> => (options?.client ?? client).sse.get<StreamStateResponses, unknown, ThrowOnError>({
     security: [{

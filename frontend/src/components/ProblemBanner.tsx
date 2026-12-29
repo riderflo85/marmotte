@@ -8,7 +8,9 @@ import {
   steadyNow,
 } from "../connection/diagnosis.ts";
 import { useBabyphoneSilent, useOnline } from "../connection/hooks.ts";
-import { useNow } from "../state/hooks.ts";
+import { alertsGoOn } from "../state/failures.ts";
+import { useBabyphoneState, useNow, useStreamSnapshot } from "../state/hooks.ts";
+import { isOldState } from "../state/stateStream.ts";
 import styles from "./ProblemBanner.module.css";
 
 type ProblemBannerProps = {
@@ -25,17 +27,22 @@ type ProblemBannerProps = {
  * A live that does not come for 2 min, with the babyphone answering and the device on the network, gets the strong
  * warning instead: "Le live ne revient pas. Les alertes continuent." It makes no sound: the alarm of the app is for a
  * babyphone that says nothing. The two other causes keep their own message however long they last.
+ *
+ * "Les alertes continuent." is said only when they do (`alertsGoOn`), on a state that is not an old one.
  */
 export function ProblemBanner({ liveTrouble, troubleSince }: ProblemBannerProps) {
   const online = useOnline();
   const babyphoneSilent = useBabyphoneSilent();
   const now = useNow(1000, steadyNow);
+  const { state } = useBabyphoneState();
+  const oldState = isOldState(useStreamSnapshot());
   const problem = diagnose({ online, babyphoneSilent, liveTrouble });
   if (problem === null) {
     return null;
   }
   const durable = isLiveProblem(problem) && isDurableCut(troubleSince, now);
-  const message = durable ? durableCutMessage : problemMessage(problem);
+  const goOn = state !== undefined && !oldState && alertsGoOn(state);
+  const message = durable ? durableCutMessage(goOn) : problemMessage(problem, goOn);
   return (
     // A change that matters, said to a screen reader as it comes: `alert` for the strong warning, `status` otherwise.
     // https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/alert_role

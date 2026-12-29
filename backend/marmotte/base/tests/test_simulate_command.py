@@ -64,6 +64,21 @@ class TestSimulateCommand:
         assert read_simulation(_run_dir(settings)).cable == cable
         assert out.strip() == f"cable: {cable}"
 
+    def test_clock(self, settings: Settings) -> None:
+        """The "clock" command says whether the simulated clock is set, and "show" prints it."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        out, _err = _simulate("clock", "unsynced")
+        unsynced = read_simulation(_run_dir(settings)).clock_synced
+        shown, _err = _simulate("show")
+        _simulate("clock", "synced")
+        # THEN
+        assert out.strip() == "clock: unsynced"
+        assert unsynced is False
+        assert "clock: unsynced" in shown
+        assert read_simulation(_run_dir(settings)).clock_synced is True
+
     def test_home_wifi(self, settings: Settings) -> None:
         """The "home-wifi" command removes the simulated home network, or brings it back."""
         # GIVEN
@@ -75,6 +90,21 @@ class TestSimulateCommand:
         # THEN
         assert away is False
         assert read_simulation(_run_dir(settings)).home_wifi is True
+
+    def test_wifi_internet(self, settings: Settings) -> None:
+        """The "wifi-internet" command cuts the internet of the simulated Wi-Fi, and "show" prints it."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        out, _err = _simulate("wifi-internet", "off")
+        cut = read_simulation(_run_dir(settings)).wifi_internet
+        shown, _err = _simulate("show")
+        _simulate("wifi-internet", "on")
+        # THEN
+        assert out.strip() == "wifi internet: off"
+        assert cut is False
+        assert "wifi internet: off" in shown
+        assert read_simulation(_run_dir(settings)).wifi_internet is True
 
     def test_setup_phone(self, settings: Settings) -> None:
         """The "setup-phone" command connects a phone to the simulated setup Wi-Fi, or disconnects it."""
@@ -197,3 +227,57 @@ class TestSimulateCommand:
         assert start_s + 12.0 <= after.reset_button_until_s <= time.monotonic() + 12.0
         assert after.boot_id == before.boot_id
         assert "reset button" in out
+
+    def test_climate(self, settings: Settings) -> None:
+        """The "climate" command sets the simulated room, or removes its sensor, and "show" prints it."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        out, _err = _simulate("climate", "-5.5", "71")
+        warm = read_simulation(_run_dir(settings))
+        shown_warm, _err = _simulate("show")
+        out_none, _err = _simulate("climate", "none")
+        without = read_simulation(_run_dir(settings))
+        shown_without, _err = _simulate("show")
+        # THEN
+        assert (warm.room_temperature_c, warm.room_humidity) == (-5.5, 71.0)
+        assert out.strip() == "room: -5.5 °C, 71 %"
+        assert "room: -5.5 °C, 71 %" in shown_warm
+        assert "board: 52 °C" in shown_warm
+        assert (without.room_temperature_c, without.room_humidity) == (None, None)
+        assert out_none.strip() == "room: none"
+        assert "room: none" in shown_without
+        assert without.boot_id == warm.boot_id
+
+    def test_board(self, settings: Settings) -> None:
+        """The "board" command sets the temperature of the simulated chip."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN
+        out, _err = _simulate("board", "81.5")
+        # THEN
+        assert read_simulation(_run_dir(settings)).board_temperature_c == 81.5
+        assert out.strip() == "board: 81.5 °C"
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ("climate", "warm", "48"),
+            ("climate", "nan", "48"),
+            ("climate", "19", "inf"),
+            ("climate", "19"),
+            ("climate", "none", "48"),
+            ("climate", "19", "48", "1"),
+            ("board", "hot"),
+            ("board", "nan"),
+            ("board", "none"),
+        ],
+    )
+    def test_climate_refuses_what_is_not_a_number(self, settings: Settings, args: tuple[str, ...]) -> None:
+        """A value that is not a finite number, or a wrong count of them, is refused, and nothing is written."""
+        # GIVEN
+        settings.SIMULATION = True
+        # WHEN / THEN
+        with pytest.raises(CommandError):
+            _simulate(*args)
+        assert not (_run_dir(settings) / SIMULATION_FILE_NAME).exists()

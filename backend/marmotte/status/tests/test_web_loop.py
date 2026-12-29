@@ -1,8 +1,11 @@
+import asyncio
 import logging
 from datetime import UTC
 from datetime import datetime
+from datetime import timedelta
 
 import pytest
+from django.db import OperationalError
 from pytest_django import Settings
 
 from marmotte.base.tests.log_lines import log_lines
@@ -10,15 +13,23 @@ from marmotte.common.boot import BootReading
 from marmotte.common.enums import CameraStatus
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import DayNight
+from marmotte.common.enums import FailureNotice
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
 from marmotte.common.enums import NotificationKind
 from marmotte.common.enums import Service
+from marmotte.common.enums import WatchedPart
 from marmotte.common.live_status import LIVE_STATUS_FILE_NAME
 from marmotte.common.live_status import LiveStatus
+from marmotte.common.round_status import ROUND_STATUS_FILE_NAME
+from marmotte.common.round_status import write_round_status
+from marmotte.live.tests.fakes import FakeGo2rtc
+from marmotte.live.utils.camera_watch import CameraWatcher
+from marmotte.live.utils.go2rtc import StreamInfo
 from marmotte.modes.models import ModeState
 from marmotte.modes.tests.factories import queued_kinds
 from marmotte.modes.tests.factories import set_mode_state
+from marmotte.modes.utils.actions import launch_sieste
 from marmotte.modes.utils.actions import launch_silent
 from marmotte.modes.utils.machine import STARTUP_MAX_S
 from marmotte.notifications.models import Notification
@@ -34,6 +45,9 @@ from marmotte.status.tests.fakes import FakeProbe
 from marmotte.status.tests.fakes import make_live
 from marmotte.status.tests.fakes import make_runtime
 from marmotte.status.tests.fakes import write_live
+from marmotte.status.utils.failure_watch import FailureWatch
+from marmotte.status.utils.failures import FAILED_AFTER_S
+from marmotte.status.utils.state import current_state
 from marmotte.status.utils.web_loop import WebLoop
 from marmotte.status.utils.web_loop import is_ready
 
@@ -56,9 +70,19 @@ class Round:
         self.runtime: WebRuntime = make_runtime(self.clock, camera, network, ircut=self.ircut)
         self.loop = WebLoop(self.runtime, clock=lambda: NOW, monotonic=lambda: 1234.5)
 
-    def run(self, uptime_s: float, live: LiveStatus | None = None, *, loop: WebLoop | None = None) -> StateOut:
-        """Set the boot clock to ``uptime_s``, write ``live`` (no file for ``None``), and run one round."""
+    def run(
+        self, uptime_s: float, live: LiveStatus | None = None, *, loop: WebLoop | None = None, sending: bool = True
+    ) -> StateOut:
+        """Set the boot clock to ``uptime_s``, write ``live`` (no file for ``None``), and run one round.
+
+        With ``sending``, the notifications service has just succeeded a round; without it, its file is missing.
+        """
         self.clock.uptime_s = uptime_s
+        round_path = self.settings.RUN_DIR / ROUND_STATUS_FILE_NAME
+        if sending:
+            write_round_status(round_path, self.clock.read())
+        else:
+            round_path.unlink(missing_ok=True)
         if live is None:
             (self.settings.RUN_DIR / LIVE_STATUS_FILE_NAME).unlink(missing_ok=True)
         else:
@@ -167,6 +191,7 @@ class TestStartUp:
         """A detection that never came does not keep the babyphone in ``starting`` for ever."""
         # GIVEN
         set_mode_state(boot_id="")
+        rounds.run(20.0, None)
         # WHEN
         state = rounds.run(120.0, None)
         # THEN
@@ -660,3 +685,304 @@ class TestRunOnce:
         assert Notification.objects.count() == 0
         assert log_lines(caplog, "marmotte.status") == []
         assert log_lines(caplog, "marmotte.modes") == []
+
+
+def run_seconds(
+    rounds: Round, start_s: int, end_s: int, *, detection_from_s: float = 0, sending_from_s: float = 0
+) -> None:
+    """Run one round a second from ``start_s`` to ``end_s`` excluded, each part running from its instant on."""
+    for at_s in range(start_s, end_s):
+        live = make_live(at_s) if at_s >= detection_from_s else None
+        rounds.run(at_s, live, sending=at_s >= sending_from_s)
+
+
+def restart_web(rounds: Round) -> None:
+    """A web service that restarts: its memory is gone, the database stays."""
+    rounds.runtime.failures = FailureWatch()
+    rounds.loop = WebLoop(rounds.runtime, clock=lambda: NOW, monotonic=lambda: 1234.5)
+
+
+AWAY = float("inf")
+"""As ``detection_from_s`` or ``sending_from_s``: the part never runs."""
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("recipient")
+class TestFailuresInLoop:
+    def test_a_frozen_image_after_a_web_restart_is_not_a_return(self, rounds: Round) -> None:
+        """The first byte count a new web reads is no image: « Caméra rétablie » waits for a real one."""
+        # GIVEN: a camera on demand, watched, whose image freezes at 220 s; then told in failure
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        go2rtc = FakeGo2rtc(preload=False)
+
+        async def on_demand() -> bool:
+            return True
+
+        def new_watcher() -> CameraWatcher:
+            watcher = CameraWatcher(go2rtc, on_demand, monotonic=lambda: rounds.clock.uptime_s)
+            rounds.runtime.camera = watcher
+            return watcher
+
+        def watch(start_s: int, end_s: int, *, viewers: int, frozen_at: int | None = None) -> None:
+            for at_s in range(start_s, end_s):
+                video_bytes = 1000 * (at_s if frozen_at is None else frozen_at)
+                go2rtc.info = StreamInfo(exists=True, video_running=True, video_bytes=video_bytes, viewers=viewers)
+                rounds.clock.uptime_s = at_s
+                asyncio.run(watcher.tick())
+                rounds.run_healthy(at_s)
+
+        watcher = new_watcher()
+        watch(180, 220, viewers=1)
+        watch(220, 270, viewers=1, frozen_at=219)
+        assert queued_kinds() == [NotificationKind.CAMERA_FAILED]
+        # WHEN: the web restarts, and the parent leaves four seconds later
+        restart_web(rounds)
+        watcher = new_watcher()
+        watch(270, 274, viewers=1, frozen_at=219)
+        watch(274, 400, viewers=0, frozen_at=219)
+        before = queued_kinds()
+        watch(400, 410, viewers=1)
+        # THEN
+        assert before == [NotificationKind.CAMERA_FAILED]
+        assert queued_kinds() == [NotificationKind.CAMERA_FAILED, NotificationKind.CAMERA_RESTORED]
+
+    def test_a_deploy_rings_nobody(self, rounds: Round) -> None:
+        """Everything stops and comes back during a Sieste: nothing is queued."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        # WHEN
+        run_seconds(rounds, 1000, 1120, detection_from_s=1020, sending_from_s=1025)
+        # THEN
+        assert queued_kinds() == []
+        assert rounds.runtime.failures.last_repaired(1120.0) is None
+
+    def test_time_of_a_failure_survives_a_clock_change(self, rounds: Round) -> None:
+        """The time of the message is now less the duration on the boot clock, not a time noted at the start."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        day = [NOW]
+        rounds.loop = WebLoop(rounds.runtime, clock=lambda: day[0])
+        run_seconds(rounds, 1000, 1100)
+        run_seconds(rounds, 1100, 1120, detection_from_s=AWAY)
+        # WHEN
+        day[0] = NOW + timedelta(hours=3)
+        run_seconds(rounds, 1120, 1141, detection_from_s=AWAY)
+        # THEN
+        notification = Notification.objects.get()
+        assert notification.kind == NotificationKind.DETECTION_FAILED
+        assert notification.event_at == day[0] - timedelta(seconds=FAILED_AFTER_S)
+
+    @pytest.mark.parametrize("service", [Service.NONE, Service.SIESTE])
+    def test_failures_are_followed_when_the_base_refuses_writes(
+        self, rounds: Round, service: Service, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A card that refuses writes fails every round at its first write: the failures are seen before it."""
+
+        # GIVEN
+        def refuse(*args: object, **kwargs: object) -> None:
+            raise OperationalError("attempt to write a readonly database")
+
+        monkeypatch.setattr("marmotte.status.utils.web_loop.start_boot", refuse)
+        set_mode_state(service, boot_id="old")
+        # WHEN
+        for at_s in range(130, 180):
+            with pytest.raises(OperationalError):
+                rounds.run(at_s, make_live(at_s), sending=False)
+        # THEN
+        assert rounds.runtime.failures.warning(WatchedPart.SENDING) == FailureNotice.FAILED
+        assert current_state(rounds.runtime).service == service
+
+    def test_cold_start_in_surveillance_is_not_a_failure(self, rounds: Round) -> None:
+        """A detection that takes more than a minute to load at the start is not a failure, nor a repair."""
+        # GIVEN
+        set_mode_state(Service.SILENT, boot_id="old")
+        # WHEN
+        run_seconds(rounds, 10, 75, detection_from_s=AWAY, sending_from_s=AWAY)
+        failures = rounds.runtime.failures
+        loading = (failures.status(WatchedPart.DETECTION), failures.status(WatchedPart.SENDING))
+        run_seconds(rounds, 75, 200)
+        # THEN
+        assert loading == (ComponentStatus.UNKNOWN, ComponentStatus.UNKNOWN)
+        assert failures.warning(WatchedPart.DETECTION) == FailureNotice.NONE
+        assert failures.last_repaired(200.0) is None
+        assert queued_kinds() == [NotificationKind.SILENT_RESUMED]
+
+    def test_sending_is_unknown_while_the_boot_is_not_done(self, settings: Settings) -> None:
+        """The detection is there but the start-up waits for the camera: an absent service is still loading."""
+        # GIVEN
+        set_mode_state(Service.SILENT, boot_id="old")
+        rounds = Round(settings, camera=FakeCameraProbe(CameraStatus.UNKNOWN))
+        # WHEN
+        run_seconds(rounds, 10, 60, sending_from_s=AWAY)
+        # THEN
+        assert ModeState.load().boot_id == "old"
+        assert rounds.runtime.failures.status(WatchedPart.SENDING) == ComponentStatus.UNKNOWN
+
+    def test_surveillance_launched_during_the_start_is_not_a_failure(self, rounds: Round) -> None:
+        """A launch marks the boot started while the detection still loads: still not a failure."""
+        # GIVEN
+        set_mode_state(Service.NONE, boot_id="old")
+        run_seconds(rounds, 20, 45, detection_from_s=AWAY)
+        launch_silent(BootReading("b", 45.0), now=NOW)
+        # WHEN
+        run_seconds(rounds, 45, 75, detection_from_s=AWAY)
+        run_seconds(rounds, 75, 200)
+        # THEN
+        assert queued_kinds() == [NotificationKind.SILENT_STARTED]
+
+    def test_a_deploy_during_the_start_rings_nobody(self, rounds: Round) -> None:
+        """A Sieste kept across a deploy at the second minute: « Babyphone redémarré » alone."""
+        self._check_late_web(rounds, 110)
+
+    def test_a_web_back_hours_later_rings_nobody(self, rounds: Round) -> None:
+        """A start-up never done, a web back after three hours: « Babyphone redémarré » alone."""
+        self._check_late_web(rounds, 10800)
+
+    def _check_late_web(self, rounds: Round, web_back_s: int) -> None:
+        """A web that comes back past the start waits for the detection to come back, then for the micro to be known."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, boot_id="old", countdown_ends_at_s=5000.0)
+        back_s = web_back_s + 20
+        run_seconds(rounds, web_back_s, back_s, detection_from_s=AWAY)
+        # WHEN
+        rounds.run(back_s, make_live(back_s, listening_s=0.0))
+        waiting = ModeState.load().boot_id
+        run_seconds(rounds, back_s + 2, back_s + 80)
+        # THEN
+        assert waiting == "old"
+        assert queued_kinds() == [NotificationKind.SIESTE_RESUMED]
+
+    def test_the_start_always_ends(self, rounds: Round) -> None:
+        """A detection that stops before it can judge the micro does not hold the start-up for ever."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, boot_id="old", countdown_ends_at_s=5000.0)
+
+        def run_flapping(start_s: int, end_s: int) -> None:
+            for at_s in range(start_s, end_s):
+                running = (at_s - 200) % 20 == 10
+                rounds.run(at_s, make_live(at_s, listening_s=0.5) if running else None)
+
+        # WHEN
+        run_flapping(200, 260)
+        before = ModeState.load().boot_id
+        run_flapping(260, 261)
+        # THEN
+        assert before == "old"
+        assert ModeState.load().boot_id == "b"
+        assert queued_kinds() == [NotificationKind.DETECTION_FAILED]
+        # Away since the round at 251 s: the message gives that instant, not the one of the start-up.
+        assert Notification.objects.get().event_at == NOW - timedelta(seconds=9)
+
+    def test_failure_before_the_launch_is_told_at_the_launch(self, rounds: Round) -> None:
+        """A failure that already lasts when the Surveillance is launched is told at once."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        run_seconds(rounds, 100, 200, detection_from_s=AWAY)
+        launch_silent(BootReading("b", 200.0), now=NOW)
+        # WHEN
+        rounds.run(200.0, None)
+        # THEN
+        assert queued_kinds() == [NotificationKind.DETECTION_FAILED, NotificationKind.SILENT_STARTED]
+
+    def test_nothing_out_of_service(self, rounds: Round) -> None:
+        """Nothing is launched: the failures are shown in the app, and nobody is told."""
+        # GIVEN
+        set_mode_state(Service.NONE)
+        # WHEN
+        run_seconds(rounds, 100, 200, detection_from_s=AWAY, sending_from_s=AWAY)
+        # THEN
+        assert queued_kinds() == []
+
+    def test_nothing_in_maintenance(self, rounds: Round) -> None:
+        """An update stops programs on purpose."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0, maintenance=True)
+        # WHEN
+        run_seconds(rounds, 100, 200, detection_from_s=AWAY, sending_from_s=AWAY)
+        # THEN
+        assert queued_kinds() == []
+
+    def test_restart_of_the_web_tells_nothing_twice(self, rounds: Round) -> None:
+        """What was announced is in the database."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        run_seconds(rounds, 100, 200, detection_from_s=AWAY)
+        restart_web(rounds)
+        # WHEN
+        run_seconds(rounds, 200, 300, detection_from_s=AWAY)
+        # THEN
+        assert queued_kinds() == [NotificationKind.DETECTION_FAILED]
+
+    def test_detection_back_with_a_silent_mic(self, rounds: Round) -> None:
+        """« Micro en panne » takes over; « Détection rétablie » would say that the alerts work: it does not leave."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        run_seconds(rounds, 100, 180, detection_from_s=AWAY)
+        Notification.objects.all().delete()
+        # WHEN
+        for at_s in range(180, 280):
+            rounds.run_silent(at_s)
+        # THEN
+        assert queued_kinds() == [NotificationKind.MIC_FAILED]
+        assert ModeState.load().detection_notice == "none"
+
+    @pytest.mark.parametrize("service", [Service.SIESTE, Service.NONE])
+    def test_detection_back_with_a_failed_noise_test(self, rounds: Round, service: Service) -> None:
+        """In service « Micro en panne » alone; out of service nothing before a test succeeds."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0)
+        run_seconds(rounds, 100, 180, detection_from_s=AWAY)
+        Notification.objects.all().delete()
+        ModeState.objects.update(mic_test_failed=True, service=service.value)
+        # WHEN
+        run_seconds(rounds, 180, 280)
+        before = queued_kinds()
+        ModeState.objects.update(mic_test_failed=False)
+        run_seconds(rounds, 280, 282)
+        # THEN
+        if service == Service.SIESTE:
+            assert before == [NotificationKind.MIC_FAILED]
+        else:
+            assert before == []
+            assert queued_kinds() == [NotificationKind.DETECTION_RESTORED_SILENT]
+
+    def test_mic_back_while_the_detection_is_unstable(self, rounds: Round) -> None:
+        """« Micro rétabli » waits for the end of the incident of the detection."""
+        # GIVEN
+        set_mode_state(Service.SIESTE, countdown_ends_at_s=50.0, mic_failure_notified=True)
+        ModeState.objects.update(detection_notice="unstable")
+        # WHEN
+        run_seconds(rounds, 100, 700)
+        before = queued_kinds()
+        run_seconds(rounds, 700, 703)
+        # THEN
+        assert before == []
+        assert queued_kinds() == [NotificationKind.DETECTION_RESTORED, NotificationKind.MIC_RESTORED]
+
+    def test_mic_is_told_before_the_sending_in_the_same_round(self, rounds: Round) -> None:
+        """The message about the sending knows that « Micro en panne » has just been said."""
+        # GIVEN: a silent micro and a sending down, with nothing launched
+        set_mode_state(Service.NONE)
+        for at_s in range(100, 200):
+            rounds.run(at_s, make_live(at_s, mic_silent=True), sending=False)
+        launch_silent(BootReading("b", 200.0), now=NOW)
+        # WHEN
+        rounds.run(200.0, make_live(200.0, mic_silent=True), sending=False)
+        # THEN
+        assert queued_kinds() == [
+            NotificationKind.MIC_FAILED,
+            NotificationKind.SENDING_FAILED_NO_ALERTS,
+            NotificationKind.SILENT_STARTED,
+        ]
+
+    def test_a_launch_during_a_sieste_start_is_followed(self, rounds: Round) -> None:
+        """The failure of a part is announced once the Sieste launched by hand is running and the start is over."""
+        # GIVEN
+        set_mode_state(Service.NONE, boot_id="old")
+        rounds.run_healthy(20.0)
+        launch_sieste(BootReading("b", 20.5), MicStatus.OK, now=NOW)
+        Notification.objects.all().delete()
+        # WHEN
+        run_seconds(rounds, 21, 120, sending_from_s=AWAY)
+        # THEN
+        assert queued_kinds() == [NotificationKind.SENDING_FAILED]

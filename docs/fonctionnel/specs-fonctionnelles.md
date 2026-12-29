@@ -272,6 +272,7 @@ Si un téléphone ne peut plus recevoir de notifications (app désinstallée, au
 **F-38 Mesures** (D17, D41, D43, P30)
 Une mesure **au démarrage du mode Sieste**, puis **une par minute**, en Sieste comme en Surveillance silencieuse.
 *Critère* : la valeur affichée se met à jour chaque minute.
+*Amendé le 2026-12-29 (lot 10)* : la mesure est **permanente**, dès le démarrage du web et hors service aussi, toutes les **55 s** ; rien n'est gardé. La température de la puce du Pi est mesurée au même rythme, et un avertissement s'affiche à partir de 80 °C. Construit et essayé en partie sur le Pi le 2026-12-29 (`docs/features/temperature.md`).
 
 **F-39 Affichage en couleurs** (D43, P31)
 Température et humidité sont **seulement affichées** (pas d'alerte ni de courbe en V1), avec un code **vert / jaune / orange** à seuils fixes (**à sourcer**) :
@@ -282,14 +283,17 @@ Température et humidité sont **seulement affichées** (pas d'alerte ni de cour
 | Humidité | 40 à 60 % | 30 à 40 % ou 60 à 70 % | sous 30 % ou au-dessus de 70 % |
 
 *Critère* : les couleurs correspondent aux seuils.
+*Amendé le 2026-12-29 (lot 10)* : sources des seuils verts : [sante.fr (mpedia)](https://www.sante.fr/comment-coucher-votre-bebe-pour-lui-assurer-confort-et-securite) pour la température, [sante.fr (RecoSanté)](https://sante.fr/comment-limiter-lhumidite-dans-son-logement) pour l'humidité ; les bornes jaunes et orange sont un choix du projet. Chaque couleur est doublée d'une marque (● ▲ ⚠) et d'un mot lu (NF-09).
 
 **F-40 Dernière mesure et capteur indisponible** (P32)
 L'app affiche **l'heure de la dernière mesure**. Si le capteur ne répond plus, la valeur passe en **gris « capteur indisponible »**, sans notification.
 *Critère* : capteur débranché, l'affichage passe en gris dans les deux minutes.
+*Amendé le 2026-12-29 (lot 10)* : « Capteur indisponible » quand la dernière bonne mesure a 120 s, ou sans aucune mesure.
 
 **F-41 Correction réglable** (P62)
 Un **décalage de correction** (ex. −0,5 °C) se règle dans l'app, après comparaison avec un thermomètre de référence.
 *Critère* : la valeur affichée tient compte du décalage.
+*Amendé le 2026-12-29 (lot 10)* : de −5 à +5 °C, par dixième.
 
 ---
 
@@ -298,6 +302,7 @@ Un **décalage de correction** (ex. −0,5 °C) se règle dans l'app, après com
 **F-42 État visible** (D26)
 L'app affiche en permanence : **en ligne**, **âge de la dernière image**, **micro actif**, **IA active**, **mode**, et l'état des destinataires.
 *Critère* : chaque indicateur change d'état quand on débranche ou arrête le composant correspondant.
+*Amendé le 2026-12-29 (lot 10)* : « en ligne » se lit au message de coupure (F-43) ; l'âge de la dernière image ne s'affiche que quand l'image n'arrive plus. S'ajoutent le réseau (« sans internet » compris), les avertissements de panne, la température et l'heure pas encore réglée.
 
 **F-43 Babyphone injoignable** (D26)
 Si le babyphone ne répond plus alors que l'app est ouverte, l'app affiche une **grosse alerte**.
@@ -310,6 +315,7 @@ Si le babyphone ne répond plus alors que l'app est ouverte, l'app affiche une *
 Si la caméra, le micro, l'IA ou l'envoi des notifications plante, le babyphone **relance le composant** et **envoie une notification d'information**.
 *Amendé le 2026-12-20 (construction du lot 7, D123)* : deux pannes qui ne se voient pas viennent s'ajouter, dites par le web sans relancer de composant. Un **certificat dont le renouvellement est en retard** (il reste moins d'un cinquième de sa durée : 13 jours sur 64) : un avertissement sur l'écran d'état de l'app (« Le certificat du babyphone expire dans N jours. Laisse-le branché sur un réseau qui a internet. ») et une notification, au plus une par semaine ; rien n'est dit pendant les 15 premières minutes après le démarrage, et un Pi à l'heure fausse ne dit rien. Un certificat **expiré** a la notification, et le même avertissement dans l'app (« expire aujourd'hui »), mais l'app ne l'affiche normalement pas : le navigateur refuse un certificat expiré, l'app ne peut plus joindre le babyphone (seule une page déjà ouverte, ou un avertissement du navigateur passé outre, le montre). Un **nom qui reste faux** 5 minutes (l'adresse du babyphone a changé et n'a pas pu être mise à jour) : une notification, une seule par incident. Textes dans le tableau du § 15.
 *Amendé le 2026-12-22 (relecture finale)* : le seuil est un cinquième exact, soit 12,8 jours sur 64 (et non 13).
+*Amendé le 2026-12-29 (lot 10)* : le babyphone relance ce qui s'arrête ou se bloque et la caméra figée regardée, mais ne notifie que si la panne dure **40 s** ou se produit **3 fois en 10 minutes**, et seulement en service (le retour, lui, est dit même hors service) ; « Micro en panne » garde ses règles. Quand la relance ne suffit pas, l'app propose de redémarrer le babyphone. Détail et limites : `docs/features/surveillance.md`.
 *Critère* : composant arrêté exprès, il redémarre et la notification arrive.
 
 **F-45 Trou accepté en V1** (D26)
@@ -472,6 +478,8 @@ Les textes sont définis au moment du développement (D88), lot par lot : ceux d
 *Amendé le 2026-11-26 (lot 3)* : les alertes passent de « Bébé pleure — 14:32 » à un titre « Bébé pleure » et un texte « Entendu à 14:32 », et les messages d'information du lot 3 (destinataire retiré, abonnement invalide, test) prennent leur forme définitive. Ces textes sont écrits par le Pi, puisque l'iPhone affiche le message sans exécuter le code de l'app.
 
 *Amendé le 2026-11-30 (conception du lot 4)* : les messages des modes, du micro et du destinataire réactivé prennent leur forme définitive, validée par l'auteur. « Destinataire réactivé » est un ajout : un téléphone remis parmi les destinataires en est prévenu, comme un téléphone retiré (F-35).
+
+*Amendé le 2026-12-29 (lot 10)* : la ligne « Panne relancée » est remplacée par les messages des pannes de la détection, de l'envoi et de la caméra (textes provisoires, lot 12, tableau de `docs/features/surveillance.md`). Tant que l'heure du Pi n'est pas réglée, aucun texte ne porte d'heure.
 
 | Type | Quand | Texte | Priorité | Statut |
 |---|---|---|---|---|

@@ -1,6 +1,6 @@
 # Fonction : détection des pleurs
 
-Dernière vérification : 2026-12-02 · ff85aa9
+Dernière vérification : 2026-12-02 · ff85aa9 ; parties du lot 10 : 2026-12-29 · 9ef174f
 
 ## Résumé
 
@@ -175,7 +175,7 @@ uv run python -m marmotte.detection.bench prepare telechargement.mp3 --label cry
 - **Un pleur faible mêlé à une musique douce passe** : sur le Pi, un pleur joué moins fort par un téléphone à environ 1,5 m, avec une musique douce, ne déclenche aucune alerte, en sensibilité moyenne comme forte. Limite acceptée pour la V1 (décision de l'auteur, 2026-11-26) : un haut-parleur de téléphone est bien plus faible qu'un vrai bébé. À revoir avec des essais en conditions réelles ; le banc ne contient aucun pleur mêlé à une musique.
 - **Un son continu peu au-dessus du bruit de fond s'y fond** : 6 dB au-dessus d'une musique, le modèle cesse de tourner après environ 30 s, d'où une seule alerte sur 2 minutes. Les vrais pleurs, entrecoupés de respirations, devraient l'éviter ; à vérifier avec des enregistrements réels.
 - **Mesures faites sur PC (x86)** ; le job ARM de la CI dira si le modèle se comporte pareil sur l'architecture du Pi.
-- **Le micro demande PortAudio** : `sounddevice` n'est importé qu'à l'ouverture d'`AlsaSource`, pour que le reste tourne sans `libportaudio2` (CI, PC). Si le périphérique ALSA se bloque, la lecture attend sans fin et la santé du micro ne bouge plus ; la surveillance des services viendra plus tard.
+- **Le micro demande PortAudio** : `sounddevice` n'est importé qu'à l'ouverture d'`AlsaSource`, pour que le reste tourne sans `libportaudio2` (CI, PC). Si le périphérique ALSA se bloque, la lecture attend sans fin : depuis le lot 10, chaque pas de son est un signe de vie, et systemd relance après 15 s sans lui le service `marmotte-detection` (`docs/features/surveillance.md`). Une détection arrêtée ou instable est notifiée. Lancée à la main, elle n'a pas ce chien de garde.
 - **Les alertes passent par la file des notifications** (lot 3) : sans `--print`, la détection a besoin du `.env` et de la base, et attend jusqu'à 15 s à l'arrêt que ses alertes soient envoyées. Voir `docs/features/notifications.md`.
 - **La détection n'alerte qu'en Sieste, et le mode vient du web** (lot 4) : après un redémarrage, tant que le web n'a pas fait le démarrage, elle écoute en `starting` (aucune alerte) jusqu'au repli de 2 min 30, qui la remet seule en Sieste si une Sieste était en service. Un test du micro avec un bruit lancé dans les premières dizaines de secondes d'écoute peut échouer : le bruit de fond n'est pas encore descendu (voir `docs/features/modes-et-etat.md`).
 

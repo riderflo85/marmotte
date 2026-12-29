@@ -1,6 +1,6 @@
 # Fonction : l'app des parents (PWA)
 
-Dernière vérification : 2026-12-10 · 8c78492 ; parties de l'appairage : 2026-12-24 · b5a7d2c
+Dernière vérification : 2026-12-10 · 8c78492 ; parties de l'appairage : 2026-12-24 · b5a7d2c ; parties du lot 10 : 2026-12-29 · 9ef174f
 
 ## Résumé
 
@@ -13,6 +13,8 @@ Les lots 3, 4 et 5 ont construit ce qui se passe sur le babyphone (notifications
 Ce que le lot 6 ne fait pas : l'appairage, la clé d'appareil et « Ce téléphone n'est plus appairé » (lot 8), le nom du babyphone et le HTTPS durable (lot 7), la température, l'âge de la dernière image et « IA active » (lot 10), la notification que le babyphone envoie quand son live tombe en panne (F-44, lot 10), les réseaux Wi-Fi (faits au lot 9 : « Les réseaux » ci-dessous), les mises à jour (lot 11), le design, les textes et les icônes définitifs (lot 12 : tous ceux de l'app sont provisoires), le veilleur qui verrait une coupure sans app ouverte (V2, F-45). Les alertes ne dépendent jamais de l'app : elles partent du babyphone, qu'elle soit ouverte ou non.
 
 *Amendé le 2026-12-24 (lot 8)* : l'appairage, la clé d'appareil et l'écran « Cet appareil n'est plus appairé » sont faits, et l'API n'est plus ouverte à tous. L'app ne s'utilise plus sans être dans le nid : `docs/features/appairage.md`.
+
+*Amendé le 2026-12-29 (lot 10)* : la température, l'âge de la dernière image, « IA : active » et les avertissements de panne sont faits (« Pannes, température et heure » ci-dessous), et le babyphone notifie les pannes (`docs/features/surveillance.md`).
 
 Ce que l'app s'interdit :
 
@@ -55,7 +57,7 @@ flowchart TD
 
 La logique délicate vit **hors de React**, en TypeScript simple, avec ses dépendances injectées (horloge, `fetch`, `EventSource`, `RTCPeerConnection`, `navigator`, `Storage`) : c'est ce qui la rend testable avec une horloge simulée. React se contente d'afficher, en lisant ces objets avec `useSyncExternalStore` (`snapshot()` et `subscribe()`).
 
-- `src/state/` : le flux d'état (`StateStream`), les règles de l'ouverture (`OpeningController`, `openingTarget`), « en service », les décomptes, les changements venus d'ailleurs, les bornes des réglages.
+- `src/state/` : le flux d'état (`StateStream`), les règles de l'ouverture (`OpeningController`, `openingTarget`), « en service », les décomptes, les changements venus d'ailleurs, les bornes des réglages, les avertissements de panne (`failures.ts`), le suivi du redémarrage (`restart.ts`), les textes du climat (`climate.ts`).
 - `src/live/` : la session du live (`LiveSession`), la surveillance de l'image figée (`ProgressWatch`), le bouton du son, le zoom.
 - `src/connection/` : le diagnostic d'une coupure, l'alarme (`AlarmController`, son par Web Audio), le moniteur qui la nourrit chaque seconde, l'écran gardé allumé.
 - `src/device/` : l'identité de l'appareil, sa plateforme, l'offre d'installation, les notifications (permission, abonnement, enregistrement).
@@ -192,7 +194,7 @@ Un seul bouton, à trois états, dans cet ordre : 🔊 son, 🔇 coupé pour ce 
 
 - **Jour / Nuit** : « Jour » et « Nuit » (`PATCH /api/preferences`, `day_night`). La position affichée est celle de `camera.day_night` de l'état, la même qui passe l'image en gris (`filter: grayscale(1)`) ; elle revient par le flux, l'interrupteur n'écrit rien dans le cache de l'état. Le passage ne coupe pas le live.
 - **Zoom au doigt** (F-29) : de 1x à 4x, au pincement (le point sous les doigts y reste), déplacement de l'image agrandie sans jamais découvrir le fond, double toucher (deux touchers à moins de `DOUBLE_TAP_MS`, 300 ms) pour revenir à 1x, `touch-action: none` sur la zone pour que la page ne zoome pas. Le zoom revient à 1x quand la taille de la zone change (une rotation) et à chaque flux neuf. Seule la vidéo est agrandie : le titre, les messages et les boutons restent en place, et un doigt posé sur un bouton est le sien.
-- **Sur l'image** : le mode et son compte à rebours, le message de coupure (« Connexion au live… » à l'ouverture, « Caméra indisponible, son seul »), « Toucher pour le son ».
+- **Sur l'image** : le mode et son compte à rebours, le message de coupure (« Connexion au live… » à l'ouverture, « Caméra indisponible, son seul »), « Toucher pour le son », et depuis le lot 10 la température, la panne la plus grave et « Redémarrer le babyphone » (« Pannes, température et heure »).
 
 ### Diagnostic d'une coupure
 
@@ -202,10 +204,10 @@ Une seule cause est affichée, la première qui s'applique (`diagnose`) :
 |---|---|---|
 | Cet appareil | `navigator.onLine` faux | « Cet appareil n'a plus de réseau. » ; « Vérifie son Wi-Fi. » |
 | Le babyphone | flux silencieux depuis 20 s, ou jamais joint depuis l'ouverture et la lecture de l'état a échoué (un 502 ou un 504 de nginx compte comme l'échec : le web est arrêté) | « Le babyphone ne répond pas. » ; « Es-tu sur le même Wi-Fi que lui ? Est-il branché ? » |
-| Le live | flux vivant, live qui ne vient pas | « Le live est en panne sur le babyphone, nouvel essai… » ; « Les alertes continuent. » |
+| Le live | flux vivant, live qui ne vient pas | « Le live est en panne sur le babyphone, nouvel essai… » ; « Les alertes continuent. » en Sieste |
 | L'image | flux vivant, image qui s'est arrêtée | « Image figée, reconnexion… » |
 
-L'app ne sait pas distinguer un appareil sur un autre réseau d'un babyphone éteint (F-30, F-43) : le message pose les deux questions. Les messages s'affichent sous l'en-tête, sur tous les écrans ; quand un live est à l'écran, c'est lui qui les écrit sur son image, et les bandeaux ne les répètent pas. Un live qui ne vient pas depuis `DURABLE_CUT_MS` (2 min), alors que le babyphone répond et que l'appareil a du réseau, donne l'avertissement fort « Le live ne revient pas. Les alertes continuent. », **sans son** ; les deux autres causes gardent leur message aussi longtemps qu'elles durent. Au plus 20 s de silence et un tour de vérification de 1 s : le message arrive en moins de 30 s (F-43).
+L'app ne sait pas distinguer un appareil sur un autre réseau d'un babyphone éteint (F-30, F-43) : le message pose les deux questions. Les messages s'affichent sous l'en-tête, sur tous les écrans ; quand un live est à l'écran, c'est lui qui les écrit sur son image, et les bandeaux ne les répètent pas. Un live qui ne vient pas depuis `DURABLE_CUT_MS` (2 min), alors que le babyphone répond et que l'appareil a du réseau, donne l'avertissement fort « Le live ne revient pas. », avec « Les alertes continuent. » en Sieste, **sans son** ; les deux autres causes gardent leur message aussi longtemps qu'elles durent. « Les alertes continuent. » ne s'affiche que pendant une Sieste, avec un destinataire joignable, sur un état à jour et sans rien qui coupe les alertes (`alertsGoOn`, `src/state/failures.ts`). Au plus 20 s de silence et un tour de vérification de 1 s : le message arrive en moins de 30 s (F-43).
 
 À l'ouverture sans réponse (l'app lancée en 4G, adresse du réseau local qui ne répond jamais), l'écran existe aussitôt avec son en-tête et sa navigation, dit « Connexion au babyphone… », puis, au bout de 8 s, « Le babyphone ne répond pas » et « L'état du babyphone n'est pas connu ».
 
@@ -256,15 +258,24 @@ Trois étapes, avec le paramètre `?step=` : chaque pas ajoute une entrée à l'
 ### État (`/`)
 
 - **Le mode en grand** : « Démarrage… encore 1 min 30 », « Mise en place », « Sieste dans 25 s », « Sieste », « Surveillance silencieuse », « Maintenance », décomptés par l'app entre deux messages.
-- **Indicateurs** du micro (ok, en panne, inconnu), de la caméra (ok, en panne, **en veille**, inconnue : une veille n'est pas une panne, F-31) et du réseau du babyphone.
+- **Indicateurs** du micro (ok, en panne, inconnu), de l'IA (active, arrêtée, inconnue), de la caméra (ok, en panne, **en veille**, inconnue : une veille n'est pas une panne, F-31 ; « Dernière image il y a … » quand l'image n'arrive plus) et du réseau du babyphone (ok, en panne, inconnu, **sans internet**).
 - **Micro en panne** (F-59) : « Les alertes ne peuvent pas partir » et « Refaire le test », qui ouvre le test sur place jusqu'à « Fermer le test ».
-- **Caméra en panne** (F-60) : « Caméra en panne », « Les alertes continuent. » et « J'ai compris » (`POST /api/camera/accept-failure`). Acceptée, la panne devient le petit indicateur ; l'état revient par le flux.
+- **Caméra en panne** (F-60) : « Caméra en panne », « Les alertes continuent. » (en Sieste seulement) et « J'ai compris » (`POST /api/camera/accept-failure`). Acceptée, la panne devient le petit indicateur ; l'état revient par le flux.
 - **Aucun destinataire valide** (F-37) : la grosse alerte « Aucun appareil ne recevra les alertes », avec « Voir les appareils ». Elle se calcule avec `recipients` : aucun n'a à la fois `receives_alerts` et `subscription_valid`.
 - **Certificat en retard** (lot 7) : un avertissement, moins fort que « Aucun appareil ne recevra les alertes » (le live et les alertes marchent encore aujourd'hui), dans la même zone d'alertes de l'écran d'état (`aria-label="Certificat"`), « Le certificat du babyphone expire dans N jours. Laisse-le branché sur un réseau qui a internet. » (« dans 1 jour », « aujourd'hui » à 0). Il suit `certificate.renewal_late` de l'état, que le back décide (voir `docs/features/nom-et-https.md`) : l'app affiche, elle ne calcule rien. Un certificat expiré (`expires_in_days` à 0) montre le même avertissement (« expire aujourd'hui »), mais ce cas n'est normalement pas atteignable : le navigateur refuse le certificat expiré, l'app n'a plus d'état à afficher et seule la notification le dit ; il ne se voit que dans une page déjà ouverte ou si l'avertissement du navigateur est passé outre.
 - **Actions** selon le mode : « Voir le live » (pas sur grand écran, dont le volet a son bouton), « Mise en place » (hors service), « Lancer la Surveillance » (en Sieste ou pendant le compte à rebours), « Lancer la Sieste » (en Surveillance : `POST /api/modes/sieste` sans durée, le babyphone prend celle qui est réglée), « Terminer la sieste » ou « Terminer la surveillance » selon `service`, dès que le babyphone est en service, démarrage compris. Un bouton refusé est grisé, avec le texte de son premier motif, lu avec lui par un lecteur d'écran.
 - **Confirmation de « Terminer »** : une fenêtre `<dialog>` modale, « Terminer la sieste ? » avec « Plus aucune alerte ne partira. » (« Terminer la surveillance ? » seul pour la Surveillance), « Annuler » en premier et au focus. Une fenêtre ouverte alors que le service a fini ailleurs se ferme d'elle-même : on ne confirme pas la fin d'autre chose. Elle se ferme aussi quand l'alarme se met à sonner (rien n'est envoyé) : une fenêtre modale rend le reste de la page inerte, « Arrêter l'alarme » compris ; le parent arrête l'alarme, puis redemande.
 - **Changement venu d'ailleurs** (D113) : un bandeau « Sieste lancée », « Surveillance lancée », « Sieste terminée » ou « Surveillance terminée », avec « Fermer », **sans changer d'écran**. Il suit le `service`, pas le `mode` : la fin d'un compte à rebours ou un redémarrage en pleine Sieste ne sont pas des nouvelles pour un parent. Un changement est celui de l'appareil quand il suit de moins de `OWN_ACTION_MS` (5 s) une requête qu'il a envoyée ; la requête est notée à son départ, pas à sa réponse, et le changement est daté de la réception de l'état (le flux peut apporter le nouvel état avant la réponse). Le premier état de l'app n'est pas un changement.
 - Sans aucun état : « Connexion au babyphone… », ou « L'état du babyphone n'est pas connu. » si rien n'est venu.
+
+### Pannes, température et heure (lot 10)
+
+Le babyphone juge et l'app affiche. Les règles des pannes, les textes et les réponses de `POST /api/reboot` : `docs/features/surveillance.md` ; les seuils des couleurs et la correction : `docs/features/temperature.md`.
+
+- **Avertissements** (`failureWarnings`, `src/state/failures.ts`) : du plus grave au moins grave, un au plus par partie (micro, détection, internet, envoi). L'écran d'état les montre tous, celui du micro avec « Refaire le test » ; le live (`FailureWarning`) seulement le premier, et aucun quand le babyphone ne répond plus. Sans internet : « Aucune alerte ne peut partir » / « Le babyphone n'a pas internet. ».
+- **Redémarrage** (`RebootButton`) : « Redémarrer le babyphone » quand le babyphone le permet (`reboot_allowed`), sur l'écran d'état et, sur un téléphone, sur le live. Après confirmation, « Le babyphone redémarre… » jusqu'à ce que le mode passe à `starting`, qu'un état arrive après une coupure du flux, ou au bout de 3 min (`followRestart`, `src/state/restart.ts`). La fenêtre se ferme quand l'alarme sonne.
+- **Température et humidité** (`ClimateLine`) : sur l'écran d'état avec « mesuré à 14:32 », ou « Capteur indisponible » ; sur le live sans l'heure, et rien sans mesure.
+- **Aussi sur l'écran d'état** : la dernière panne réparée (« Détection relancée à 14:10 »), « Le babyphone n'est pas encore à l'heure », « Babyphone : 52 °C » ou l'avertissement « Le babyphone chauffe trop ».
 
 ### Les réseaux (lot 9)
 
@@ -292,7 +303,7 @@ Les droits : `docs/features/appairage.md`.
 
 ### Réglages (`/settings`)
 
-- **Babyphone** (`GET` et `PATCH /api/preferences`, chaque réglage s'enregistre seul) : sensibilité (basse, moyenne, haute), pause anti-rafale (30 à 600 s), durée du compte à rebours (5 à 300 s) et caméra à la demande. Les durées sont vérifiées avant l'envoi (entier, bornes). Un réglage qu'on ne peut pas lire est dit, avec « Réessayer ». La correction de température attend le lot 10.
+- **Babyphone** (`GET` et `PATCH /api/preferences`, chaque réglage s'enregistre seul) : sensibilité (basse, moyenne, haute), pause anti-rafale (30 à 600 s), durée du compte à rebours (5 à 300 s), caméra à la demande et, depuis le lot 10, « Correction de la température (en °C) » (−5 à +5, une décimale, virgule ou point) à côté de la température affichée. Les durées sont vérifiées avant l'envoi (entier, bornes). Un réglage qu'on ne peut pas lire est dit, avec « Réessayer ».
 - **Le nid** (super admin seulement) : son nom, et le code de sécurité (l'ancien est demandé).
 - **Cet appareil** : son nom (`PATCH /api/phones/{id}`, gardé sur l'appareil après la réponse), « Installer l'app » quand le navigateur le propose, et les notifications (activer, état, « Envoyer un test »).
 - **Version** : `version` de l'état.
@@ -397,7 +408,7 @@ cd frontend && nvm use && npm run dev    # Vite sur le port 5173 : il relaie /ap
 cd backend && uv run python -m marmotte.detection --wav .data/essai/bruit.wav --loop --realtime   # micro ok
 ```
 
-`npm run dev` n'a **pas de service worker** (un cache cacherait les changements) : les notifications n'y marchent pas (« Activer » répond « Le navigateur n'a pas répondu » au bout de 8 s). Pour essayer l'app construite, le service worker et les notifications : `cd frontend && npm run build`, puis `npm run preview` (Vite, port 4173, qui relaie `/api` vers `just web` et sert les mêmes en-têtes que nginx, `Content-Security-Policy` comprise) ; `localhost` est un contexte sécurisé. `MARMOTTE_APP_URL=http://localhost:4173` dans `backend/.env`, pour qu'une notification touchée ouvre l'app (les pages `/push-test/` et `/live-test/` restent sur le port 8000, servies par Django). Les parcours à la main sont dans `docs/runbooks/tester-l-app.md`.
+`npm run dev` n'a **pas de service worker** (un cache cacherait les changements) : les notifications n'y marchent pas (« Activer » répond « Le navigateur n'a pas répondu » au bout de 8 s). Pour essayer l'app construite, le service worker et les notifications : `cd frontend && npm run build`, puis `npm run preview` (Vite, port 4173, qui relaie `/api` vers `just web` et sert les mêmes en-têtes que nginx, `Content-Security-Policy` comprise) ; `localhost` est un contexte sécurisé. `MARMOTTE_APP_URL=http://localhost:4173` dans `backend/.env`, avec `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`, pour qu'une notification touchée ouvre l'app (les pages `/push-test/` et `/live-test/` restent sur le port 8000, servies par Django). Les parcours à la main sont dans `docs/runbooks/tester-l-app.md`.
 
 **Régénérer le client** après un changement de l'API du back ou de sa version : `just api`, puis commiter `frontend/openapi.json` et `frontend/src/api/generated/` avec le changement.
 
@@ -413,7 +424,7 @@ cd backend && uv run python -m marmotte.detection --wav .data/essai/bruit.wav --
 - **Edge et Brave** : l'adresse d'abonnement d'Edge (Windows) est refusée par le back, qui n'accepte que celles d'Apple, de Google et de Mozilla ; l'app le dit (« Ce navigateur ne peut pas recevoir les notifications de Marmotte ; utilise Chrome, Firefox ou Safari »). Brave a besoin de « Utiliser les services Google pour la messagerie Push » (`brave://settings/privacy`) : sans lui, `subscribe()` échoue et l'app répond que le navigateur ne sait pas s'abonner (entrée 26 du backlog). Brave sur iPhone ne sait pas installer une app web : l'installation passe par Safari.
 - **`/push-test/`** (*amendé le 2026-12-24, lot 8*) : sur iPhone, c'est une app à part, jamais appairée, elle n'y marche plus. Sur PC, un appareil n'a qu'un abonnement : celui de la page remplace celui de l'app, que l'app rétablit à sa prochaine ouverture. La notification de test ouvre l'app (`/`).
 - **Arrière-plan** : app cachée ou écran verrouillé, ni message ni alarme (F-45, V2).
-- **Le bandeau « venu d'ailleurs » ne suit que le `service`** : un redémarrage du babyphone ou un micro qui tombe, faits ailleurs, ne donnent pas de bandeau ; l'écran d'état les montre.
+- **Le bandeau « venu d'ailleurs » ne suit que le `service`** : un redémarrage du babyphone ou un micro qui tombe, faits ailleurs, ne donnent pas de bandeau ; l'écran d'état les montre, et le live avertit d'un micro en panne (lot 10).
 - **Une autorisation retirée dans le navigateur**, app ouverte, ne fait pas revenir le rappel des notifications avant la prochaine ouverture.
 - **Alerte et live indépendants** : une panne du live, de l'app ou du réseau de l'appareil ne touche jamais la détection ni l'envoi des alertes.
 - **hey-api est en 0.x** : la version est figée, et chaque proposition de Dependabot passe par la CI ; une montée peut demander de retoucher `openapi-ts.config.ts`.
@@ -435,6 +446,7 @@ just lint && just test              # tout, back et front
   - `reuseExistingServer: false` : le serveur de l'app construite (`npm run preview`, port 4173) est lancé par Playwright, jamais un serveur déjà lancé à la main (son proxy enverrait `/api` au vrai back) ; un port occupé arrête le run avec un message clair. `MARMOTTE_E2E=1` coupe le proxy `/api` de `vite preview` pour le seul run de Playwright.
   - **WebKit demande des bibliothèques système** : une fois, `cd frontend && sudo npx playwright install-deps webkit` (ou `sudo apt-get install libmanette-0.2-0`), après `npx playwright install chromium webkit`. Sans elles, seuls les parcours Chromium tournent.
 - **CI** : le job du back exporte le schéma et échoue s'il diffère de `frontend/openapi.json` ; le job du front régénère le client et échoue s'il diffère (un fichier généré non suivi aussi), puis lint, types, format, Vitest, construction, contrôle de `routeTree.gen.ts`, et les parcours Playwright (navigateurs en cache, clé : la version de Playwright ; rapport gardé seulement sur un échec). *Amendé le 2026-12-24 (lot 8)* : `e2e/pairing.spec.ts` ajoute les parcours d'appairage (créer, rejoindre, code faux, retrait pendant le live sans alarme, invitation, retrait en fin de liste).
+  *Amendé le 2026-12-29 (lot 10)* : `e2e/failures.spec.ts` suit une panne de la détection jusqu'au redémarrage (avertissement, bouton, confirmation, « Le babyphone redémarre… », retour).
 - **À la main, sur les appareils** : le vrai live, les vraies notifications, le service worker, le zoom et l'alarme avec le bouton silencieux (`docs/runbooks/tester-l-app.md`). Le parcours sur le PC (Brave) a été essayé par l'auteur le 2026-12-09 : service worker et manifeste, notifications simulées et vraies, ouverture, mise en place, Sieste, « Terminer », bandeau d'un changement venu d'ailleurs, coupures, live (Jour / Nuit, son, disposition, reprise après un arrêt de go2rtc). Le zoom au doigt, Téléphones et Réglages n'ont pas d'essai à la main enregistré. Le livrable sur le Pi, l'iPhone et l'iPad reste à faire. *Amendé le 2026-12-25* : fait en partie le 2026-12-12 ; l'alarme avec le bouton silencieux a été essayée le 2026-12-25 (`docs/plans/resultats-tests-prealables.md`, sections « Lot 6 » et « Lot 8 »).
 
 ## Fichiers clés
@@ -445,12 +457,12 @@ just lint && just test              # tout, back et front
 | `frontend/src/sw.ts` | Le service worker : cache, `push`, `notificationclick` |
 | `frontend/src/api/client.ts`, `refusals.ts`, `failureText.ts` | Configuration du client généré, textes des refus |
 | `frontend/src/api/generated/` | Sortie de hey-api (versionnée, jamais retouchée) |
-| `frontend/src/state/` | Flux d'état, ouverture, « en service », décomptes, changements venus d'ailleurs, bornes des réglages |
+| `frontend/src/state/` | Flux d'état, ouverture, « en service », décomptes, changements venus d'ailleurs, bornes des réglages, pannes, redémarrage, climat |
 | `frontend/src/live/` | Session du live, image figée, son, zoom |
 | `frontend/src/connection/` | Diagnostic, alarme, moniteur, Web Audio, écran allumé |
 | `frontend/src/device/` | Identité, plateforme, installation, notifications, partage, étapes du premier lancement |
 | `frontend/src/pwa/` | Mise à jour du service worker, lecture d'un push |
-| `frontend/src/components/` | Les écrans (`StatusScreen`, `LiveView`, `SetupFlow`, `PhonesScreen`, `SettingsScreen`, `WelcomeFlow`, `UnpairedScreen`), `pairing/`, `nest/`, `Banners`, `WatchLayout`, `RouteProblems` (adresse inconnue, erreur) |
+| `frontend/src/components/` | Les écrans (`StatusScreen`, `LiveView`, `SetupFlow`, `PhonesScreen`, `SettingsScreen`, `WelcomeFlow`, `UnpairedScreen`), `ClimateLine`, `FailureWarning`, `RebootButton`, `pairing/`, `nest/`, `Banners`, `WatchLayout`, `RouteProblems` (adresse inconnue, erreur) |
 | `frontend/src/routes/`, `routeTree.gen.ts` | Une route par fichier, et l'arbre généré (versionné) |
 | `frontend/src/test/` | Les faux (API, `EventSource`, `RTCPeerConnection`, page, push) des tests |
 | `frontend/src/styles/` | Variables et styles communs (provisoires) |
@@ -468,4 +480,4 @@ just lint && just test              # tout, back et front
 - Issue #8 (lot 6) ; plan : `docs/plans/2026-12-08-lot-6-app-socle.md`, conception : `docs/plans/2026-12-08-lot-6-app-socle-design.md`.
 - Décisions et propositions : D112 à D121, P56, P57, P60, P73 ; exigences F-04, F-07, F-25, F-29, F-30, F-32 à F-37, F-43, F-56 à F-60.
 - Lot 7 (nom et HTTPS) : issue #9, `docs/features/nom-et-https.md`.
-- Voir aussi : `docs/features/appairage.md`, `docs/runbooks/tester-l-app.md`, `docs/features/live.md` (les règles du client du live), `docs/features/notifications.md`, `docs/features/modes-et-etat.md` (le flux d'état, les modes), `docs/technique/choix-techniques-et-architecture.md` (§ 9.2, § 13), `docs/fonctionnel/specs-fonctionnelles.md`, `frontend/README.md`.
+- Voir aussi : `docs/features/appairage.md`, `docs/features/surveillance.md`, `docs/features/temperature.md`, `docs/runbooks/tester-l-app.md`, `docs/features/live.md` (les règles du client du live), `docs/features/notifications.md`, `docs/features/modes-et-etat.md` (le flux d'état, les modes), `docs/technique/choix-techniques-et-architecture.md` (§ 9.2, § 13), `docs/fonctionnel/specs-fonctionnelles.md`, `frontend/README.md`.

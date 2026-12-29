@@ -1,3 +1,4 @@
+import json
 import logging
 import threading
 import time
@@ -5,6 +6,7 @@ from collections.abc import Callable
 from collections.abc import Iterator
 from datetime import UTC
 from datetime import datetime
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -141,6 +143,21 @@ class TestLastResort:
         assert IPHONE not in caplog.text
         assert ANDROID not in caplog.text
         assert sink.tracked == frozenset()
+
+    def test_last_resort_without_time(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """An alert sent from memory while the clock is not set holds no time."""
+        # GIVEN: the folder of systemd-timesyncd, without the file of a synchronisation.
+        monkeypatch.setattr("marmotte.common.clock_sync.TIMESYNC_DIR", tmp_path)
+        make_phone("iPhone", endpoint=IPHONE)
+        sender = FakePushSender()
+        last_resort = _last_resort(sender, [0.0])
+        last_resort.refresh_if_due()
+        # WHEN
+        last_resort.send(_event())
+        # THEN
+        [(_target, message)] = sender.sent
+        body = json.loads(message.payload)["notification"]["body"]
+        assert body == "L'heure du babyphone n'est pas encore réglée"
 
     def test_sends_nothing_and_says_so_without_a_copy(self, caplog: pytest.LogCaptureFixture) -> None:
         """Before the first copy there is nobody to send to: the critical line says 0 subscriptions."""

@@ -109,6 +109,11 @@
   font-size: var(--text-sm);
 }
 
+/* A value of a state that the app no longer hears of: greyed, as on the state screen. */
+.current[data-stale="true"] {
+  opacity: 0.55;
+}
+
 /* What the parent typed that the babyphone would refuse. */
 .problem {
   color: var(--color-danger);

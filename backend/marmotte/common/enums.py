@@ -69,6 +69,17 @@ class NotificationKind(StrEnum):
     MIC_FAILED = "mic_failed"
     MIC_RESTORED = "mic_restored"
     MIC_RESTORED_SILENT = "mic_restored_silent"
+    DETECTION_FAILED = "detection_failed"
+    DETECTION_UNSTABLE = "detection_unstable"
+    DETECTION_RESTORED = "detection_restored"
+    DETECTION_RESTORED_SILENT = "detection_restored_silent"
+    SENDING_FAILED = "sending_failed"
+    SENDING_FAILED_NO_ALERTS = "sending_failed_no_alerts"
+    SENDING_RESTORED = "sending_restored"
+    SENDING_RESTORED_ONLY = "sending_restored_only"
+    CAMERA_FAILED = "camera_failed"
+    CAMERA_UNSTABLE = "camera_unstable"
+    CAMERA_RESTORED = "camera_restored"
     RECIPIENT_ADDED = "recipient_added"
     CERTIFICATE_LATE = "certificate_late"
     CERTIFICATE_EXPIRED = "certificate_expired"
@@ -97,7 +108,7 @@ class WifiBand(StrEnum):
 
 
 class ComponentStatus(StrEnum):
-    """State of a part of the babyphone that the web service cannot see for itself (camera, network)."""
+    """State of a part of the babyphone as the web service sees it (detection, sending, network)."""
 
     OK = "ok"
     FAILED = "failed"
@@ -132,6 +143,31 @@ class MicTestState(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class ClimateLevel(StrEnum):
+    """Colour of a temperature or of a humidity of the room."""
+
+    GREEN = "green"
+    YELLOW = "yellow"
+    ORANGE = "orange"
+
+
+class WatchedPart(StrEnum):
+    """Part of the babyphone whose failures the web service watches, and tells the parents."""
+
+    DETECTION = "detection"
+    SENDING = "sending"
+    CAMERA = "camera"
+    MIC = "mic"
+
+
+class FailureNotice(StrEnum):
+    """What is said of the failures of a watched part; as an announcement, ``none`` says that it works again."""
+
+    NONE = "none"
+    FAILED = "failed"
+    UNSTABLE = "unstable"
+
+
 class RefusalCode(StrEnum):
     """Why an action asked by the parents is refused (the API answers with it, the app shows a text for it)."""
 
@@ -147,6 +183,8 @@ class RefusalCode(StrEnum):
     DETECTION_UNAVAILABLE = "detection_unavailable"
     DETECTION_STARTING = "detection_starting"
     CAMERA_NOT_FAILED = "camera_not_failed"
+    REBOOT_NOT_NEEDED = "reboot_not_needed"
+    REBOOT_UNAVAILABLE = "reboot_unavailable"
     LIVE_UNAVAILABLE = "live_unavailable"
     NOT_PAIRED = "not_paired"
     CROSS_SITE = "cross_site"

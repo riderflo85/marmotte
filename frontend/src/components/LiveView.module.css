@@ -48,6 +48,32 @@
   pointer-events: none;
 }
 
+/* The mode and the climate, then the failure and its restart. */
+.heading,
+.failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.failure:empty {
+  display: none;
+}
+
+/* A phone turned sideways is low: side by side, so that the image stays seen under them. The warning and the restart
+   never go one under the other: their texts wrap instead. */
+@media (orientation: landscape) and (max-height: 599px) {
+  .heading {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+
+  .failure {
+    flex-direction: row;
+  }
+}
+
 .mode {
   align-self: flex-start;
   margin: 0;

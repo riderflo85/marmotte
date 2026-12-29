@@ -54,8 +54,13 @@ export function diagnose(input: {
 /** What a screen writes about a cut: a title, and a detail under it (empty when there is nothing to add). */
 export type ProblemMessage = { title: string; detail: string };
 
+/** What is said of the alerts when the live alone is cut; nothing unless they go on (`alertsGoOn`). */
+function alertsDetail(alertsGoOn: boolean): string {
+  return alertsGoOn ? "Les alertes continuent." : "";
+}
+
 /** The texts of a cause (provisional: the final texts come at lot 12). */
-export function problemMessage(problem: Problem): ProblemMessage {
+export function problemMessage(problem: Problem, alertsGoOn: boolean): ProblemMessage {
   switch (problem) {
     case "device-offline":
       return { title: "Cet appareil n'a plus de réseau.", detail: "Vérifie son Wi-Fi." };
@@ -63,7 +68,7 @@ export function problemMessage(problem: Problem): ProblemMessage {
       // The app cannot tell a device on another network from a babyphone that is off (F-30, F-43): it asks both.
       return { title: "Le babyphone ne répond pas.", detail: "Es-tu sur le même Wi-Fi que lui ? Est-il branché ?" };
     case "live-broken":
-      return { title: "Le live est en panne sur le babyphone, nouvel essai…", detail: "Les alertes continuent." };
+      return { title: "Le live est en panne sur le babyphone, nouvel essai…", detail: alertsDetail(alertsGoOn) };
     case "image-frozen":
       return { title: "Image figée, reconnexion…", detail: "" };
   }
@@ -73,10 +78,9 @@ export function problemMessage(problem: Problem): ProblemMessage {
  * The strong warning of a live that does not come back, shown once the cut is durable (`isDurableCut`) while the stream
  * is alive: the alerts do not depend on the live. It makes no sound.
  */
-export const durableCutMessage: ProblemMessage = {
-  title: "Le live ne revient pas.",
-  detail: "Les alertes continuent.",
-};
+export function durableCutMessage(alertsGoOn: boolean): ProblemMessage {
+  return { title: "Le live ne revient pas.", detail: alertsDetail(alertsGoOn) };
+}
 
 /** The message of the alarm, which rings when the babyphone has said nothing for `DURABLE_CUT_MS` ("2 min"). */
 export const ALARM_MESSAGE = `Le babyphone ne répond plus depuis ${formatDuration(DURABLE_CUT_MS / 1000)}.`;

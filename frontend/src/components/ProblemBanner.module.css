@@ -23,3 +23,8 @@
   margin: 0;
   font-size: var(--text-sm);
 }
+
+/* A warning of a state that may be an old one (`FailureWarning`): greyed, as the title of the live. */
+.banner[data-stale="true"] {
+  opacity: 0.55;
+}

@@ -428,6 +428,16 @@ export async function installFakeBabyphone(page: Page, scenario: Scenario): Prom
         case "POST /api/modes/end":
           state = { ...state, mode: "setup", service: "none", countdown_remaining_s: null };
           return reply<PostEndResponse>(route, state);
+        // As the babyphone: 202 with no body when a restart may repair something. The journey drives what follows.
+        case "POST /api/reboot":
+          if (!state.reboot_allowed) {
+            return reply<ErrorOut>(
+              route,
+              { code: "reboot_not_needed", detail: "The babyphone cannot be restarted now." },
+              409,
+            );
+          }
+          return route.fulfill({ status: 202 });
         case "POST /api/mic-test":
           state = { ...state, mic_test: { state: "running", remaining_s: 5 } };
           return reply<PostMicTestResponse>(route, state, 202);

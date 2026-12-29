@@ -22,10 +22,11 @@ UNFINISHED_STATUSES = (DeliveryStatus.PENDING, DeliveryStatus.SENDING)
 
 
 class Claimant(models.TextChoices):
-    """Program that sends a delivery: the notifications service, or the safety net of the detection."""
+    """Program that sends a delivery: the notifications service, the safety net of the detection, or the web."""
 
     SERVICE = "service"
     DETECTION = "detection"
+    WEB = "web"
 
 
 class Delivery(models.Model):

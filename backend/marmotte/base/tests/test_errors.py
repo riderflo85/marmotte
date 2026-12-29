@@ -9,8 +9,9 @@ UNAVAILABLE_CODES = (
     RefusalCode.DETECTION_STARTING,
     RefusalCode.LIVE_UNAVAILABLE,
     RefusalCode.NETWORK_UNAVAILABLE,
+    RefusalCode.REBOOT_UNAVAILABLE,
 )
-"""The refusals that answer 503: the network, the detection or go2rtc does not answer (yet)."""
+"""The refusals that answer 503: the network, the detection, go2rtc or systemd does not answer (yet)."""
 OWN_STATUS_CODES = (
     RefusalCode.NOT_PAIRED,
     RefusalCode.CROSS_SITE,
@@ -52,6 +53,11 @@ class TestRefusalStatus:
         """A missing key, a refused caller and too many tries have their own statuses."""
         # WHEN / THEN
         assert refusal_status(ActionRefused(code, "refused")) == status
+
+    def test_unavailable_reboot_is_503(self) -> None:
+        """A systemd that does not accept the reboot is a service that does not answer: 503."""
+        # WHEN / THEN
+        assert refusal_status(ActionRefused(RefusalCode.REBOOT_UNAVAILABLE, "systemd did not accept")) == 503
 
     def test_missing_detection_is_503(self) -> None:
         """A detection that is not running is a service that does not answer: 503."""

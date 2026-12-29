@@ -700,3 +700,56 @@ Avec le code du lot sur le Pi, et un réseau local en IPv4 seul, dont on ne pouv
 - **Pas vu** : le Pi qui rejoint le partage tout seul après ce geste.
 
 **Jamais essayés** : points 3 et 4 ; du point 5, l'heure de Sieste sur un partage ; du point 8, la page de configuration sans réseau connu après la panne, et le Pi rallumé sans câble avec un réseau connu après une nuit au câble ; la suite du point 9 ; le relais du 5 GHz vers toutes bandes (seul le départ en 5 GHz est vu) ; la page sur un réseau sans internet ; une connexion abandonnée ; un réseau WPA3 seul ; un nom de réseau non UTF-8 ; Android.
+
+## Lot 10 : capteur et surveillance (essais à la main sur le Pi)
+
+Fait par l'auteur le 28 décembre 2026, d'après la tâche 1 du plan `docs/plans/2026-12-28-lot-10-capteur-surveillance.md` et le runbook `docs/runbooks/brancher-le-capteur.md`. Matériel : le Pi 4 de dev (noyau 6.18.60, caméra `ov5647`, micro INMP441, ventilateurs débranchés), un SHT31-D, le Pi en Wi-Fi 2,4 GHz sur un partage de connexion.
+
+| # | Question | Résultat |
+|---|---|---|
+| 1 | Le capteur donne-t-il des valeurs plausibles ? | **Oui**, à l'adresse 0x44, dès le premier démarrage : 24,3 °C et 54 %. 900 lectures à une par seconde, sans erreur. Un souffle : 55 → 77 % en 10 s, revenu en 20 s. **Pas comparé à un thermomètre.** |
+| 2 | Débranché puis rebranché à chaud, la lecture revient-elle ? | **Oui, seule.** Mais dans ces deux essais, le pilote **n'a rendu aucune erreur**, seulement des valeurs impossibles. Fil VIN retiré : une seule lecture fausse (−45 °C, humidité plausible), sans doute parce que SDA et SCL l'alimentent encore. Ligne SDA coupée 4 s par logiciel (`pinctrl set 2 ip pu`) : −45 °C et 0 % à chaque lecture, juste dès le retour. Un fil SDA vraiment débranché donnerait plutôt une erreur d'entrée-sortie (déduit, non essayé) |
+| 3 | La température de la puce se lit-elle sans `sudo` ? | **Oui** : `/sys/class/thermal/thermal_zone0/temp` (type `cpu-thermal`), à 0,1 °C de `vcgencmd measure_temp`, cinq fois. 34 °C à l'allumage, 48 °C au plus pendant les essais |
+| 4 | Combien de temps met chaque programme à démarrer ? | Pi froid, **deux** démarrages : détection 9,5 et 9,9 s, web 5,2 et 5,3 s, notifications 4,4 et 4,5 s. Pi chaud, trois relances : 5,4 s, 4,0 s et 2,4 s au plus. Une panne s'annonce donc après **40 s** (27 + 9,9, arrondi au-dessus) |
+| 5 | Un `rpicam-vid` suspendu est-il remplacé ? | **Oui** : par `POST /api/exit`, 5 fois sur 5, en 3,3 à 4 s ; par `systemctl restart`, 1 sur 1, en 1 s. L'essai s'est arrêté là : la nouvelle caméra s'arrêtait souvent ensuite (ci-dessous). À refaire dix fois au livrable |
+| 6 | L'utilisateur de Marmotte peut-il redémarrer le Pi par polkit, des sessions SSH ouvertes ? | **Oui** : `CanReboot` répond `challenge` sans la règle, `yes` avec `org.freedesktop.login1.reboot` et `reboot-multiple-sessions` ; le Pi a redémarré |
+| 7 | `/run/systemd/timesync/synchronized` apparaît-il à la synchronisation ? | **Oui** : le fichier est créé à la seconde de « Initial clock synchronization », 37 s après l'allumage. Vu sur un démarrage avec internet ; pas essayé sans |
+
+**Après une relance de go2rtc, la caméra s'arrêtait au bout de 2 s** : il ne restait que le son, 30 à 60 s (déjà vu au lot 7, sans explication).
+
+- **Preuve** : go2rtc relancé, `rpicam-vid` relevé toutes les 0,2 s pendant 14 s. Web arrêté : 3 fois sur 3, un seul `rpicam-vid`, stable, avec des images. Web en marche : 2 fois sur 2, `rpicam-vid` arrêté environ 1,5 s après son départ, puis le son seul.
+- **Mécanisme**, lu dans le code de go2rtc 1.9.15 : il met lui-même son préchargement une seconde après son démarrage (`internal/streams/streams.go`). Le web, qui le voit absent pendant cette seconde, envoie un `PUT /api/preload` ; go2rtc traite les deux l'un après l'autre, et le second **retire le premier** (`AddPreload`, `preload.go`), ce qui arrête la caméra.
+- **Déduit, pas observé** : le `PUT` du web pendant ces deux relances (il ne se journalise pas à ce niveau ; aux démarrages du Pi, le web a bien écrit qu'un `PUT` restait sans réponse), l'ordre des deux demandes, et pourquoi la vidéo ne revient pas (la caméra n'est sans doute pas encore libérée quand go2rtc la rouvre).
+- **Ni le Wi-Fi en 2,4 GHz ni le capteur** n'en sont la cause : ils étaient là dans les deux cas.
+- **Suite** : corrigé à la tâche 7 du plan (le web attend avant de redemander le préchargement).
+
+**Câblage relevé** : le fil L/R du micro est sur la broche **39** ; il n'avait jamais été noté.
+
+### Livrable (tâche 15, 29 décembre 2026)
+
+Fait avec l'auteur, d'après `docs/runbooks/tester-la-surveillance.md`, sur le code `63f70e7` déployé par `just deploy` puis `just prepare-pi`. Le Pi en Wi-Fi **5 GHz sur un partage de connexion** (pas de box ce jour-là), l'app installée sur un iPhone, la Sieste en cours et le live ouvert. Les heures viennent du journal du Pi et de la file des notifications.
+
+| Point | Résultat |
+|---|---|
+| Au repos | Web et notifications sans relance pendant plus de 10 min, trois services en `notify` (chien de garde 30, 15 et 15 s), `CanReboot` à `yes`, test `hardware` du capteur réussi |
+| 1. Détection tuée | De retour à l'écoute **11 s** après, aucune notification |
+| 2. Détection suspendue | Tuée par le chien de garde à **15 s**, de retour 27 s après la suspension, aucune notification, live non coupé |
+| 3. Trois pannes en 80 s | Retour en 10 s chaque fois. « Détection instable » en file 3 s après la troisième, « Détection rétablie » 10 min après le dernier retour |
+| 4. Micro impossible à ouvrir | « Détection en panne » en file **44 s** après l'arrêt. Redémarrage demandé depuis l'app : Pi injoignable **30 s**, web prêt 18 s après l'allumage, Wi-Fi rejoint seul, Sieste reprise, « Babyphone redémarré » sans heure (celle du Pi ne s'est réglée qu'à 37 s) |
+| 5. Notifications arrêtées | « Envoi des notifications en panne » en file **49 s** après, envoyée par le web. Un pleur envoyé par la détection en **3 s**, une seule fois. Service relancé : « Notifications rétablies » 1 min après |
+| 6. Web suspendu | Tué par le chien de garde à **30 s**, prêt à 38 s. L'app a retrouvé l'état seule, Sieste gardée sans nouveau compte à rebours, aucune notification |
+| 7. Caméra figée, live ouvert | go2rtc relancé par le web **15 s** après, image de retour **20 s** après, aucune notification |
+| 8. Capteur coupé (ligne SDA, `pinctrl set 2 ip pu`) | « Capteur indisponible », puis retour des valeurs ; un souffle fait bien monter l'humidité ; correction de −1 °C puis de 0 saisie sur l'iPhone |
+| go2rtc relancé dix fois, `rpicam-vid` suspendu | **10 sur 10** : une seule caméra, toujours là 15 s après, avec des images. Par l'API en 4,0 à 4,4 s, par systemd en 1,9 à 2,1 s. La caméra qui s'arrêtait au bout de 2 s (plus haut) ne se reproduit plus. « Caméra instable » est partie pendant la série, comme prévu. Ensuite, caméra passée de permanente à la demande et retour depuis l'app, aussi vite que possible (durée non relevée) : l'image est là |
+
+- **Pleur du point 5** : un fichier du banc lu sur le Pi par une seconde détection, pas le micro. Un vrai pleur, entendu par le vrai micro, a donné son alerte plus tard, le service des notifications en marche.
+- **Capteur** : 24,9 °C et 53,5 % ; toujours pas comparé à un thermomètre.
+- **Chaleur** : puce à 51 °C au plus pendant 5 min relevées, live ouvert une partie du temps. D'après l'auteur, des lives de plus d'une heure n'ont jamais atteint 80 °C (sans relevé). L'avertissement de chaleur n'a donc jamais été vu sur le Pi.
+- **Quatre messages partis au second essai**, avec 2 à 6 s de retard. Pour trois d'entre eux, le programme n'avait rien envoyé depuis au moins 5 min ; les envois faits juste après un démarrage ou un autre envoi sont passés du premier coup. Relevé une fois : échec en 52 ms, sans réponse. Sans doute une connexion gardée ouverte que le réseau avait oubliée (déduit, pas prouvé ; vu sur un partage de connexion, pas essayé sur une box).
+- **Vu une fois** : « ALSA input overflowed » deux minutes après le redémarrage, pendant une copie de fichier vers le Pi. À surveiller.
+
+**Pas encore essayé sur le Pi** :
+
+- avec une box : démarrer sans internet (point 9), la box sans internet, le câble mort, une vraie sieste sans message de panne, dix redémarrages demandés par l'app ;
+- « Caméra rétablie » (le redémarrage du point 4 est venu avant les 10 min qui suivent « Caméra instable ») et « Caméra en panne » ;
+- le pleur entendu par le vrai micro, service des notifications arrêté.

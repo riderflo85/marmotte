@@ -1,6 +1,6 @@
 # Marmotte : le front
 
-L'app des parents, installée sur l'écran d'accueil des téléphones (PWA) : React 19, TypeScript 6, Vite 8, TanStack Router et Query, client d'API généré par hey-api. Elle montre l'état du babyphone en temps réel, ouvre le live (image, son, zoom au doigt, Jour / Nuit), guide la mise en place, gère les destinataires des alertes et les réglages, reçoit les notifications et, sans nouvelles du babyphone pendant 2 minutes, sonne elle-même. `marmotte-web` la sert à la même adresse que l'API.
+L'app des parents, installée sur l'écran d'accueil des téléphones (PWA) : React 19, TypeScript 6, Vite 8, TanStack Router et Query, client d'API généré par hey-api. Elle montre l'état du babyphone en temps réel (pannes, température et humidité comprises, avec le redémarrage quand il peut réparer), ouvre le live (image, son, zoom au doigt, Jour / Nuit), guide la mise en place, gère les destinataires des alertes et les réglages, reçoit les notifications et, sans nouvelles du babyphone pendant 2 minutes, sonne elle-même. `marmotte-web` la sert à la même adresse que l'API.
 
 Fonctionnement détaillé : [`docs/features/app.md`](../docs/features/app.md). Essai sur le PC et sur les appareils : [`docs/runbooks/tester-l-app.md`](../docs/runbooks/tester-l-app.md).
 
@@ -41,7 +41,7 @@ npm run build     # produit dist/
 npm run preview   # sert dist/ sur http://localhost:4173 et relaie /api vers `just web` (à la racine du dépôt, port 8000)
 ```
 
-`just web` ne sert aucune page de l'app : sans `npm run dev` ni `npm run preview`, il n'y a pas d'app sur le PC. `npm run preview` sert les mêmes en-têtes que nginx sur le Pi (dont la `Content-Security-Policy`), et c'est son adresse que `MARMOTTE_APP_URL` doit porter dans `backend/.env` (`http://localhost:4173`) pour qu'une notification touchée y mène. `localhost` est un contexte sécurisé : le service worker y marche en `http`. Sur le Pi, il faut l'HTTPS (`docs/runbooks/tester-l-app.md`). Arrêter `npm run preview` avant `npm run e2e` : les parcours lancent le leur sur le même port.
+`just web` ne sert aucune page de l'app : sans `npm run dev` ni `npm run preview`, il n'y a pas d'app sur le PC. `npm run preview` sert les mêmes en-têtes que nginx sur le Pi (dont la `Content-Security-Policy`), et c'est son adresse que `MARMOTTE_APP_URL` doit porter dans `backend/.env` (`http://localhost:4173`), avec `MARMOTTE_VAPID_SUBJECT=https://marmotte.example`, pour qu'une notification touchée y mène. `localhost` est un contexte sécurisé : le service worker y marche en `http`. Sur le Pi, il faut l'HTTPS (`docs/runbooks/tester-l-app.md`). Arrêter `npm run preview` avant `npm run e2e` : les parcours lancent le leur sur le même port.
 
 ## Le client de l'API
 
@@ -101,7 +101,7 @@ frontend/
     router.tsx          le routeur
     sw.ts               le service worker (cache, notifications)
     api/                configuration du client généré, textes des refus ; generated/ : sortie de hey-api
-    state/              flux d'état SSE, règles de l'ouverture, « en service », décomptes
+    state/              flux d'état SSE, règles de l'ouverture, « en service », décomptes, pannes, redémarrage, climat
     live/               session du live (WebRTC), image figée, son, zoom
     connection/         diagnostic des coupures, alarme, écran gardé allumé
     device/             identité de l'appareil, installation, notifications, partage

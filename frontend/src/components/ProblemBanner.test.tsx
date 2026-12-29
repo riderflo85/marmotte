@@ -3,22 +3,30 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { getStateQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import type { StateOut } from "../api/generated";
 import { DURABLE_CUT_MS, type LiveTrouble, steadyNow } from "../connection/diagnosis.ts";
 import { LiveSession } from "../live/session.ts";
 import { useFakeApi } from "../test/fakeApi.ts";
 import { fakeWebRtc } from "../test/fakeWebRtc.ts";
-import { makeState } from "../test/stateFixture.ts";
+import { streamIs } from "../test/stream.ts";
+import { type DeepPartial, makePhone, makeState } from "../test/stateFixture.ts";
 import { ProblemBanner } from "./ProblemBanner.tsx";
 
 const NOW = new Date("2026-12-09T10:00:00Z");
 
 /** Renders the banner on a cache that holds a state (the babyphone answers), or none and a read that fails. */
-function renderBanner(props: { liveTrouble: LiveTrouble; troubleSince: number | null }, state?: "none"): void {
+function renderBanner(
+  props: { liveTrouble: LiveTrouble; troubleSince: number | null },
+  state: "none" | DeepPartial<StateOut> = {},
+): void {
   // eslint-disable-next-line react-hooks/rules-of-hooks -- test helper, not a hook
   useFakeApi(state === "none" ? { "GET /api/state": { status: 500 } } : {});
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (state !== "none") {
-    queryClient.setQueryData(getStateQueryKey(), makeState({ mode: "sieste", service: "sieste" }));
+    queryClient.setQueryData(
+      getStateQueryKey(),
+      makeState({ mode: "sieste", service: "sieste", recipients: [makePhone()], ...state }),
+    );
   }
   render(
     <QueryClientProvider client={queryClient}>
@@ -59,6 +67,56 @@ describe("ProblemBanner", () => {
     // THEN the banner says so, and that the alerts go on
     expect(screen.getByRole("status")).toHaveTextContent("Le live est en panne sur le babyphone, nouvel essai…");
     expect(screen.getByRole("status")).toHaveTextContent("Les alertes continuent.");
+  });
+
+  it.each(["broken", "frozen"] as const)("does not say that the alerts go on when they are cut: %s", (trouble) => {
+    // GIVEN a failed detection, and a live cut for 2 min
+    renderBanner(
+      { liveTrouble: trouble, troubleSince: steadyNow() - DURABLE_CUT_MS },
+      { detection: { status: "failed" } },
+    );
+
+    // THEN
+    expect(screen.getByRole("alert")).toHaveTextContent("Le live ne revient pas.");
+    expect(screen.queryByText("Les alertes continuent.")).not.toBeInTheDocument();
+  });
+
+  it.each<[string, DeepPartial<StateOut>]>([
+    ["starting", { mode: "starting" }],
+    ["setup", { mode: "setup", service: "none" }],
+    ["countdown", { mode: "countdown" }],
+    ["silent", { mode: "silent", service: "silent" }],
+    ["maintenance", { mode: "maintenance" }],
+    ["no recipient", { recipients: [] }],
+    ["an invalid subscription", { recipients: [makePhone({ subscription_valid: false })] }],
+  ])("does not say that the alerts go on: %s", (_case, overrides) => {
+    // GIVEN no alert that could leave
+    renderBanner({ liveTrouble: "broken", troubleSince: steadyNow() }, overrides);
+
+    // THEN
+    expect(screen.getByRole("status")).toHaveTextContent("Le live est en panne");
+    expect(screen.queryByText("Les alertes continuent.")).not.toBeInTheDocument();
+  });
+
+  it("does not say that the alerts go on while the state may be an old one", () => {
+    // GIVEN the app waiting again for a message
+    streamIs({ status: "connecting", lastMessageAt: Date.now(), reachedSinceOpening: true });
+
+    // WHEN
+    renderBanner({ liveTrouble: "broken", troubleSince: steadyNow() });
+
+    // THEN
+    expect(screen.getByRole("status")).toHaveTextContent("Le live est en panne");
+    expect(screen.queryByText("Les alertes continuent.")).not.toBeInTheDocument();
+  });
+
+  it("does not say that the alerts go on before any state", () => {
+    // GIVEN no state at all, the read not answered yet
+    renderBanner({ liveTrouble: "broken", troubleSince: steadyNow() }, "none");
+
+    // THEN
+    expect(screen.getByRole("status")).toHaveTextContent("Le live est en panne");
+    expect(screen.queryByText("Les alertes continuent.")).not.toBeInTheDocument();
   });
 
   it("says the image is frozen", () => {

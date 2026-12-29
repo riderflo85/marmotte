@@ -17,11 +17,7 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable
 from collections.abc import Iterable
-from concurrent.futures import Future
-from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 from uuid import UUID
 
 from django.db import DatabaseError
@@ -34,7 +30,9 @@ from marmotte.detection.types import AlertEvent
 from marmotte.notifications.models import UNFINISHED_STATUSES
 from marmotte.notifications.models import Claimant
 from marmotte.notifications.models import Delivery
+from marmotte.notifications.utils.closing_pool import ConnectionClosingPool
 from marmotte.notifications.utils.guard import guarded
+from marmotte.notifications.utils.processing import FALLBACK_DELAY
 from marmotte.notifications.utils.processing import Clock
 from marmotte.notifications.utils.processing import expire_overdue
 from marmotte.notifications.utils.processing import process_due
@@ -43,8 +41,6 @@ from marmotte.notifications.utils.queue import enqueue
 
 logger = logging.getLogger(__name__)
 
-FALLBACK_DELAY = timedelta(seconds=2)
-"""How long a delivery is due before the safety net takes it: the service had 2 s to send it, so it is not running."""
 FALLBACK_POLL_S = 0.5
 """Pause between two steps of the fallback thread, in seconds."""
 ENQUEUE_RETRY_S = 2.0
@@ -65,21 +61,6 @@ FALLBACK_WORKERS = 2
 """Threads that send at the same time for the safety net: a slow push service holds one of them, not the other."""
 THREAD_PREFIX = "queue-sink"
 """Start of the name of every thread of the sink (writer, fallback, senders)."""
-
-
-class _ConnectionClosingPool(ThreadPoolExecutor):
-    """A pool whose tasks close the database connection of their thread when done (Django opens one per thread)."""
-
-    def submit[**P, T](self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> Future[T]:
-        """Submit ``fn``, made to close the connection of its thread once it has run."""
-
-        def closing(*args: P.args, **kwargs: P.kwargs) -> T:
-            try:
-                return fn(*args, **kwargs)
-            finally:
-                connection.close()
-
-        return super().submit(closing, *args, **kwargs)
 
 
 class QueueSink:
@@ -107,7 +88,7 @@ class QueueSink:
         self._tracked: set[UUID] = set()
         self._lock = threading.Lock()
         self._stop = threading.Event()
-        self._pool = _ConnectionClosingPool(FALLBACK_WORKERS, thread_name_prefix=f"{THREAD_PREFIX}-push")
+        self._pool = ConnectionClosingPool(FALLBACK_WORKERS, thread_name_prefix=f"{THREAD_PREFIX}-push")
         self._threads: list[threading.Thread] = []
         self._writing: UUID | None = None
         self._closed = False
