@@ -9,6 +9,7 @@ import { usePinchZoom } from "../live/usePinchZoom.ts";
 import { modeTitle, remainingSeconds } from "../state/babyphone.ts";
 import { useBabyphoneState, useNow, useStreamSnapshot } from "../state/hooks.ts";
 import { isOldState } from "../state/stateStream.ts";
+import { ClimateLine } from "./ClimateLine.tsx";
 import { DayNightToggle } from "./DayNightToggle.tsx";
 import styles from "./LiveView.module.css";
 import { useRegisterLiveView } from "./liveViews.ts";
@@ -61,9 +62,10 @@ type LiveViewProps = {
 };
 
 /**
- * The live: the image and the sound of the camera, with over the image the mode of the babyphone, why the live is cut
- * if it is, "Caméra indisponible, son seul" when only the sound arrives, the button of the sound and the switch of the
- * day and the night. It keeps the screen on for as long as the live is open.
+ * The live: the image and the sound of the camera, with over the image the mode of the babyphone, the temperature and
+ * the humidity of the room, why the live is cut if it is, "Caméra indisponible, son seul" when only the sound arrives,
+ * the button of the sound and the switch of the day and the night. It keeps the screen on for as long as the live is
+ * open.
  *
  * The zoom (`usePinchZoom`): the zone of the live is the whole screen of it, and the fingers magnify the image from 1 to
  * 4 times, drag it, and bring it back to its size with a double touch. Only the video is magnified: the title, the
@@ -225,6 +227,9 @@ export function LiveView({ session }: LiveViewProps) {
           <p className={styles.mode} data-stale={oldState}>
             {title}
           </p>
+        )}
+        {state !== undefined && (
+          <ClimateLine climate={state.climate} receivedAt={receivedAt} compact stale={oldState} />
         )}
         <ProblemBanner liveTrouble={trouble} troubleSince={troubleSince} />
         {(status === "idle" || status === "connecting" || status === "closed") && (

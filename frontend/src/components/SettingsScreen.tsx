@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useId, useState } from "react";
+import { type InputHTMLAttributes, type ReactNode, useId, useState } from "react";
 
 import { failureText } from "../api/failureText.ts";
 import { patchPhone, type PreferencesPatchIn, Sensitivity } from "../api/generated";
@@ -19,14 +19,19 @@ import {
 import { promptInstall } from "../device/install.ts";
 import type { PushEnv } from "../device/notifications.ts";
 import { defaultDeviceName, detectCurrentPlatform, type Platform } from "../device/platform.ts";
-import { useBabyphoneState } from "../state/hooks.ts";
+import { temperatureText } from "../state/climate.ts";
+import { useBabyphoneState, useStreamSnapshot } from "../state/hooks.ts";
 import {
   ANTI_BURST_PAUSE_MAX_S,
   ANTI_BURST_PAUSE_MIN_S,
   COUNTDOWN_MAX_S,
   COUNTDOWN_MIN_S,
+  parseOffset,
   parseWholeSeconds,
+  TEMPERATURE_OFFSET_MAX_C,
+  TEMPERATURE_OFFSET_MIN_C,
 } from "../state/preferenceBounds.ts";
+import { isOldState } from "../state/stateStream.ts";
 import { NestSettings } from "./nest/NestSettings.tsx";
 import { NetworkSettings } from "./network/NetworkSettings.tsx";
 import { NotificationsPanel } from "./NotificationsPanel.tsx";
@@ -116,57 +121,63 @@ type NumberSettingProps = {
   label: string;
   /** What the button that saves says (and is named): the buttons of the screen must be told apart. */
   saveLabel: string;
-  /** What the setting does, under the field. */
+  /** What the setting does, under the field; the error takes its place. */
   help: string;
-  /** The bounds the babyphone accepts, in s. */
-  min: number;
-  max: number;
+  /** What the babyphone shows now, under the help, to compare with: it stays while the field is wrong. */
+  current?: string;
+  /** Whether `current` comes from an old state: it is then greyed. */
+  currentStale?: boolean;
   /** The value the babyphone has. */
   value: number;
-  /** The body of the request that sets the value to `seconds`. */
-  toBody: (seconds: number) => PreferencesPatchIn;
+  /** The text of the field for a value of the babyphone. */
+  format: (value: number) => string;
+  /** The value of what is typed, or `null` if the babyphone would refuse it. */
+  parse: (text: string) => number | null;
+  /** What the field says when `parse` refuses. */
+  problem: string;
+  /** The kind of the field and what the browser checks in it. */
+  input: InputHTMLAttributes<HTMLInputElement>;
+  /** The body of the request that sets the value to `next`. */
+  toBody: (next: number) => PreferencesPatchIn;
 };
 
 /**
- * A duration in seconds: a field and its own button. What is typed is checked before it is sent (a whole number inside
- * the bounds); out of the bounds, the field says them, the button is greyed and nothing is sent. The field shows the
- * value of the babyphone until the parent types, and again once the value typed is saved.
+ * A number: a field and its own button. What is typed is checked before it is sent (`parse`); refused, the field says
+ * why, the button is greyed and nothing is sent. The field shows the value of the babyphone until the parent types, and
+ * again once the value typed is saved.
  */
-function NumberSetting({ label, saveLabel, help, min, max, value, toBody }: NumberSettingProps) {
+function NumberSetting(props: NumberSettingProps) {
+  const { label, saveLabel, help, current, currentStale, value, format, parse, problem, input, toBody } = props;
   const patch = usePatchPreferences();
   const fieldId = useId();
   const helpId = useId();
   const hintId = useId();
+  const currentId = useId();
   // What the parent typed, or `null` while the field shows the value of the babyphone.
   const [typed, setTyped] = useState<string | null>(null);
-  const text = typed ?? String(value);
-  const seconds = parseWholeSeconds(text, min, max);
-  const invalid = typed !== null && seconds === null;
-  const changed = seconds !== null && seconds !== value;
+  const text = typed ?? format(value);
+  const next = parse(text);
+  const invalid = typed !== null && next === null;
+  const changed = next !== null && next !== value;
+  const describedBy = [invalid ? hintId : helpId, current && currentId].filter(Boolean).join(" ");
 
   const save = (): void => {
-    if (seconds !== null) {
+    if (next !== null) {
       // The field goes back to the setting once it was saved and read again.
-      patch.mutate({ body: toBody(seconds) }, { onSuccess: () => setTyped(null) });
+      patch.mutate({ body: toBody(next) }, { onSuccess: () => setTyped(null) });
     }
   };
 
   return (
     <div className={styles.setting}>
       <label htmlFor={fieldId}>{label}</label>
-      {/* Whole seconds: the babyphone refuses anything else. */}
-      {/* https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/number */}
       <div className={styles.row}>
         <input
+          {...input}
           id={fieldId}
-          type="number"
-          inputMode="numeric"
-          min={min}
-          max={max}
-          step={1}
           value={text}
           aria-invalid={invalid}
-          aria-describedby={invalid ? hintId : helpId}
+          aria-describedby={describedBy}
           onChange={(event) => {
             patch.reset();
             setTyped(event.target.value);
@@ -178,11 +189,16 @@ function NumberSetting({ label, saveLabel, help, min, max, value, toBody }: Numb
       </div>
       {invalid ? (
         <p id={hintId} className={styles.problem}>
-          {`La valeur doit être un nombre entier de secondes, de ${min} à ${max} s.`}
+          {problem}
         </p>
       ) : (
         <p id={helpId} className={styles.hint}>
           {help}
+        </p>
+      )}
+      {current !== undefined && (
+        <p id={currentId} className={styles.current} data-stale={currentStale}>
+          {current}
         </p>
       )}
       {patch.isSuccess && <p role="status">Enregistré.</p>}
@@ -192,6 +208,47 @@ function NumberSetting({ label, saveLabel, help, min, max, value, toBody }: Numb
         </p>
       )}
     </div>
+  );
+}
+
+/** What a setting in whole seconds gives `NumberSetting`: the babyphone refuses anything else. */
+function wholeSeconds(min: number, max: number) {
+  return {
+    format: String,
+    parse: (text: string) => parseWholeSeconds(text, min, max),
+    problem: `La valeur doit être un nombre entier de secondes, de ${min} à ${max} s.`,
+    // https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/number
+    input: { type: "number", inputMode: "numeric", min, max, step: 1 } as const,
+  };
+}
+
+/**
+ * The correction of the temperature, in °C, next to the temperature shown now, to compare with a thermometer. A text
+ * field with the usual keyboard: the numeric one of the iPhone has no minus sign, and a `number` field gives an empty
+ * value for « −0,5 ».
+ */
+function TemperatureOffsetSetting({ value }: { value: number }) {
+  const { state } = useBabyphoneState();
+  const stale = isOldState(useStreamSnapshot());
+  const shownC = state?.climate.temperature_c;
+  let current: string | undefined;
+  if (shownC !== undefined) {
+    current = shownC === null ? "Capteur indisponible" : `Température affichée : ${temperatureText(shownC)}`;
+  }
+  return (
+    <NumberSetting
+      label="Correction de la température (en °C)"
+      saveLabel="Enregistrer la correction"
+      help="De −5 à 5 °C, pour accorder la mesure avec un thermomètre."
+      current={current}
+      currentStale={stale}
+      value={value}
+      format={(offset) => String(offset).replace(".", ",")}
+      parse={(text) => parseOffset(text, TEMPERATURE_OFFSET_MIN_C, TEMPERATURE_OFFSET_MAX_C)}
+      problem="La correction doit être entre −5 et 5 °C, avec un chiffre après la virgule au plus."
+      input={{ type: "text", autoComplete: "off" }}
+      toBody={(offset) => ({ temperature_offset_c: offset })}
+    />
   );
 }
 
@@ -227,8 +284,8 @@ function CameraOnDemandSetting({ value }: { value: boolean }) {
 
 /**
  * The settings of the babyphone, read from it (`GET /api/preferences`): sensitivity, pause after an alert, countdown of
- * the Sieste and camera on demand. A setting that cannot be read is said, with a way to try again. The temperature
- * correction waits for lot 10.
+ * the Sieste, camera on demand and correction of the temperature. A setting that cannot be read is said, with a way to
+ * try again.
  */
 function BabyphoneSettings() {
   // https://tanstack.com/query/latest/docs/framework/react/reference/useQuery
@@ -265,8 +322,7 @@ function BabyphoneSettings() {
         label="Pause anti-rafale (en secondes)"
         saveLabel="Enregistrer la pause"
         help="Après une alerte, le babyphone attend ce temps avant d'en envoyer une autre (un cri fort passe outre)."
-        min={ANTI_BURST_PAUSE_MIN_S}
-        max={ANTI_BURST_PAUSE_MAX_S}
+        {...wholeSeconds(ANTI_BURST_PAUSE_MIN_S, ANTI_BURST_PAUSE_MAX_S)}
         value={settings.anti_burst_pause_s}
         toBody={(seconds) => ({ anti_burst_pause_s: seconds })}
       />
@@ -274,12 +330,12 @@ function BabyphoneSettings() {
         label="Durée du compte à rebours de la Sieste (en secondes)"
         saveLabel="Enregistrer la durée"
         help="Le temps de quitter la chambre avant que la Sieste ne commence."
-        min={COUNTDOWN_MIN_S}
-        max={COUNTDOWN_MAX_S}
+        {...wholeSeconds(COUNTDOWN_MIN_S, COUNTDOWN_MAX_S)}
         value={settings.countdown_s}
         toBody={(seconds) => ({ countdown_s: seconds })}
       />
       <CameraOnDemandSetting value={settings.camera_on_demand} />
+      <TemperatureOffsetSetting value={settings.temperature_offset_c} />
     </>
   );
 }

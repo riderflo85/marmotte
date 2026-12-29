@@ -14,6 +14,10 @@
   --color-danger-text: #ffffff;
   --color-warning: #8a5a00;
   --color-success: #2e7d32;
+  /* The marks of the climate, 3:1 at least on the page. */
+  --color-climate-green: #2e7d32;
+  --color-climate-yellow: #8a6d00;
+  --color-climate-orange: #c4470a;
 
   /* Spacings */
   --space-1: 0.25rem;
@@ -58,5 +62,8 @@
     --color-danger-text: #410e0b;
     --color-warning: #f0c36d;
     --color-success: #8fd19a;
+    --color-climate-green: #8fd19a;
+    --color-climate-yellow: #f5d547;
+    --color-climate-orange: #ff9a4d;
   }
 }

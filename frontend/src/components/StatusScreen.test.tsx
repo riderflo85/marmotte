@@ -740,3 +740,174 @@ describe("StatusScreen", () => {
     expect(screen.queryByRole("link", { name: "Voir le live" })).not.toBeInTheDocument();
   });
 });
+
+/** The text of the indicators, in their order on the screen. */
+function indicatorTexts(): (string | null)[] {
+  const list = screen.getByRole("list", { name: "Indicateurs du babyphone" });
+  return within(list)
+    .getAllByRole("listitem")
+    .map((item) => item.textContent);
+}
+
+describe("StatusScreen, the health of the babyphone", () => {
+  // In the time zone of the machine, so that the times on the screen are the same everywhere.
+  const NOW = new Date(2026, 11, 29, 14, 32, 30);
+
+  /** Opens the screen at 14:32:30, under fake timers. */
+  async function openAt(overrides: Parameters<typeof makeState>[0] = {}) {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    return renderAppWithState(makeState(overrides));
+  }
+
+  async function wait(ms: number): Promise<void> {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it.each([
+    ["ok", "✓ IA : active", "good"],
+    ["failed", "⚠ IA : arrêtée", "bad"],
+    ["unknown", "? IA : inconnue", "unknown"],
+  ] as const)("shows the detection (%s) between the micro and the camera", async (status, text, level) => {
+    // GIVEN / WHEN
+    await openAt({ detection: { status } });
+
+    // THEN
+    expect(indicatorTexts()).toEqual(["✓ Micro : ok", text, "✓ Caméra : ok", "✓ Réseau : ok"]);
+    expect(screen.getByText("IA : " + text.split(": ")[1])).toHaveAttribute("data-level", level);
+  });
+
+  it("shows the climate with the time of its measure", async () => {
+    // GIVEN a measure that is 30 s old at 14:32:30
+    await openAt({ climate: { age_s: 30 } });
+
+    // THEN
+    expect(screen.getByText(/19,4 °C/)).toHaveAttribute("data-level", "green");
+    expect(screen.getByText(/48 %/)).toHaveAttribute("data-level", "green");
+    expect(screen.getByText("mesuré à 14:32")).toBeInTheDocument();
+    expect(screen.queryByText("Capteur indisponible")).not.toBeInTheDocument();
+
+    // AND 2 min later, with no new message, the time of the measure has not moved
+    await wait(120_000);
+    expect(screen.getByText("mesuré à 14:32")).toBeInTheDocument();
+  });
+
+  it("says that the sensor is unavailable", async () => {
+    // GIVEN no recent measure
+    await openAt({
+      climate: { temperature_c: null, temperature_level: null, humidity: null, humidity_level: null, age_s: null },
+    });
+
+    // THEN
+    expect(screen.getByText("Capteur indisponible")).toBeInTheDocument();
+    expect(screen.queryByText(/mesuré/)).not.toBeInTheDocument();
+  });
+
+  it("says the age of the last image only when the image stopped, and counts it by itself", async () => {
+    // GIVEN a camera whose last image was 40 s old when the message came
+    await openAt({ camera: { status: "failed", last_image_age_s: 40.6 } });
+    expect(screen.getByText("Dernière image il y a 40 s").closest("li")).toHaveTextContent("Caméra : en panne");
+
+    // WHEN 25 s pass with no new message
+    await wait(25_000);
+
+    // THEN
+    expect(screen.getByText("Dernière image il y a 1 min 5")).toBeInTheDocument();
+  });
+
+  it("says nothing of the last image while the images arrive", async () => {
+    // GIVEN / WHEN
+    await openAt({ camera: { last_image_age_s: null } });
+
+    // THEN
+    expect(screen.queryByText(/Dernière image/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["detection", "Détection relancée à 14:10"],
+    ["sending", "Notifications relancées à 14:10"],
+    ["camera", "Caméra relancée à 14:10"],
+  ] as const)("says what was repaired last: %s", async (part, text) => {
+    // GIVEN a part that works again for 22 min 30
+    await openAt({ last_repaired: { part, age_s: 1350 } });
+
+    // THEN
+    expect(screen.getByText(text)).toBeInTheDocument();
+
+    // AND 2 min later, with no new message, the time of the repair has not moved
+    await wait(120_000);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["detection", { detection: { status: "failed" } }],
+    ["sending", { sending: { status: "failed" } }],
+    ["camera", { camera: { status: "failed" } }],
+  ] as const)("says no repair of a part that fails again: %s", async (part, failed) => {
+    // GIVEN a part that was repaired, and is failed again
+    await openAt({ ...failed, last_repaired: { part, age_s: 1350 } });
+
+    // THEN
+    expect(screen.queryByText(/relancée/)).not.toBeInTheDocument();
+  });
+
+  it("still says a repair while another part fails", async () => {
+    // GIVEN a camera that was repaired, and a detection that is stopped
+    await openAt({ detection: { status: "failed" }, last_repaired: { part: "camera", age_s: 1350 } });
+
+    // THEN
+    expect(screen.getByText("Caméra relancée à 14:10")).toBeInTheDocument();
+  });
+
+  it.each([[null], [{ part: "mic", age_s: 1350 }]] as const)("says no repair: %j", async (last_repaired) => {
+    // GIVEN nothing repaired, or the micro, which the babyphone never gives
+    await openAt({ last_repaired });
+
+    // THEN
+    expect(screen.queryByText(/relancée/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])("says that the clock is not set (synced: %s)", async (clock_synced, count) => {
+    // GIVEN / WHEN
+    await openAt({ clock_synced });
+
+    // THEN
+    expect(screen.queryAllByText("Le babyphone n'est pas encore à l'heure")).toHaveLength(count);
+  });
+
+  it("writes the temperature of the babyphone at the bottom", async () => {
+    // GIVEN a board at 52 °C
+    await openAt();
+
+    // THEN it is the last thing of the state, with no warning
+    const state = screen.getByRole("region", { name: "État du babyphone" });
+    expect(state.lastElementChild).toHaveTextContent("Babyphone : 52 °C");
+    expect(screen.queryByText("Le babyphone chauffe trop")).not.toBeInTheDocument();
+  });
+
+  it("warns instead when the babyphone is too hot", async () => {
+    // GIVEN a board at 82 °C
+    await openAt({ board: { temperature_c: 82, hot: true } });
+
+    // THEN the warning replaces the line
+    const warning = screen.getByRole("region", { name: "Babyphone" });
+    expect(within(warning).getByText("Le babyphone chauffe trop")).toBeInTheDocument();
+    expect(warning).toHaveTextContent(
+      "82 °C : il ralentit. Dégage ses aérations et éloigne-le de toute source de chaleur.",
+    );
+    expect(screen.queryByText(/Babyphone :/)).not.toBeInTheDocument();
+  });
+
+  it("says nothing of the board without a measure", async () => {
+    // GIVEN / WHEN
+    await openAt({ board: { temperature_c: null, hot: false } });
+
+    // THEN
+    expect(screen.queryByText(/Babyphone :|chauffe/)).not.toBeInTheDocument();
+  });
+});

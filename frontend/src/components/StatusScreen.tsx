@@ -11,6 +11,7 @@ import {
   RefusalCode,
   Service,
   type StateOut,
+  WatchedPart,
   WifiBand,
 } from "../api/generated";
 import {
@@ -21,11 +22,13 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { refusalText } from "../api/refusals.ts";
 import { useAlarm, useBabyphoneSilent } from "../connection/hooks.ts";
+import { timeOfAge } from "../state/climate.ts";
 import { formatDuration, hasValidRecipient, isInService, modeTitle, remainingSeconds } from "../state/babyphone.ts";
 import { useBabyphoneState, useNow, useStreamSnapshot } from "../state/hooks.ts";
 import { noteOwnModeAction } from "../state/ownActions.ts";
 import { isOldState, isReconnecting } from "../state/stateStream.ts";
 import { certificateText } from "./certificateText.ts";
+import { ClimateLine } from "./ClimateLine.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { MicTest } from "./MicTest.tsx";
 import styles from "./StatusScreen.module.css";
@@ -91,15 +94,68 @@ function networkIndicator(status: ComponentStatus): Indicator {
   }
 }
 
+/** The detection (« IA »): `unknown` while the babyphone starts. */
+function detectionIndicator(status: ComponentStatus): Indicator {
+  switch (status) {
+    case ComponentStatus.OK:
+      return { text: "active", level: "good" };
+    case ComponentStatus.FAILED:
+      return { text: "arrêtée", level: "bad" };
+    case ComponentStatus.UNKNOWN:
+      return { text: "inconnue", level: "unknown" };
+    default: {
+      const unknownStatus: never = status;
+      return unknownStatus;
+    }
+  }
+}
+
+/** What was repaired last; nothing for the micro, which the babyphone never gives. */
+function repairedText(part: WatchedPart, time: string): string | null {
+  switch (part) {
+    case WatchedPart.DETECTION:
+      return `Détection relancée à ${time}`;
+    case WatchedPart.SENDING:
+      return `Notifications relancées à ${time}`;
+    case WatchedPart.CAMERA:
+      return `Caméra relancée à ${time}`;
+    case WatchedPart.MIC:
+      return null;
+    default: {
+      const unknownPart: never = part;
+      return unknownPart;
+    }
+  }
+}
+
+/** Whether that part is failed now: its last repair is then old news. */
+function isPartFailed(state: StateOut, part: WatchedPart): boolean {
+  switch (part) {
+    case WatchedPart.DETECTION:
+      return state.detection.status === ComponentStatus.FAILED;
+    case WatchedPart.SENDING:
+      return state.sending.status === ComponentStatus.FAILED;
+    case WatchedPart.CAMERA:
+      return state.camera.status === CameraStatus.FAILED;
+    case WatchedPart.MIC:
+      return isMicFailed(state.mic.status);
+    default: {
+      const unknownPart: never = part;
+      return unknownPart;
+    }
+  }
+}
+
 /** The mark before the word of an indicator: it repeats the level for those who do not see the colour. */
 const LEVEL_MARKS: Record<Level, string> = { good: "✓", bad: "⚠", unknown: "?" };
 
 /** One line of the indicators: the part, and how it is doing. */
-function IndicatorItem({ label, indicator }: { label: string; indicator: Indicator }) {
+function IndicatorItem({ label, indicator, detail }: { label: string; indicator: Indicator; detail?: string }) {
   return (
     <li className={styles.indicator} data-level={indicator.level}>
       <span aria-hidden="true">{LEVEL_MARKS[indicator.level]} </span>
       {`${label} : ${indicator.text}`}
+      {detail !== undefined && <span className={styles.detail}>{detail}</span>}
     </li>
   );
 }
@@ -185,6 +241,18 @@ function CertificateAlert({ days }: { days: number }) {
   return (
     <section className={styles.warning} aria-label="Certificat">
       <p className={styles.warningTitle}>{certificateText(days)}</p>
+    </section>
+  );
+}
+
+/** The chip of the babyphone is so hot that it slows down. */
+function HotAlert({ temperatureC }: { temperatureC: number }) {
+  return (
+    <section className={styles.warning} aria-label="Babyphone">
+      <p className={styles.warningTitle}>Le babyphone chauffe trop</p>
+      <p className={styles.warningDetail}>
+        {`${temperatureC}\u00a0°C : il ralentit. Dégage ses aérations et éloigne-le de toute source de chaleur.`}
+      </p>
     </section>
   );
 }
@@ -339,8 +407,9 @@ function ageText(lastMessageAt: number, now: number): string {
 
 /**
  * The state screen, the home of the app (and the second pane of a wide screen on `/live`): the mode in large, with the
- * countdowns that the app counts down itself between two messages, the indicators of the micro, the camera and the
- * network, what is wrong (micro, camera, nobody to warn), and what the parent can do.
+ * countdowns that the app counts down itself between two messages, the indicators of the micro, the detection, the
+ * camera and the network, the climate of the room, what is wrong (micro, camera, nobody to warn, too hot), and what the
+ * parent can do.
  *
  * When the stream is silent, the state stays, greyed, with the age of the last news; the message of the cut is the one
  * of the banners (`Banners`). While the app waits again for a message (it came back to the front), the state is greyed
@@ -376,6 +445,16 @@ export function StatusScreen() {
     remainingSeconds(state.countdown_remaining_s, receivedAt, now),
     remainingSeconds(state.startup_remaining_s, receivedAt, now),
   );
+  const { last_image_age_s: imageAgeS } = state.camera;
+  const lastImage =
+    imageAgeS === null
+      ? undefined
+      : `Dernière image il y a ${formatDuration(Math.floor(imageAgeS + Math.max(0, now - receivedAt) / 1000))}`;
+  const repaired =
+    state.last_repaired === null || isPartFailed(state, state.last_repaired.part)
+      ? null
+      : repairedText(state.last_repaired.part, timeOfAge(receivedAt, state.last_repaired.age_s));
+  const { temperature_c: boardC, hot } = state.board;
   const cameraFailedUnaccepted = state.camera.status === CameraStatus.FAILED && !state.camera.failure_accepted;
 
   return (
@@ -395,19 +474,25 @@ export function StatusScreen() {
         <h2 className={styles.mode}>{title}</h2>
         <ul className={styles.indicators} aria-label="Indicateurs du babyphone">
           <IndicatorItem label="Micro" indicator={micIndicator(state.mic.status)} />
-          <IndicatorItem label="Caméra" indicator={cameraIndicator(state.camera.status)} />
+          <IndicatorItem label="IA" indicator={detectionIndicator(state.detection.status)} />
+          <IndicatorItem label="Caméra" indicator={cameraIndicator(state.camera.status)} detail={lastImage} />
           <IndicatorItem label="Réseau" indicator={networkIndicator(state.network.status)} />
         </ul>
         {state.network.link === "wifi" && state.network.band === WifiBand["2_4"] && (
           <p className={styles.note}>Wi-Fi en 2,4 GHz : l'image peut se figer.</p>
         )}
+        <ClimateLine climate={state.climate} receivedAt={receivedAt} />
+        {repaired !== null && <p className={styles.quiet}>{repaired}</p>}
+        {!state.clock_synced && <p className={styles.note}>Le babyphone n'est pas encore à l'heure</p>}
         {!hasValidRecipient(state) && <NoRecipientAlert />}
         {state.certificate.renewal_late && state.certificate.expires_in_days !== null && (
           <CertificateAlert days={state.certificate.expires_in_days} />
         )}
         <MicSection failed={isMicFailed(state.mic.status)} />
         {cameraFailedUnaccepted && <CameraSection />}
+        {hot && boardC !== null && <HotAlert temperatureC={boardC} />}
         <Actions state={state} showLiveLink={!wide} />
+        {!hot && boardC !== null && <p className={styles.quiet}>{`Babyphone : ${boardC}\u00a0°C`}</p>}
       </section>
     </div>
   );

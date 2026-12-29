@@ -1,0 +1,66 @@
+.line,
+.compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+
+.line {
+  font-size: var(--text-lg);
+}
+
+/* Over the image of the live, in both schemes: a ground dark enough, and the light marks, to be read on a white image. */
+.compact {
+  --color-climate-green: #8fd19a;
+  --color-climate-yellow: #f5d547;
+  --color-climate-orange: #ff9a4d;
+
+  align-self: flex-start;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius);
+  background: rgb(0 0 0 / 0.75);
+  font-size: var(--text-md);
+}
+
+.compact[data-stale="true"] {
+  opacity: 0.55;
+}
+
+.value {
+  white-space: nowrap;
+}
+
+/* The mark alone takes the colour: the figure keeps the colour of the text. */
+.value[data-level="green"] .mark {
+  color: var(--color-climate-green);
+}
+
+.value[data-level="yellow"] .mark {
+  color: var(--color-climate-yellow);
+}
+
+.value[data-level="orange"] .mark {
+  color: var(--color-climate-orange);
+}
+
+.time,
+.unavailable {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.unavailable {
+  margin: 0;
+}
+
+/* The word of the level, for the screen readers, which do not see the mark. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

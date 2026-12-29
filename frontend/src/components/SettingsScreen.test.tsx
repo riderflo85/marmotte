@@ -18,6 +18,7 @@ import { type FakeRoute, useFakeApi } from "../test/fakeApi.ts";
 import { fakeSubscription, makeFakePush, type FakePushOptions, pushRoutes } from "../test/fakePush.ts";
 import { renderAppWithState } from "../test/renderAppWithState.tsx";
 import { makeNest, makeNetworks, makePhone, makePreferences, makeState } from "../test/stateFixture.ts";
+import { streamBrings, streamIs } from "../test/stream.ts";
 import { NotificationsReminder } from "./NotificationsReminder.tsx";
 import { SettingsScreen } from "./SettingsScreen.tsx";
 
@@ -356,6 +357,122 @@ describe("SettingsScreen, the settings of the babyphone", () => {
     // THEN the settings show
     expect(await screen.findByRole("radio", { name: "Moyenne" })).toBeChecked();
     expect(screen.queryByText("Les réglages du babyphone n'ont pas pu être lus.")).not.toBeInTheDocument();
+  });
+});
+
+describe("SettingsScreen, the correction of the temperature", () => {
+  const LABEL = "Correction de la température (en °C)";
+  const SAVE = "Enregistrer la correction";
+  const HELP = "De −5 à 5 °C, pour accorder la mesure avec un thermomètre.";
+
+  it.each([
+    [0, "0"],
+    [-0.5, "-0,5"],
+  ])("shows the setting with a comma, in a text field: %d", async (temperature_offset_c, text) => {
+    // GIVEN / WHEN
+    await renderSettings({ preferences: makePreferences({ temperature_offset_c }) });
+
+    // THEN a text field with the usual keyboard: the numeric one of the iPhone has no minus sign
+    const field = await screen.findByLabelText(LABEL);
+    expect(field).toHaveValue(text);
+    expect(field).toHaveAttribute("type", "text");
+    expect(field).not.toHaveAttribute("inputmode");
+    expect(screen.getByRole("button", { name: SAVE })).toBeDisabled();
+  });
+
+  it("shows the temperature of the state next to it, and follows it", async () => {
+    // GIVEN a babyphone that measures 19,4 °C
+    const { queryClient } = await renderSettings();
+    const field = await screen.findByLabelText(LABEL);
+    expect(screen.getByText("Température affichée : 19,4 °C")).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription(`${HELP} Température affichée : 19,4\u00a0°C`);
+
+    // WHEN the stream brings another temperature
+    await streamBrings(queryClient, makeState({ climate: { temperature_c: 18.9 } }));
+
+    // THEN
+    expect(screen.getByText("Température affichée : 18,9 °C")).toBeInTheDocument();
+  });
+
+  it("greys the temperature shown when the state is old", async () => {
+    // GIVEN a silent babyphone
+    streamIs({ status: "silent", lastMessageAt: Date.now() - 60_000, reachedSinceOpening: true });
+
+    // WHEN
+    await renderSettings();
+    await screen.findByLabelText(LABEL);
+
+    // THEN
+    expect(screen.getByText("Température affichée : 19,4 °C")).toHaveAttribute("data-stale", "true");
+  });
+
+  it("does not grey the temperature of a state that is fresh", async () => {
+    // GIVEN / WHEN
+    await renderSettings();
+    await screen.findByLabelText(LABEL);
+
+    // THEN
+    expect(screen.getByText("Température affichée : 19,4 °C")).toHaveAttribute("data-stale", "false");
+  });
+
+  it.each([["-"], ["-0,"]])(
+    "replaces the help with the error while %j is typed, above the temperature",
+    async (text) => {
+      // GIVEN the help of the setting
+      await renderSettings();
+      const field = await screen.findByLabelText(LABEL);
+      expect(screen.getByText(HELP)).toBeInTheDocument();
+
+      // WHEN the parent is typing
+      type(field, text);
+
+      // THEN the error takes the place of the help, and the temperature stays under it
+      expect(screen.queryByText(HELP)).not.toBeInTheDocument();
+      const error = screen.getByText(/^La correction doit être/);
+      expect(error.nextElementSibling).toHaveTextContent("Température affichée");
+    },
+  );
+
+  it("says that the sensor is unavailable without a measure", async () => {
+    // GIVEN / WHEN
+    await renderSettings({ state: makeState({ climate: { temperature_c: null } }) });
+    await screen.findByLabelText(LABEL);
+
+    // THEN
+    expect(screen.getByText("Capteur indisponible")).toBeInTheDocument();
+    expect(screen.queryByText(/Température affichée/)).not.toBeInTheDocument();
+  });
+
+  it.each([["-0,5"], ["−0,5"], ["-0.5"]])("sends the correction typed as %j", async (text) => {
+    // GIVEN a correction that the parent types
+    const { babyphone } = await renderSettings();
+    const field = await screen.findByLabelText(LABEL);
+    type(field, text);
+
+    // WHEN the parent saves it
+    await press(screen.getByRole("button", { name: SAVE }));
+
+    // THEN only the correction is sent, and the field shows the setting that was saved
+    await waitFor(() => expect(babyphone.patches).toEqual([{ temperature_offset_c: -0.5 }]));
+    await waitFor(() => expect(field).toHaveValue("-0,5"));
+  });
+
+  it.each([["0,55"], ["5,1"], [""], ["abc"]])("says why %j is refused, and sends nothing", async (text) => {
+    // GIVEN / WHEN
+    const { babyphone } = await renderSettings({ preferences: makePreferences({ temperature_offset_c: 1 }) });
+    const field = await screen.findByLabelText(LABEL);
+    type(field, text);
+
+    // THEN
+    expect(field).toBeInvalid();
+    expect(field).toHaveAccessibleDescription(
+      /^La correction doit être entre −5 et 5 °C, avec un chiffre après la virgule au plus\./,
+    );
+    expect(screen.getByRole("button", { name: SAVE })).toBeDisabled();
+
+    // AND a touch on the button sends nothing
+    await press(screen.getByRole("button", { name: SAVE }));
+    expect(babyphone.patches).toEqual([]);
   });
 });
 

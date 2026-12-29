@@ -1208,3 +1208,55 @@ describe("LiveView", () => {
     });
   });
 });
+
+describe("LiveView, the climate", () => {
+  const NO_SENSOR = {
+    temperature_c: null,
+    temperature_level: null,
+    humidity: null,
+    humidity_level: null,
+    age_s: null,
+  };
+
+  it("shows the temperature and the humidity under the mode, and nothing else", () => {
+    // GIVEN / WHEN
+    renderLive();
+
+    // THEN
+    const line = screen.getByText(/19,4 °C/).parentElement!;
+    expect(line.previousElementSibling).toHaveTextContent("Sieste");
+    expect(screen.getByText(/48 %/)).toBeInTheDocument();
+    expect(screen.queryByText(/mesuré/)).not.toBeInTheDocument();
+    expect(line).toHaveAttribute("data-stale", "false");
+  });
+
+  it("greys the climate with the title when the state is old", () => {
+    // GIVEN a silent babyphone
+    streamIs({ status: "silent", lastMessageAt: Date.now() - 60_000, reachedSinceOpening: true });
+
+    // WHEN
+    renderLive();
+
+    // THEN
+    expect(screen.getByText(/19,4 °C/).parentElement).toHaveAttribute("data-stale", "true");
+  });
+
+  it("shows nothing without a sensor", () => {
+    // GIVEN / WHEN
+    renderLive({ state: makeState({ climate: NO_SENSOR }) });
+
+    // THEN
+    expect(screen.queryByText(/°C|%|Capteur/)).not.toBeInTheDocument();
+  });
+
+  it.each([[{ temperature_c: 52, hot: false }], [{ temperature_c: 82, hot: true }]])(
+    "never shows the board: %j",
+    (board) => {
+      // GIVEN / WHEN
+      renderLive({ state: makeState({ board }) });
+
+      // THEN
+      expect(screen.queryByText(/Babyphone :|chauffe/)).not.toBeInTheDocument();
+    },
+  );
+});
