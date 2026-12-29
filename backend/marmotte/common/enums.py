@@ -108,7 +108,7 @@ class WifiBand(StrEnum):
 
 
 class ComponentStatus(StrEnum):
-    """State of a part of the babyphone that the web service cannot see for itself (camera, network)."""
+    """State of a part of the babyphone as the web service sees it (detection, sending, network)."""
 
     OK = "ok"
     FAILED = "failed"

@@ -3,23 +3,48 @@ import asyncio
 import pytest
 
 from marmotte.common.enums import CameraStatus
+from marmotte.common.enums import ClimateLevel
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import DayNight
+from marmotte.common.enums import FailureNotice
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
 from marmotte.common.enums import Mode
 from marmotte.common.enums import NetworkLink
 from marmotte.common.enums import Service
+from marmotte.common.enums import WatchedPart
+from marmotte.status.schemas import BoardOut
 from marmotte.status.schemas import CameraOut
 from marmotte.status.schemas import CertificateOut
+from marmotte.status.schemas import ClimateOut
 from marmotte.status.schemas import MicOut
 from marmotte.status.schemas import MicTestOut
 from marmotte.status.schemas import NetworkOut
+from marmotte.status.schemas import PartOut
+from marmotte.status.schemas import RepairedOut
 from marmotte.status.schemas import StateOut
 from marmotte.status.utils.stream import KEEPALIVE_S
 from marmotte.status.utils.stream import comparable
 from marmotte.status.utils.stream import state_stream
 from marmotte.status.utils.web_loop import LOOP_EVERY_S
+
+
+def _camera(day_night: DayNight = DayNight.DAY, last_image_age_s: float | None = None) -> CameraOut:
+    """A camera that works."""
+    return CameraOut(
+        status=CameraStatus.OK, failure_accepted=False, day_night=day_night, last_image_age_s=last_image_age_s
+    )
+
+
+def _climate(age_s: float) -> ClimateOut:
+    """A room at 19.4 °C and 48 %, measured ``age_s`` seconds ago."""
+    return ClimateOut(
+        temperature_c=19.4,
+        temperature_level=ClimateLevel.GREEN,
+        humidity=48,
+        humidity_level=ClimateLevel.GREEN,
+        age_s=age_s,
+    )
 
 
 def _state(**changes: object) -> StateOut:
@@ -29,10 +54,19 @@ def _state(**changes: object) -> StateOut:
         service=Service.SIESTE,
         countdown_remaining_s=None,
         startup_remaining_s=None,
-        mic=MicOut(status=MicStatus.OK, level_db=None),
+        mic=MicOut(status=MicStatus.OK, level_db=None, warning=FailureNotice.NONE),
         mic_test=MicTestOut(state=MicTestState.IDLE, remaining_s=None),
-        camera=CameraOut(status=CameraStatus.OK, failure_accepted=False, day_night=DayNight.DAY),
-        network=NetworkOut(status=ComponentStatus.OK, link=NetworkLink.ETHERNET, ssid=None, band=None),
+        camera=_camera(),
+        detection=PartOut(status=ComponentStatus.OK, warning=FailureNotice.NONE),
+        sending=PartOut(status=ComponentStatus.OK, warning=FailureNotice.NONE),
+        network=NetworkOut(
+            status=ComponentStatus.OK, link=NetworkLink.ETHERNET, ssid=None, band=None, internet_lost=False
+        ),
+        climate=_climate(0.0),
+        board=BoardOut(temperature_c=52, hot=False),
+        clock_synced=True,
+        last_repaired=None,
+        reboot_allowed=False,
         certificate=CertificateOut(expires_in_days=None, renewal_late=False),
         recipients=[],
         sieste_blocked_by=[],
@@ -131,10 +165,38 @@ class TestComparable:
         state = _state()
         # THEN
         assert comparable(state) != comparable(_state(mode=Mode.SILENT))
-        assert comparable(state) != comparable(_state(mic=MicOut(status=MicStatus.OK, level_db=-30.0)))
+        assert comparable(state) != comparable(
+            _state(mic=MicOut(status=MicStatus.OK, level_db=-30.0, warning=FailureNotice.NONE))
+        )
         assert comparable(state) != comparable(_state(mic_test=MicTestOut(state=MicTestState.PASSED, remaining_s=None)))
-        night = CameraOut(status=CameraStatus.OK, failure_accepted=False, day_night=DayNight.NIGHT)
-        assert comparable(state) != comparable(_state(camera=night))
+        assert comparable(state) != comparable(_state(camera=_camera(DayNight.NIGHT)))
+        failed = _camera().model_copy(update={"status": CameraStatus.FAILED})
+        assert comparable(state) != comparable(_state(camera=failed))
+        warmer = _climate(0.0).model_copy(update={"temperature_c": 19.5})
+        assert comparable(state) != comparable(_state(climate=warmer))
+
+    def test_ignores_the_ages(self) -> None:
+        """The ages of the last image, of the measure and of the repair grow at every look: they are not a change."""
+        # GIVEN
+        before = _state(
+            camera=_camera(last_image_age_s=10.0),
+            climate=_climate(5.0),
+            last_repaired=RepairedOut(part=WatchedPart.DETECTION, age_s=60.0),
+        )
+        later = _state(
+            camera=_camera(last_image_age_s=10.5),
+            climate=_climate(5.5),
+            last_repaired=RepairedOut(part=WatchedPart.DETECTION, age_s=60.5),
+        )
+        # WHEN / THEN
+        assert comparable(before) == comparable(later)
+
+    def test_a_repair_that_appears_is_a_change(self) -> None:
+        """The first word of a repair is sent at once."""
+        # GIVEN
+        repaired = _state(last_repaired=RepairedOut(part=WatchedPart.DETECTION, age_s=0.0))
+        # WHEN / THEN
+        assert comparable(_state()) != comparable(repaired)
 
 
 class TestStateStream:

@@ -103,9 +103,12 @@ class FailureWatch:
 
     def last_repaired(self, uptime_s: float) -> tuple[WatchedPart, float] | None:
         """The part repaired last and the seconds since, ``REPAIRED_SHOWN_S`` at most; never the micro."""
-        if self._repaired is None or uptime_s - self._repaired[1] > REPAIRED_SHOWN_S:
+        # Read once: the loop may replace or forget it meanwhile.
+        repaired = self._repaired
+        if repaired is None or uptime_s - repaired[1] > REPAIRED_SHOWN_S:
             return None
-        return self._repaired[0], uptime_s - self._repaired[1]
+        # ``uptime_s`` may be older than the repair: read just before it, or before a simulated reboot.
+        return repaired[0], max(0.0, uptime_s - repaired[1])
 
 
 def _status_of(failed: bool, unknown: bool) -> ComponentStatus:

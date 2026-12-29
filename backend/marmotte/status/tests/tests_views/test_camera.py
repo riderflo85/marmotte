@@ -27,7 +27,12 @@ class TestCameraView:
         response = phone_client.post("/api/camera/accept-failure")
         # THEN
         assert response.status_code == 200
-        assert response.json()["camera"] == {"status": "failed", "failure_accepted": True, "day_night": "day"}
+        assert response.json()["camera"] == {
+            "status": "failed",
+            "failure_accepted": True,
+            "day_night": "day",
+            "last_image_age_s": None,
+        }
         assert ModeState.load().camera_failure_accepted is True
 
     def test_accept_working_camera_is_409(self, phone_client: Client, camera: FakeCameraProbe) -> None:

@@ -5,27 +5,13 @@ import threading
 import pytest
 from asgiref.sync import sync_to_async
 
+from marmotte.climate.tests.fakes import ROOM
+from marmotte.climate.tests.fakes import FakeSensor
 from marmotte.climate.utils.sensor import RoomReading
 from marmotte.climate.utils.watcher import CLIMATE_POLL_S
 from marmotte.climate.utils.watcher import MEASURE_MAX_AGE_S
 from marmotte.climate.utils.watcher import ClimateWatcher
 from marmotte.status.tests.fakes import FakeBootClock
-
-ROOM = RoomReading(19.4, 48.0)
-
-
-class FakeSensor:
-    """A sensor that reads what the test sets."""
-
-    def __init__(self) -> None:
-        self.room_value: RoomReading | None = ROOM
-        self.board_value: float | None = 52.0
-
-    def room(self) -> RoomReading | None:
-        return self.room_value
-
-    def board_c(self) -> float | None:
-        return self.board_value
 
 
 class TestClimateWatcher:

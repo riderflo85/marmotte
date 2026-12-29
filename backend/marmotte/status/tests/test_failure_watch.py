@@ -75,6 +75,17 @@ class TestFailureWatch:
         assert watch.last_repaired(370.0) == (WatchedPart.CAMERA, 60.0)
         assert watch.last_repaired(310.0 + REPAIRED_SHOWN_S + 1) is None
 
+    def test_a_repair_is_never_of_a_negative_age(self) -> None:
+        """A clock read just before the loop noted the repair, or before a simulated reboot, says 0."""
+        # GIVEN
+        watch = FailureWatch()
+        observe(watch, 1000.0)
+        observe(watch, 1040.0, camera=CameraStatus.FAILED)
+        observe(watch, 1050.0)
+        # WHEN / THEN
+        assert watch.last_repaired(1049.9) == (WatchedPart.CAMERA, 0.0)
+        assert watch.last_repaired(100.0) == (WatchedPart.CAMERA, 0.0)
+
     def test_a_new_boot_forgets_everything(self) -> None:
         """Times of another boot say nothing about this one."""
         # GIVEN

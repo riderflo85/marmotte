@@ -2,6 +2,7 @@ import asyncio
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from django.db import connection
@@ -9,15 +10,24 @@ from django.test.utils import CaptureQueriesContext
 from pytest_django import Settings
 
 from marmotte.__version__ import __version__
+from marmotte.climate.tests.fakes import FakeSensor
+from marmotte.climate.utils.sensor import RoomReading
+from marmotte.climate.utils.watcher import MEASURE_MAX_AGE_S
+from marmotte.climate.utils.watcher import ClimateWatcher
+from marmotte.common import clock_sync
+from marmotte.common.boot import BootReading
 from marmotte.common.enums import CameraStatus
+from marmotte.common.enums import ClimateLevel
 from marmotte.common.enums import ComponentStatus
 from marmotte.common.enums import DayNight
+from marmotte.common.enums import FailureNotice
 from marmotte.common.enums import MicStatus
 from marmotte.common.enums import MicTestState
 from marmotte.common.enums import Mode
 from marmotte.common.enums import NetworkLink
 from marmotte.common.enums import RefusalCode
 from marmotte.common.enums import Service
+from marmotte.common.enums import WatchedPart
 from marmotte.common.enums import WifiBand
 from marmotte.modes.models import ModeState
 from marmotte.modes.tests.factories import set_mode_state
@@ -26,6 +36,7 @@ from marmotte.naming.utils.certificate import Certificate
 from marmotte.naming.utils.certificate import CertificateWatcher
 from marmotte.notifications.tests.factories import make_phone
 from marmotte.preferences.models import Preferences
+from marmotte.status.runtime import WebRuntime
 from marmotte.status.tests.fakes import UPTIME_S
 from marmotte.status.tests.fakes import FakeBootClock
 from marmotte.status.tests.fakes import FakeCameraProbe
@@ -260,6 +271,219 @@ class TestBuildState:
         assert queries.captured_queries
         assert all(query["sql"].lstrip().upper().startswith("SELECT") for query in queries.captured_queries)
         assert sorted(settings.RUN_DIR.iterdir()) == files_before
+
+
+def _runtime_with_climate(clock: FakeBootClock, sensor: FakeSensor) -> WebRuntime:
+    """A runtime whose climate watcher has just measured what ``sensor`` reads."""
+    runtime = make_runtime(clock)
+    runtime.climate = ClimateWatcher(sensor, clock)
+    asyncio.run(runtime.climate.tick())
+    return runtime
+
+
+def _observe(
+    runtime: WebRuntime,
+    uptime_s: float,
+    *,
+    detection: bool = True,
+    sending: bool = True,
+    mic: MicStatus = MicStatus.OK,
+) -> None:
+    """One round of the failure watch at ``uptime_s``, on a babyphone that has started."""
+    runtime.failures.observe(
+        BootReading("b", uptime_s),
+        boot_done=True,
+        maintenance=False,
+        detection=detection,
+        sending=sending,
+        camera=CameraStatus.OK,
+        mic=mic,
+    )
+
+
+@pytest.mark.django_db
+class TestHealthInState:
+    def test_gives_the_parts_and_the_right_to_reboot(self, clock: FakeBootClock) -> None:
+        """A detection that stays down is said so, and the parents may restart the babyphone."""
+        # GIVEN
+        set_mode_state()
+        runtime = make_runtime(clock)
+        _observe(runtime, 900.0)
+        _observe(runtime, 940.0, detection=False)
+        _observe(runtime, 990.0, detection=False)
+        # WHEN
+        state = build_state(runtime)
+        # THEN
+        assert (state.detection.status, state.detection.warning) == (ComponentStatus.FAILED, FailureNotice.FAILED)
+        assert (state.sending.status, state.sending.warning) == (ComponentStatus.OK, FailureNotice.NONE)
+        assert state.reboot_allowed is True
+        assert state.last_repaired is None
+
+    def test_an_unstable_micro_is_told_with_the_right_to_reboot(self, clock: FakeBootClock) -> None:
+        """Three short silences leave the micro ``ok`` now: its warning says why the restart is offered."""
+        # GIVEN
+        set_mode_state()
+        runtime = make_runtime(clock)
+        _observe(runtime, 800.0)
+        for start_s in (840.0, 880.0, 920.0):
+            _observe(runtime, start_s, mic=MicStatus.SILENT)
+            _observe(runtime, start_s + 10.0)
+        # WHEN
+        state = build_state(runtime)
+        # THEN
+        assert state.mic.warning == FailureNotice.UNSTABLE
+        assert state.reboot_allowed is True
+
+    @pytest.mark.parametrize("maintenance", [False, True])
+    def test_no_reboot_without_a_reason_to(self, clock: FakeBootClock, maintenance: bool) -> None:
+        """Nothing failing, or a maintenance under way: the restart is not offered."""
+        # GIVEN
+        set_mode_state(maintenance=maintenance)
+        runtime = make_runtime(clock)
+        _observe(runtime, 900.0)
+        if maintenance:
+            _observe(runtime, 940.0, sending=False)
+            _observe(runtime, 990.0, sending=False)
+        # WHEN
+        state = build_state(runtime)
+        # THEN
+        assert state.reboot_allowed is False
+
+    def test_gives_the_last_repair_and_its_age(self, clock: FakeBootClock) -> None:
+        """The part repaired last is given with the seconds since, on the boot clock."""
+        # GIVEN
+        set_mode_state()
+        runtime = make_runtime(clock)
+        _observe(runtime, 900.0)
+        _observe(runtime, 940.0, sending=False)
+        _observe(runtime, 960.0)
+        clock.uptime_s = 1000.0
+        # WHEN
+        state = build_state(runtime)
+        # THEN
+        assert state.last_repaired is not None
+        assert (state.last_repaired.part, state.last_repaired.age_s) == (WatchedPart.SENDING, 40.0)
+
+    def test_gives_the_last_image_and_the_lost_internet(self, clock: FakeBootClock) -> None:
+        """The age of the last image comes from the camera, the loss of internet from the network."""
+        # GIVEN
+        set_mode_state()
+        camera = FakeCameraProbe(CameraStatus.FAILED)
+        camera.image_age_s = 40.0
+        network = FakeProbe(internet_lost=True)
+        # WHEN
+        state = build_state(make_runtime(clock, camera, network))
+        # THEN
+        assert state.camera.last_image_age_s == 40.0
+        assert state.network.internet_lost is True
+
+    def test_correction_applies_at_once_and_changes_the_colour(self, clock: FakeBootClock) -> None:
+        """The last measure is corrected without waiting for a new one, and coloured as it is then shown."""
+        # GIVEN
+        set_mode_state()
+        sensor = FakeSensor()
+        sensor.room_value = RoomReading(20.0, 48.0)
+        runtime = _runtime_with_climate(clock, sensor)
+        clock.uptime_s += 30.0
+        # WHEN
+        before = build_state(runtime).climate
+        Preferences.objects.update(temperature_offset_c=0.1)
+        after = build_state(runtime).climate
+        # THEN
+        assert (before.temperature_c, before.temperature_level, before.age_s) == (20.0, ClimateLevel.GREEN, 30.0)
+        assert (after.temperature_c, after.temperature_level) == (20.1, ClimateLevel.YELLOW)
+
+    def test_colours_judge_the_value_that_is_shown(self, clock: FakeBootClock) -> None:
+        """A tenth of a degree and a whole % are sent, and the colour is the one of what is sent."""
+        # GIVEN
+        set_mode_state()
+        sensor = FakeSensor()
+        sensor.room_value = RoomReading(20.04, 39.6)
+        # WHEN
+        climate = build_state(_runtime_with_climate(clock, sensor)).climate
+        # THEN
+        assert (climate.temperature_c, climate.temperature_level) == (20.0, ClimateLevel.GREEN)
+        assert (climate.humidity, climate.humidity_level) == (40, ClimateLevel.GREEN)
+
+    def test_a_temperature_near_zero_has_no_minus_sign(self, clock: FakeBootClock) -> None:
+        """A measure that rounds to zero from below is sent as 0.0, never -0.0."""
+        # GIVEN
+        set_mode_state()
+        sensor = FakeSensor()
+        sensor.room_value = RoomReading(-0.04, 48.0)
+        # WHEN
+        climate = build_state(_runtime_with_climate(clock, sensor)).climate
+        # THEN
+        assert str(climate.temperature_c) == "0.0"
+
+    @pytest.mark.parametrize("case", ["no watcher", "no reading", "too old"])
+    def test_no_climate_without_a_recent_measure(self, clock: FakeBootClock, case: str) -> None:
+        """Without a sensor, or with a measure too old, the five fields are ``null`` together."""
+        # GIVEN
+        set_mode_state()
+        sensor = FakeSensor()
+        if case == "no reading":
+            sensor.room_value = None
+        runtime = make_runtime(clock) if case == "no watcher" else _runtime_with_climate(clock, sensor)
+        if case == "too old":
+            clock.uptime_s += MEASURE_MAX_AGE_S + 1
+        # WHEN
+        climate = build_state(runtime).climate
+        # THEN
+        assert list(climate.model_dump().values()) == [None] * 5
+
+    @pytest.mark.parametrize(
+        ("board_c", "expected"), [(52.4, (52, False)), (79.4, (79, False)), (79.5, (80, True)), (None, (None, False))]
+    )
+    def test_hot_board_is_judged_on_the_shown_degree(
+        self, clock: FakeBootClock, board_c: float | None, expected: tuple[int | None, bool]
+    ) -> None:
+        """The chip is given to the degree, and is hot once that degree reaches the limit."""
+        # GIVEN
+        set_mode_state()
+        sensor = FakeSensor()
+        sensor.board_value = board_c
+        # WHEN
+        board = build_state(_runtime_with_climate(clock, sensor)).board
+        # THEN
+        assert (board.temperature_c, board.hot) == expected
+
+    @pytest.mark.parametrize("synced", [False, True])
+    def test_says_whether_the_clock_is_set(
+        self, clock: FakeBootClock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, synced: bool
+    ) -> None:
+        """The app is told whether the time of day of the babyphone can be trusted."""
+        # GIVEN
+        set_mode_state()
+        monkeypatch.setattr(clock_sync, "TIMESYNC_DIR", tmp_path)
+        if synced:
+            (tmp_path / "synchronized").touch()
+        # WHEN
+        state = build_state(make_runtime(clock))
+        # THEN
+        assert state.clock_synced is synced
+
+    def test_reads_the_boot_clock_and_the_settings_once(
+        self, clock: FakeBootClock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One state reads the boot clock once and the settings of the parents once, so that its values agree."""
+        # GIVEN
+        set_mode_state()
+        readings: list[BootReading] = []
+        read = clock.read
+
+        def counted() -> BootReading:
+            readings.append(read())
+            return readings[-1]
+
+        monkeypatch.setattr(clock, "read", counted)
+        runtime = make_runtime(clock)
+        # WHEN
+        with CaptureQueriesContext(connection) as queries:
+            build_state(runtime)
+        # THEN
+        assert len(readings) == 1
+        assert sum("preferences_preferences" in query["sql"] for query in queries.captured_queries) == 1
 
 
 @pytest.mark.django_db

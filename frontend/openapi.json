@@ -1,6 +1,31 @@
 {
   "components": {
     "schemas": {
+      "BoardOut": {
+        "properties": {
+          "hot": {
+            "title": "Hot",
+            "type": "boolean"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          }
+        },
+        "required": [
+          "temperature_c",
+          "hot"
+        ],
+        "title": "BoardOut",
+        "type": "object"
+      },
       "CameraOut": {
         "properties": {
           "day_night": {
@@ -10,6 +35,17 @@
             "title": "Failure Accepted",
             "type": "boolean"
           },
+          "last_image_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Image Age S"
+          },
           "status": {
             "$ref": "#/components/schemas/CameraStatus"
           }
@@ -17,7 +53,8 @@
         "required": [
           "status",
           "failure_accepted",
-          "day_night"
+          "day_night",
+          "last_image_age_s"
         ],
         "title": "CameraOut",
         "type": "object"
@@ -100,8 +137,85 @@
         "title": "ChosenOut",
         "type": "object"
       },
+      "ClimateLevel": {
+        "description": "Colour of a temperature or of a humidity of the room.",
+        "enum": [
+          "green",
+          "yellow",
+          "orange"
+        ],
+        "title": "ClimateLevel",
+        "type": "string"
+      },
+      "ClimateOut": {
+        "description": "The room; every field is ``null`` without a sensor, or once its last measure is too old.",
+        "properties": {
+          "age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age S"
+          },
+          "humidity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidity"
+          },
+          "humidity_level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClimateLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "temperature_level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClimateLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "temperature_c",
+          "temperature_level",
+          "humidity",
+          "humidity_level",
+          "age_s"
+        ],
+        "title": "ClimateOut",
+        "type": "object"
+      },
       "ComponentStatus": {
-        "description": "State of a part of the babyphone that the web service cannot see for itself (camera, network).",
+        "description": "State of a part of the babyphone as the web service sees it (detection, sending, network).",
         "enum": [
           "ok",
           "failed",
@@ -215,6 +329,16 @@
         ],
         "title": "ErrorOut",
         "type": "object"
+      },
+      "FailureNotice": {
+        "description": "What is said of the failures of a watched part; as an announcement, ``none`` says that it works again.",
+        "enum": [
+          "none",
+          "failed",
+          "unstable"
+        ],
+        "title": "FailureNotice",
+        "type": "string"
       },
       "HealthOut": {
         "properties": {
@@ -412,11 +536,15 @@
           },
           "status": {
             "$ref": "#/components/schemas/MicStatus"
+          },
+          "warning": {
+            "$ref": "#/components/schemas/FailureNotice"
           }
         },
         "required": [
           "status",
-          "level_db"
+          "level_db",
+          "warning"
         ],
         "title": "MicOut",
         "type": "object"
@@ -659,6 +787,10 @@
               }
             ]
           },
+          "internet_lost": {
+            "title": "Internet Lost",
+            "type": "boolean"
+          },
           "link": {
             "$ref": "#/components/schemas/NetworkLink"
           },
@@ -681,7 +813,8 @@
           "status",
           "link",
           "ssid",
-          "band"
+          "band",
+          "internet_lost"
         ],
         "title": "NetworkOut",
         "type": "object"
@@ -764,6 +897,22 @@
           "setup_open"
         ],
         "title": "PairingOut",
+        "type": "object"
+      },
+      "PartOut": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ComponentStatus"
+          },
+          "warning": {
+            "$ref": "#/components/schemas/FailureNotice"
+          }
+        },
+        "required": [
+          "status",
+          "warning"
+        ],
+        "title": "PartOut",
         "type": "object"
       },
       "PersonOut": {
@@ -1058,6 +1207,23 @@
         "title": "RefusalCode",
         "type": "string"
       },
+      "RepairedOut": {
+        "properties": {
+          "age_s": {
+            "title": "Age S",
+            "type": "number"
+          },
+          "part": {
+            "$ref": "#/components/schemas/WatchedPart"
+          }
+        },
+        "required": [
+          "part",
+          "age_s"
+        ],
+        "title": "RepairedOut",
+        "type": "object"
+      },
       "SavedNetworkOut": {
         "properties": {
           "id": {
@@ -1183,13 +1349,23 @@
         "type": "object"
       },
       "StateOut": {
-        "description": "The whole state of the babyphone, as the parents' app shows it and as the event stream pushes it.\n\nDurations are relative (``…_remaining_s``): the clock of a phone may differ from the one of the Pi, so the app\ncounts down by itself from the moment it receives them.",
+        "description": "The whole state of the babyphone, as the parents' app shows it and as the event stream pushes it.\n\nDurations and ages are relative (``…_remaining_s``, ``…age_s``): the clock of a phone may differ from the one of\nthe Pi, so the app counts down, or up, by itself from the moment it receives them.",
         "properties": {
+          "board": {
+            "$ref": "#/components/schemas/BoardOut"
+          },
           "camera": {
             "$ref": "#/components/schemas/CameraOut"
           },
           "certificate": {
             "$ref": "#/components/schemas/CertificateOut"
+          },
+          "climate": {
+            "$ref": "#/components/schemas/ClimateOut"
+          },
+          "clock_synced": {
+            "title": "Clock Synced",
+            "type": "boolean"
           },
           "countdown_remaining_s": {
             "anyOf": [
@@ -1201,6 +1377,19 @@
               }
             ],
             "title": "Countdown Remaining S"
+          },
+          "detection": {
+            "$ref": "#/components/schemas/PartOut"
+          },
+          "last_repaired": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepairedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mic": {
             "$ref": "#/components/schemas/MicOut"
@@ -1214,12 +1403,19 @@
           "network": {
             "$ref": "#/components/schemas/NetworkOut"
           },
+          "reboot_allowed": {
+            "title": "Reboot Allowed",
+            "type": "boolean"
+          },
           "recipients": {
             "items": {
               "$ref": "#/components/schemas/PhoneOut"
             },
             "title": "Recipients",
             "type": "array"
+          },
+          "sending": {
+            "$ref": "#/components/schemas/PartOut"
           },
           "service": {
             "$ref": "#/components/schemas/Service"
@@ -1262,8 +1458,15 @@
           "mic",
           "mic_test",
           "camera",
+          "detection",
+          "sending",
           "network",
           "certificate",
+          "climate",
+          "board",
+          "clock_synced",
+          "last_repaired",
+          "reboot_allowed",
           "recipients",
           "sieste_blocked_by",
           "silent_blocked_by",
@@ -1360,6 +1563,17 @@
         ],
         "title": "VapidKeyOut",
         "type": "object"
+      },
+      "WatchedPart": {
+        "description": "Part of the babyphone whose failures the web service watches, and tells the parents.",
+        "enum": [
+          "detection",
+          "sending",
+          "camera",
+          "mic"
+        ],
+        "title": "WatchedPart",
+        "type": "string"
       },
       "WifiBand": {
         "description": "Radio band of a Wi-Fi network, in GHz.",
@@ -3066,7 +3280,7 @@
     },
     "/api/state/events": {
       "get": {
-        "description": "Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.\n\nThe durations (``…_remaining_s``) come from the last state of the loop of the web, at most 0.5 s old (2 s if the\nloop is late), and do not count as a change: the app counts them down by itself between two events. A phone that\nleaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.",
+        "description": "Push the whole state of the babyphone as server-sent events: at once, at each change, and every 15 seconds.\n\nThe durations (``…_remaining_s``) and the ages (``…age_s``) come from the last state of the loop of the web, at\nmost 0.5 s old (2 s if the loop is late), and do not count as a change: the app follows them between two events. A\nphone that leaves ends the stream, which holds nothing to clean; a phone removed from the nest has it closed.",
         "operationId": "stream_state",
         "parameters": [],
         "responses": {
