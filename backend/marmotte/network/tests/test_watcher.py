@@ -2070,7 +2070,7 @@ class TestNetworkWatcherInternet:
 
         run(scenario)
 
-    def test_an_unknown_moment_erases_nothing(self, rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+    def test_an_unknown_moment_erases_nothing(self, rig: Rig) -> None:
         """Not lost while the network is unknown; neither the link nor its network changed, so lost again after."""
         # GIVEN
         join_a_wifi_without_internet(rig)
@@ -2088,6 +2088,53 @@ class TestNetworkWatcherInternet:
             assert not unknown
             assert internet_lost(rig)
             assert times_tested(rig, "wlan0") == tested
+
+        run(scenario)
+
+    def test_a_test_that_ends_on_an_unknown_network_erases_nothing(self, rig: Rig) -> None:
+        """A search of a parent cannot read the network while the cable is tested: still lost at the next reading."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+
+        async def scenario() -> None:
+            await rig.until(lambda: internet_lost(rig))
+            held = rig.control.hold("test")
+            rig.clock.uptime_s += 30
+            round_ = asyncio.create_task(rig.watcher.tick())
+            await held.entered.wait()
+            rig.control.failing.add("read")
+            rig.watcher.scan()
+            await rig.idle()
+            rig.control.failing.clear()
+            # WHEN
+            held.release.set()
+            await round_
+            # THEN
+            assert internet_lost(rig)
+
+        run(scenario)
+
+    def test_a_success_that_ends_on_an_unknown_network_counts(self, rig: Rig) -> None:
+        """The test of the link followed succeeds while the network cannot be read: not lost any more."""
+        # GIVEN
+        rig.control.cable, rig.probe.cable_online = True, False
+
+        async def scenario() -> None:
+            await rig.until(lambda: internet_lost(rig))
+            held = rig.control.hold("test")
+            rig.clock.uptime_s += 30
+            round_ = asyncio.create_task(rig.watcher.tick())
+            await held.entered.wait()
+            rig.control.failing.add("read")
+            rig.watcher.scan()
+            await rig.idle()
+            rig.control.failing.clear()
+            # WHEN
+            rig.probe.cable_online = True
+            held.release.set()
+            await round_
+            # THEN
+            assert not internet_lost(rig)
 
         run(scenario)
 

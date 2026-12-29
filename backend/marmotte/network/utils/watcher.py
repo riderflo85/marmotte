@@ -448,6 +448,9 @@ class NetworkWatcher:
 
     def _follow_link(self) -> None:
         """Start the count of failed tests again when the link used, or its network, is another."""
+        # An unknown network is not another one.
+        if self._reading is None:
+            return
         status = self.status()
         used = (status.link, status.ssid if status.link == NetworkLink.WIFI else None)
         if used != self._used:
@@ -456,7 +459,8 @@ class NetworkWatcher:
     def _count(self, results: dict[NetworkLink, bool]) -> None:
         """Count the test of the link used among those of a round, and log a loss of internet and its end."""
         self._follow_link()
-        online = results.get(self.status().link)
+        # The link followed: an unknown network says ``none``, and the result of its test still counts.
+        online = None if self._used is None else results.get(self._used[0])
         # An operation is changing the network: what was known stays.
         if online is None or self._operation is not None:
             return
