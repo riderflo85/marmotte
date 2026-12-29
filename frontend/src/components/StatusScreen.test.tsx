@@ -123,6 +123,22 @@ describe("StatusScreen", () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
+  it.each([
+    [{ status: "ok", internet_lost: true }, "⚠ Réseau : sans internet", "bad"],
+    [{ status: "ok", internet_lost: false }, "✓ Réseau : ok", "good"],
+    [{ status: "failed", internet_lost: true }, "⚠ Réseau : en panne", "bad"],
+    [{ status: "unknown", internet_lost: true }, "? Réseau : inconnu", "unknown"],
+  ] as const)("the network indicator says a lost internet: %j", async (network, text, level) => {
+    // GIVEN a network with or without internet
+    await renderAppWithState(makeState({ network }));
+
+    // THEN its indicator says so, and only a working network is called without internet
+    const indicators = await screen.findByRole("list", { name: "Indicateurs du babyphone" });
+    const item = within(indicators).getAllByRole("listitem")[3];
+    expect(item).toHaveTextContent(text);
+    expect(item).toHaveAttribute("data-level", level);
+  });
+
   it.each(["silent", "test_failed"] as const)("mic failed (%s) offers the test again", async (status) => {
     // GIVEN a micro that is out of order
     const { requests } = await renderAppWithState(makeState({ mic: { status } }), {

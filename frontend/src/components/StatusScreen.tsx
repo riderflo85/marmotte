@@ -76,10 +76,11 @@ function cameraIndicator(status: CameraStatus): Indicator {
   }
 }
 
-function networkIndicator(status: ComponentStatus): Indicator {
+function networkIndicator({ status, internet_lost }: StateOut["network"]): Indicator {
   switch (status) {
     case ComponentStatus.OK:
-      return { text: "ok", level: "good" };
+      // A working link with no way out is not « ok »: the warning under it says that no alert can leave.
+      return internet_lost ? { text: "sans internet", level: "bad" } : { text: "ok", level: "good" };
     case ComponentStatus.FAILED:
       return { text: "en panne", level: "bad" };
     case ComponentStatus.UNKNOWN:
@@ -486,7 +487,7 @@ export function StatusScreen() {
           <IndicatorItem label="Micro" indicator={micIndicator(state.mic.status)} />
           <IndicatorItem label="IA" indicator={detectionIndicator(state.detection.status)} />
           <IndicatorItem label="Caméra" indicator={cameraIndicator(state.camera.status)} detail={lastImage} />
-          <IndicatorItem label="Réseau" indicator={networkIndicator(state.network.status)} />
+          <IndicatorItem label="Réseau" indicator={networkIndicator(state.network)} />
         </ul>
         {state.network.link === "wifi" && state.network.band === WifiBand["2_4"] && (
           <p className={styles.note}>Wi-Fi en 2,4 GHz : l'image peut se figer.</p>
