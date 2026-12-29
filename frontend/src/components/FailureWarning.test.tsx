@@ -48,7 +48,9 @@ describe("FailureWarning", () => {
     renderWarning({ sending: { warning: "failed" } });
 
     // THEN
-    expect(screen.getByRole("status")).toHaveTextContent("Les alertes de pleur passent par le secours.");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Pendant une Sieste, les alertes de pleur passent par le service de secours.",
+    );
     expect(screen.getByRole("status")).not.toHaveClass(styles.strong!);
   });
 

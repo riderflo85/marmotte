@@ -50,19 +50,30 @@ describe("failureWarnings", () => {
       { sending: { warning: "failed" } },
       "sending",
       SENDING,
-      "Les alertes de pleur passent par le secours.",
+      "Pendant une Sieste, les alertes de pleur passent par le service de secours.",
     ],
     [
       "an unstable sending",
       { sending: { warning: "unstable" } },
       "sending",
       "Envoi des notifications instable",
-      "Les alertes de pleur passent par le secours.",
+      "Pendant une Sieste, les alertes de pleur passent par le service de secours.",
     ],
   ])("warns about %s", (_case, overrides, id, title, detail) => {
     // GIVEN / WHEN / THEN
     expect(failureWarnings(armed(overrides))).toEqual([{ id, title, detail }]);
   });
+
+  it.each(["silent", "setup", "countdown", "sieste"] as const)(
+    "says what stands in for the sending in every mode: %s",
+    (mode) => {
+      // GIVEN a failed sending and nothing else
+      const [sending] = failureWarnings(armed({ mode, sending: { warning: "failed" } }));
+
+      // THEN
+      expect(sending?.detail).toBe("Pendant une Sieste, les alertes de pleur passent par le service de secours.");
+    },
+  );
 
   it("says that nothing leaves when the sending fails and the alerts are cut", () => {
     // GIVEN a failed sending on the setup Wi-Fi, which has no warning of its own here

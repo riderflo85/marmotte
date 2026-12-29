@@ -258,7 +258,7 @@ class TestNotificationContent:
             (
                 NotificationKind.SENDING_FAILED,
                 "Envoi des notifications en panne",
-                "Les alertes de pleur passent par le secours",
+                "Pendant une Sieste, les alertes de pleur passent par le service de secours",
                 Urgency.HIGH,
             ),
             (

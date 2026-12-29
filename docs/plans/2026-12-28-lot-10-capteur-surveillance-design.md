@@ -142,6 +142,8 @@ Provisoires jusqu'au lot 12.
 | Caméra instable | « Caméra instable » | « L'image se coupe souvent » | Normale |
 | Caméra rétablie | « Caméra rétablie » | « L'image est revenue » | Normale |
 
+*Amendé le 2026-12-29 (relecture finale)* : les alertes de pleur n'existent que pendant une Sieste, et le message de l'envoi part aussi en Surveillance et pendant le compte à rebours ; l'app l'affiche aussi hors service. Il dit donc « Pendant une Sieste, les alertes de pleur passent par le service de secours » ; la même phrase vaut pour « Choix faits à la conception », plus bas.
+
 « Tout fonctionne à nouveau » n'est envoyé que si rien d'autre n'est en panne ; sinon, « Les notifications partent à nouveau ». De même, « Les alertes fonctionnent à nouveau » (détection **ou** micro rétabli) attend que ni la détection ni le micro, test raté compris, ne soit encore en panne.
 
 ### Quand c'est l'envoi qui est en panne

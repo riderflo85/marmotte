@@ -70,7 +70,9 @@ export function failureWarnings(state: StateOut): FailureWarning[] {
         state.sending.warning === FailureNotice.UNSTABLE
           ? "Envoi des notifications instable"
           : "Envoi des notifications en panne",
-      detail: alertsCut(state) ? "Les alertes ne partent plus." : "Les alertes de pleur passent par le secours.",
+      detail: alertsCut(state)
+        ? "Les alertes ne partent plus."
+        : "Pendant une Sieste, les alertes de pleur passent par le service de secours.",
     },
   ];
   return warnings.filter((warning) => warning !== false);

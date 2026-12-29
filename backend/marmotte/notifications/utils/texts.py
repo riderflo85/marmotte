@@ -114,7 +114,7 @@ def notification_content(
         case NotificationKind.DETECTION_RESTORED_SILENT:
             return _information("Détection rétablie", "Tu peux relancer la sieste", "/")
         case NotificationKind.SENDING_FAILED:
-            return _sending_failed("Les alertes de pleur passent par le secours")
+            return _sending_failed("Pendant une Sieste, les alertes de pleur passent par le service de secours")
         case NotificationKind.SENDING_FAILED_NO_ALERTS:
             return _sending_failed("Les alertes ne partent plus")
         case NotificationKind.SENDING_RESTORED:

@@ -453,6 +453,8 @@ Réglages : « Correction de la température (en °C) », avec son bouton, et la
 | Envoi, alertes non coupées | « Envoi des notifications en panne » | « Les alertes de pleur passent par le secours. » |
 | Envoi, alertes coupées | « Envoi des notifications en panne » | « Les alertes ne partent plus. » |
 
+*Amendé le 2026-12-29 (relecture finale)* : les alertes de pleur n'existent que pendant une Sieste. La notification (`SENDING_FAILED`) dit « Pendant une Sieste, les alertes de pleur passent par le service de secours » et l'app la même phrase, avec un point.
+
 - L'écran d'état les montre **tous** (celui du micro reste `MicSection`, avec son test) ; le live montre **le premier seulement**, en grand, en haut, sans cacher le centre de l'image ni les boutons. Le bouton suit les avertissements sur les deux écrans.
 - Fenêtre (`ConfirmDialog`) : « Redémarrer le babyphone ? », « Le live sera coupé, jusqu'à 2 min 30. », et en service « La Sieste reprendra seule. » ou « La Surveillance reprendra seule. ». Après la réponse 202 : « Le babyphone redémarre… », jusqu'au premier de ces trois moments : un état dont `mode` **passe à** `starting` (il peut l'être déjà quand on touche le bouton), le premier état reçu après que le flux a quitté `live` (`StreamSnapshot.status`, `silent` ou `connecting`), ou 3 min. La Surveillance ne passe jamais par `starting` ; en simulation, elle attend donc les 3 min.
 - La fenêtre se ferme si l'alarme sonne, comme dans `Actions`.
