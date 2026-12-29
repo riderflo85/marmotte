@@ -68,11 +68,11 @@ class TestStopOfTheWeb:
         assert "KillMode=mixed" in service
 
 
-def quoted_actions(rule: str) -> list[str]:
-    """The actions listed in ``var actions`` of a polkit rule, sorted."""
-    listed = re.search(r"var actions = \[([^\]]*)\]", rule)
+def listed_items(rule: str, name: str) -> list[str]:
+    """The items of the list ``var <name>`` of a polkit rule as written, quotes included, sorted."""
+    listed = re.search(rf"var {name} = \[([^\]]*)\]", rule)
     assert listed is not None
-    return sorted(re.findall(r'"([^"]+)"', listed[1]))
+    return sorted(item.strip() for item in listed[1].split(","))
 
 
 @pytest.mark.parametrize(("name", "watchdog_s"), WATCHDOGS.items())
@@ -98,12 +98,11 @@ class TestPolkitRule:
         # GIVEN
         text = (SYSTEM_DIR / "polkit" / "50-marmotte.rules").read_text()
         # WHEN
-        units = re.findall(r'"([\w@.-]+\.service)"', text.split("polkit.addRule(")[1])
-        verbs = re.search(r"var verbs = \[([^\]]*)\]", text)
+        units = listed_items(text, "units")
+        verbs = listed_items(text, "verbs")
         # THEN
-        assert sorted(units) == sorted(f"{name}.service" for name in COMMANDS)
-        assert verbs is not None
-        assert re.findall(r'"([^"]+)"', verbs[1]) == ["start", "stop", "restart"]
+        assert units == sorted(f'"{name}.service"' for name in COMMANDS)
+        assert verbs == ['"restart"', '"start"', '"stop"']
         rule = " ".join(text.split("polkit.addRule(")[1].split("});")[0].split())
         assert (
             'if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "@USER@" && '
@@ -135,8 +134,8 @@ class TestPolkitRule:
         rules = [rule for rule in text.split("polkit.addRule(")[1:] if "org.freedesktop.NetworkManager" in rule]
         # THEN
         assert len(rules) == 1
-        assert quoted_actions(rules[0]) == [
-            f"org.freedesktop.NetworkManager.{right}"
+        assert listed_items(rules[0], "actions") == [
+            f'"org.freedesktop.NetworkManager.{right}"'
             for right in ("network-control", "settings.modify.system", "wifi.scan", "wifi.share.protected")
         ]
         assert "enable-disable-wifi" not in text
@@ -152,9 +151,9 @@ class TestPolkitRule:
         rules = [rule for rule in text.split("polkit.addRule(")[1:] if "org.freedesktop.login1" in rule]
         # THEN
         assert len(rules) == 1
-        assert quoted_actions(rules[0]) == [
-            "org.freedesktop.login1.reboot",
-            "org.freedesktop.login1.reboot-multiple-sessions",
+        assert listed_items(rules[0], "actions") == [
+            '"org.freedesktop.login1.reboot"',
+            '"org.freedesktop.login1.reboot-multiple-sessions"',
         ]
         assert text.count("org.freedesktop.login1.") == 2
         rule = " ".join(rules[0].split("});")[0].split())
