@@ -163,7 +163,7 @@ describe("StatusScreen", () => {
 
   it("camera failed can be accepted and becomes an indicator", async () => {
     // GIVEN a camera that is out of order and that the parents did not accept yet
-    const failed = makeState({ camera: { status: "failed", failure_accepted: false } });
+    const failed = inService({ camera: { status: "failed", failure_accepted: false } });
     const { requests, queryClient } = await renderAppWithState(failed, {
       routes: {
         "POST /api/camera/accept-failure": {
@@ -909,5 +909,79 @@ describe("StatusScreen, the health of the babyphone", () => {
 
     // THEN
     expect(screen.queryByText(/Babyphone :|chauffe/)).not.toBeInTheDocument();
+  });
+});
+
+describe("StatusScreen, the warnings of a failure", () => {
+  it("shows them all, the micro first, and the restart", async () => {
+    // GIVEN everything failing
+    await renderAppWithState(
+      inService({
+        mic: { status: "silent", warning: "failed" },
+        detection: { status: "failed", warning: "failed" },
+        network: { internet_lost: true },
+        sending: { status: "failed", warning: "failed" },
+        camera: { status: "failed" },
+        reboot_allowed: true,
+      }),
+    );
+
+    // THEN each has its section, before the one of the camera, and the button follows them
+    const names = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
+    expect(names.slice(names.indexOf("Micro"))).toEqual([
+      "Micro",
+      "Détection",
+      "Internet",
+      "Envoi des notifications",
+      "Caméra",
+    ]);
+    expect(screen.getByRole("region", { name: "Détection" })).toHaveTextContent("La détection est en panne.");
+    expect(screen.getByRole("region", { name: "Internet" })).toHaveTextContent("Le babyphone n'a pas internet.");
+    expect(screen.getByRole("region", { name: "Envoi des notifications" })).toHaveTextContent(
+      "Les alertes ne partent plus.",
+    );
+    const camera = screen.getByRole("region", { name: "Caméra" });
+    expect(camera).not.toHaveTextContent("Les alertes continuent.");
+    const button = screen.getByRole("button", { name: "Redémarrer le babyphone" });
+    expect(camera.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+
+  it.each<[string, Parameters<typeof makeState>[0]]>([
+    ["starting", { mode: "starting" }],
+    ["setup", { mode: "setup", service: "none" }],
+    ["countdown", { mode: "countdown" }],
+    ["silent", { mode: "silent", service: "silent" }],
+    ["maintenance", { mode: "maintenance" }],
+    ["no recipient", { recipients: [] }],
+    ["an invalid subscription", { recipients: [makePhone({ subscription_valid: false })] }],
+  ])("does not say under the camera that the alerts go on: %s", async (_case, overrides) => {
+    // GIVEN no alert that could leave
+    await renderAppWithState(inService({ camera: { status: "failed" }, ...overrides }));
+
+    // THEN
+    expect(screen.getByRole("region", { name: "Caméra" })).not.toHaveTextContent("Les alertes continuent.");
+  });
+
+  it("does not say under the camera that the alerts go on while the state may be an old one", async () => {
+    // GIVEN the app waiting again for a message
+    streamIs({ status: "connecting", lastMessageAt: Date.now(), reachedSinceOpening: true });
+
+    // WHEN
+    await renderAppWithState(inService({ camera: { status: "failed" } }));
+
+    // THEN
+    expect(screen.getByRole("region", { name: "Caméra" })).not.toHaveTextContent("Les alertes continuent.");
+  });
+
+  it("says that cries may be missed for a micro that often stops, and offers the test", async () => {
+    // GIVEN
+    await renderAppWithState(inService({ mic: { warning: "unstable" }, camera: { status: "failed" } }));
+
+    // THEN
+    const micro = screen.getByRole("region", { name: "Micro" });
+    expect(micro).toHaveTextContent("Des pleurs peuvent être manqués");
+    expect(micro).toHaveTextContent("Le micro s'arrête souvent.");
+    expect(within(micro).getByRole("button", { name: "Refaire le test" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Caméra" })).toHaveTextContent("Les alertes continuent.");
   });
 });

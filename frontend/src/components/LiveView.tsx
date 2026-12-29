@@ -11,10 +11,13 @@ import { useBabyphoneState, useNow, useStreamSnapshot } from "../state/hooks.ts"
 import { isOldState } from "../state/stateStream.ts";
 import { ClimateLine } from "./ClimateLine.tsx";
 import { DayNightToggle } from "./DayNightToggle.tsx";
+import { FailureWarning } from "./FailureWarning.tsx";
 import styles from "./LiveView.module.css";
 import { useRegisterLiveView } from "./liveViews.ts";
 import { ProblemBanner } from "./ProblemBanner.tsx";
+import { RebootButton } from "./RebootButton.tsx";
 import { SoundButton } from "./SoundButton.tsx";
+import { useMediaQuery, WIDE_QUERY } from "./useMediaQuery.ts";
 
 /**
  * Starts the video. `false` when the browser refuses to play it with its sound until the parent has touched the page
@@ -63,9 +66,10 @@ type LiveViewProps = {
 
 /**
  * The live: the image and the sound of the camera, with over the image the mode of the babyphone, the temperature and
- * the humidity of the room, why the live is cut if it is, "Caméra indisponible, son seul" when only the sound arrives,
- * the button of the sound and the switch of the day and the night. It keeps the screen on for as long as the live is
- * open.
+ * the humidity of the room, the gravest failure of the babyphone with the restart that may repair it (on a wide screen
+ * the restart is on the state, next to the live), why the live is cut if it is, "Caméra indisponible, son seul" when
+ * only the sound arrives, the button of the sound and the switch of the day and the night. It keeps the screen on for
+ * as long as the live is open.
  *
  * The zoom (`usePinchZoom`): the zone of the live is the whole screen of it, and the fingers magnify the image from 1 to
  * 4 times, drag it, and bring it back to its size with a double touch. Only the video is magnified: the title, the
@@ -81,6 +85,7 @@ type LiveViewProps = {
  */
 export function LiveView({ session }: LiveViewProps) {
   useRegisterLiveView();
+  const wide = useMediaQuery(WIDE_QUERY);
   const { status, stream, trouble, troubleSince } = useLiveSnapshot(session);
   const { state, receivedAt } = useBabyphoneState();
   const now = useNow();
@@ -223,14 +228,20 @@ export function LiveView({ session }: LiveViewProps) {
         />
       </div>
       <div className={styles.top}>
-        {title !== null && (
-          <p className={styles.mode} data-stale={oldState}>
-            {title}
-          </p>
-        )}
-        {state !== undefined && (
-          <ClimateLine climate={state.climate} receivedAt={receivedAt} compact stale={oldState} />
-        )}
+        <div className={styles.heading}>
+          {title !== null && (
+            <p className={styles.mode} data-stale={oldState}>
+              {title}
+            </p>
+          )}
+          {state !== undefined && (
+            <ClimateLine climate={state.climate} receivedAt={receivedAt} compact stale={oldState} />
+          )}
+        </div>
+        <div className={styles.failure}>
+          <FailureWarning />
+          {!wide && <RebootButton overImage />}
+        </div>
         <ProblemBanner liveTrouble={trouble} troubleSince={troubleSince} />
         {(status === "idle" || status === "connecting" || status === "closed") && (
           <p role="status" className={styles.notice}>
