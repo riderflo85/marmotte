@@ -1,6 +1,6 @@
 # Fonction : notifications Web Push
 
-Dernière vérification : 2026-12-02 · ff85aa9 ; parties de l'appairage : 2026-12-24 · b5a7d2c ; parties du lot 10 : 2026-12-29 · 9ef174f
+Dernière vérification : 2026-12-02 · ff85aa9 ; parties de l'appairage : 2026-12-24 · b5a7d2c ; parties du lot 10 : 2026-12-29 · 63f70e7
 
 ## Résumé
 
@@ -208,7 +208,7 @@ Le contenu est déclaratif (`utils/payload.py`) et reste sous la limite de 4 Ko 
 | `detection_unstable` | Détection instable | Elle s'arrête souvent : des pleurs peuvent être manqués | `high` | 86 400 s | `/` |
 | `detection_restored` | Détection rétablie | Les alertes fonctionnent à nouveau | `normal` | 86 400 s | `/` |
 | `detection_restored_silent` | Détection rétablie | Tu peux relancer la sieste | `normal` | 86 400 s | `/` |
-| `sending_failed` | Envoi des notifications en panne | Les alertes de pleur passent par le secours | `high` | 86 400 s | `/` |
+| `sending_failed` | Envoi des notifications en panne | Pendant une Sieste, les alertes de pleur passent par le service de secours | `high` | 86 400 s | `/` |
 | `sending_failed_no_alerts` | Envoi des notifications en panne | Les alertes ne partent plus | `high` | 86 400 s | `/` |
 | `sending_restored` | Notifications rétablies | Tout fonctionne à nouveau | `normal` | 86 400 s | `/` |
 | `sending_restored_only` | Notifications rétablies | Les notifications partent à nouveau | `normal` | 86 400 s | `/` |

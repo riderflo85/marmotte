@@ -73,7 +73,7 @@ Les cinq situations que la spec implique sans qu'aucun lot ne les teste naturell
 
 *Amendé le 2026-12-26 (lot 9)* : le **démarrage automatique** des trois programmes (unités systemd) passe du lot 11 au lot 9, dans une forme simple ; le durcissement des services (utilisateur dédié, droits réduits), l'image et l'outil de l'étiquette restent au lot 11. Voir `docs/plans/2026-12-26-lot-9-reseau-design.md`.
 
-*Amendé le 2026-12-29 (lot 10)* : le lot 10 est construit, pas encore essayé sur le Pi. F-45 (le veilleur) reste à la V2 ; une panne n'est notifiée que si elle dure ou se répète, et le redémarrage du Pi depuis l'app s'ajoute. Voir `docs/features/surveillance.md` et `docs/features/temperature.md`.
+*Amendé le 2026-12-29 (lot 10)* : le lot 10 est construit et essayé en partie sur le Pi (`docs/plans/resultats-tests-prealables.md`, « Lot 10 »). F-45 (le veilleur) reste à la V2 ; une panne n'est notifiée que si elle dure ou se répète, et le redémarrage du Pi depuis l'app s'ajoute. Voir `docs/features/surveillance.md` et `docs/features/temperature.md`.
 
 ```mermaid
 flowchart LR

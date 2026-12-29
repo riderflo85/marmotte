@@ -1,8 +1,8 @@
 # Fonction : la surveillance (réparations, pannes annoncées, redémarrage)
 
-Dernière vérification : 2026-12-29 · 9ef174f
+Dernière vérification : 2026-12-29 · 63f70e7
 
-> **État** : écrit d'après le code de la branche `feat/12-sensor-and-monitoring` (lot 10, pas encore fusionnée). Le code a tourné dans les tests et, en partie, en simulation sur un PC. **Rien n'est essayé sur le Pi**, sauf les essais préalables (`docs/plans/resultats-tests-prealables.md`, « Lot 10 ») et le branchement du capteur.
+> **État** : écrit d'après le code de la branche `feat/12-sensor-and-monitoring` (lot 10, pas encore fusionnée). Le code a tourné dans les tests, en partie en simulation sur un PC, et **en partie sur le Pi** le 2026-12-29 (code `63f70e7`, sur un partage de connexion) ; les résultats et ce qui reste à essayer : `docs/plans/resultats-tests-prealables.md`, « Lot 10 ».
 
 ## Résumé
 
@@ -131,7 +131,7 @@ Les textes sont ceux de `notifications/utils/texts.py`, provisoires jusqu'au lot
 | Détection instable | Détection instable | Elle s'arrête souvent : des pleurs peuvent être manqués | haute |
 | Détection revenue, compte à rebours ou Sieste | Détection rétablie | Les alertes fonctionnent à nouveau | normale |
 | Détection revenue, sinon | Détection rétablie | Tu peux relancer la sieste | normale |
-| Envoi en panne ou instable | Envoi des notifications en panne | Les alertes de pleur passent par le secours | haute |
+| Envoi en panne ou instable | Envoi des notifications en panne | Pendant une Sieste, les alertes de pleur passent par le service de secours | haute |
 | Idem, détection ou micro déjà annoncés en panne | Envoi des notifications en panne | Les alertes ne partent plus | haute |
 | Envoi revenu, rien d'autre en panne | Notifications rétablies | Tout fonctionne à nouveau | normale |
 | Envoi revenu, sinon | Notifications rétablies | Les notifications partent à nouveau | normale |
@@ -175,7 +175,7 @@ Les avertissements, du plus grave au moins grave (`frontend/src/state/failures.t
 | Aucune alerte ne peut partir | Le babyphone n'a pas internet. | `docs/features/reseau.md` |
 | Des pleurs peuvent être manqués | Le micro s'arrête souvent. | Micro instable |
 | Des pleurs peuvent être manqués | La détection s'arrête souvent. | Détection instable |
-| Envoi des notifications en panne (ou instable) | Les alertes de pleur passent par le secours. (ou « Les alertes ne partent plus. ») | Envoi en panne ou instable |
+| Envoi des notifications en panne (ou instable) | Pendant une Sieste, les alertes de pleur passent par le service de secours. (ou « Les alertes ne partent plus. ») | Envoi en panne ou instable |
 
 **Sur le live** : seulement le premier de la liste, et rien quand le babyphone ne répond plus. La caméra garde ses messages à elle. « Les alertes continuent. » ne s'affiche que pendant une Sieste, avec un destinataire joignable, sur un état à jour, et sans rien qui coupe les alertes.
 
@@ -227,7 +227,8 @@ Ce qui n'est dit nulle part, ou mal :
 - **Une coupure brève juste avant une longue panne** retarde son « rétabli » à 10 min.
 - **Une caméra à la demande figée sans spectateur** n'est pas relancée.
 - **Un parent qui revient sur une caméra en panne** peut attendre jusqu'à environ 28 min la relance suivante, si les 2 min sans spectateur n'ont pas été observées (go2rtc muet).
-- **La relance de go2rtc coupe le live de tout le monde.** Avec l'app, elle vient vers 30 s et non 10 : ses reconnexions laissent des trous sans spectateur (déduit du code, pas mesuré).
+- **La relance de go2rtc coupe le live de tout le monde.** Avec l'app, mesuré une fois sur le Pi : relance 15 s après le gel (5 s pour voir la panne, puis 10 s), image de retour à 20 s.
+- **Un envoi du web bloqué** (une résolution DNS qui ne répond pas) : tant qu'il dure, le web ne lance aucun autre tour de secours. Les alertes de pleur gardent le filet de la détection.
 - **go2rtc muet au moins un tour sur six** : pas de réparation du préchargement.
 - **Envoi en panne** : un tour qui attend ses envois compte comme réussi ; un blocage des envois n'est vu qu'après 60 s.
 - **Redémarrer sur un partage d'iPhone** peut laisser le babyphone sans réseau (entrée 59 du backlog).

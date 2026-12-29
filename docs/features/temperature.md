@@ -1,8 +1,8 @@
 # Fonction : la température et l'humidité
 
-Dernière vérification : 2026-12-29 · 9ef174f
+Dernière vérification : 2026-12-29 · 63f70e7
 
-> **État** : écrit d'après le code de la branche `feat/12-sensor-and-monitoring` (lot 10, pas encore fusionnée). Le capteur est branché et lu sur le Pi (`docs/runbooks/brancher-le-capteur.md`) ; la mesure par le web et l'affichage n'ont tourné que dans les tests et en simulation sur un PC. **L'exactitude du capteur n'a pas été comparée à un thermomètre.**
+> **État** : écrit d'après le code de la branche `feat/12-sensor-and-monitoring` (lot 10, pas encore fusionnée). Le capteur est branché sur le Pi (`docs/runbooks/brancher-le-capteur.md`). Le 2026-12-29, sur le Pi : test `hardware` réussi, valeurs, « Capteur indisponible » après une coupure de la ligne de données, retour des valeurs et correction saisie sur l'iPhone. L'avertissement de chaleur n'y a jamais été vu. **L'exactitude du capteur n'a pas été comparée à un thermomètre.**
 
 ## Résumé
 
@@ -107,7 +107,7 @@ Au départ : 19,4 °C, 48 %, puce à 52 °C. « Capteur indisponible » apparaî
 
 ```bash
 cd backend && uv run pytest marmotte/climate -m "not hardware"
-cd backend && uv run pytest -m hardware marmotte/climate    # sur le Pi, capteur branché ; non rejouée ici
+cd backend && uv run pytest -m hardware marmotte/climate    # sur le Pi, capteur branché ; réussi le 2026-12-29
 ```
 
 ## Fichiers clés

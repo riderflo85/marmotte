@@ -1,10 +1,14 @@
 # Procédure : essayer la surveillance et la température (sur le PC, puis sur le Pi)
 
-Dernière vérification : 2026-12-29 · 9ef174f
+Dernière vérification : 2026-12-29 · 63f70e7
 
 > **Partie A (PC)** : les commandes `simulate` et les écrans ont été suivis sur un Mac le 2026-12-28, sans go2rtc ni détection, avec l'app construite (`npm run preview`). La suite telle qu'écrite ici (`just web`, `npm run dev`, service des notifications) est **non rejouée ici**.
 >
-> **Parties B et C (Pi) : rien n'a été essayé.** Toutes leurs commandes sont **non rejouées ici**.
+> **Partie B (Pi)** : points 1 à 8 rejoués le 2026-12-29, avec le déploiement et les contrôles, sur un partage de connexion en 5 GHz (sans box). Le **point 9 est non rejoué**, comme les commandes d'annulation de secours (`systemctl revert`, `kill -CONT`, `pkill -CONT`).
+>
+> **Partie C (Pi)** : seule l'étape 11 (dix relances de go2rtc, puis passage à la demande et retour) a été rejouée. Les étapes 12 à 17 sont **non rejouées ici**. Restent aussi à essayer : « Caméra en panne », « Caméra rétablie » et le pleur entendu par le vrai micro, service des notifications arrêté.
+>
+> Résultats : `docs/plans/resultats-tests-prealables.md`, « Lot 10 ».
 
 ## Résumé
 
@@ -138,18 +142,9 @@ Attendu : « Détection instable » à la troisième, puis « Détection rétabl
 Une retouche temporaire de l'unité, effacée par tout redémarrage (`--runtime`). Ne débrancher aucun fil.
 
 ```bash
-sudo systemctl edit --runtime marmotte-detection
+printf '[Service]\nExecStart=\nExecStart=%s -m marmotte.detection --alsa absent\n' "$HOME/marmotte/backend/.venv/bin/python" | sudo systemctl edit --runtime --stdin marmotte-detection
+systemctl restart --no-block marmotte-detection
 ```
-
-Écrire entre les deux commentaires du haut (ce qui est sous « Edits below this comment will be discarded » est jeté), avec le vrai dossier de l'utilisateur :
-
-```ini
-[Service]
-ExecStart=
-ExecStart=/home/<utilisateur>/marmotte/backend/.venv/bin/python -m marmotte.detection --alsa absent
-```
-
-Vérifier avec `systemctl cat marmotte-detection` que ces lignes y sont, puis `systemctl restart --no-block marmotte-detection`.
 
 Attendu : après 45 s environ (3 s pour voir l'arrêt, puis 40 s), « Détection en panne » arrive et le bouton « Redémarrer le babyphone » apparaît. Le toucher et confirmer : le Pi redémarre, la retouche disparaît, la Sieste reprend (« Babyphone redémarré »).
 
@@ -163,7 +158,15 @@ Annuler sans redémarrer : `sudo systemctl revert marmotte-detection`, puis `sys
 systemctl stop marmotte-notifications
 ```
 
-Attendu : après 50 s environ (10 s sans tour réussi, puis 40 s), « Envoi des notifications en panne » (« Les alertes de pleur passent par le secours ») arrive, envoyé par le web. Jouer un pleur près du micro : l'alerte arrive aussi.
+Attendu : après 50 s environ (10 s sans tour réussi, puis 40 s), « Envoi des notifications en panne » (« Pendant une Sieste, les alertes de pleur passent par le service de secours ») arrive, envoyé par le web. Jouer un pleur près du micro : l'alerte arrive aussi.
+
+Sans pleur à jouer, une seconde détection lit un fichier du banc, avec son propre `MARMOTTE_RUN_DIR` (dans `~/marmotte/backend`) :
+
+```bash
+d=$(mktemp -d /run/marmotte/essai.XXXX)
+MARMOTTE_RUN_DIR=$d timeout 60 .venv/bin/python -m marmotte.detection --wav bench/clips/cry-211528.flac
+rm "$d/detection.json" && rmdir "$d"
+```
 
 Annuler : `systemctl start --no-block marmotte-notifications`. Attendu : « Notifications rétablies » après un peu plus d'une minute.
 
@@ -181,7 +184,7 @@ Attendu : relancé au bout de 30 s, l'app retrouve l'état, la Sieste continue s
 sudo pkill -STOP rpicam-vid
 ```
 
-Attendu : « Image figée, reconnexion… », puis le journal du web dit `The camera stayed without an image: go2rtc restarted through its API` et l'image revient seule, sans doute en une quarantaine de secondes. La caméra est dite en panne 5 s après le gel : si l'image n'est pas revenue 40 s plus tard (environ 45 s après le gel), « Caméra en panne » arrive, puis « Caméra rétablie » : le noter.
+Attendu : « Image figée, reconnexion… », puis le journal du web dit `The camera stayed without an image: go2rtc restarted through its API` et l'image revient seule (mesuré une fois : relance 15 s après le gel, image à 20 s). La caméra est dite en panne 5 s après le gel : si l'image n'est pas revenue 40 s plus tard (environ 45 s après le gel), « Caméra en panne » arrive, puis « Caméra rétablie » : le noter.
 
 Si rien ne revient : `sudo pkill -CONT rpicam-vid`, puis `systemctl restart go2rtc`. Vérifier ensuite qu'il n'y a qu'un `rpicam-vid` : `pgrep -a rpicam-vid`.
 
@@ -201,7 +204,7 @@ Si rien ne revient : `sudo pkill -CONT rpicam-vid`, puis `systemctl restart go2r
    pinctrl set 2 a0 pu
    ```
 
-   Attendu : les valeurs reviennent en une minute. (`pinctrl` refusé : ajouter `sudo`. Un redémarrage remet aussi la broche.)
+   Attendu : les valeurs reviennent en une minute. (`pinctrl` n'a pas demandé `sudo` sur le Pi de dev. Un redémarrage remet aussi la broche.)
 4. Réglages : taper une correction de `-1`. La température change aussitôt. Remettre `0`.
 
 #### Point 9 : démarrer sans internet
@@ -223,7 +226,7 @@ Avec le Pi **sur le câble**, rebrancher internet avant 5 min : passé ce délai
 ### Partie C : essais plus longs
 
 11. **go2rtc relancé dix fois**, web en marche, live fermé ou non : avant chaque relance `sudo pkill -STOP rpicam-vid`, puis cinq fois `curl --max-time 5 -X POST 'http://127.0.0.1:1984/api/exit?code=0'`, cinq fois `systemctl restart go2rtc`. `curl` finit par `Empty reply from server` : c'est normal, go2rtc sort sans répondre. Attendu à chaque fois : un seul `rpicam-vid` (`pgrep -a rpicam-vid`), encore là 15 s après, et des images. Puis passer la caméra de permanente à la demande et revenir en permanente en moins d'une seconde. Noter le temps de démarrage de l'image.
-12. **Dix redémarrages demandés par l'app** (provoquer la panne avec le point 4 ou 5), dont un avec le live ouvert et le Pi chargé, un avec la détection suspendue (faire d'abord le point 5 ; le bouton apparu, `kill -STOP` de la détection comme au point 2, puis confirmer dans les 15 s), un avec une session SSH ouverte, deux demandes rapprochées depuis deux appareils. Attendu : jamais « Débranche-le, puis rebranche-le. ». Comparer la durée à « 2 min 30 », noter si l'alarme de 2 min sonne sur le téléphone qui a demandé, et relire `journalctl -u marmotte-web -b -1` (si le journal est conservé).
+12. **Dix redémarrages demandés par l'app** (provoquer la panne avec le point 4 ou 5), dont un avec le live ouvert et le Pi chargé, un avec la détection suspendue (faire d'abord le point 5 ; le bouton apparu, `kill -STOP` de la détection comme au point 2, puis confirmer dans les 15 s), un avec une session SSH ouverte, deux demandes rapprochées depuis deux appareils. Attendu : jamais « Débranche-le, puis rebranche-le. ». Comparer la durée à « 2 min 30 », noter si l'alarme de 2 min sonne sur le téléphone qui a demandé, et suivre le journal depuis le PC pendant la demande (`ssh <hôte> journalctl -f -u marmotte-web`) : le Pi ne garde que le démarrage en cours, `journalctl -b -1` ne trouve rien ensuite.
 13. **Box sans internet, Wi-Fi seul** : avertissement en 60 à 90 s, disparition en 30 s environ après le retour. Puis la même chose avec un câble branché mais sans internet, en rétablissant internet avant 5 min (sinon, comme au point 9, le Pi cherche un Wi-Fi connu qui a internet, puis peut ouvrir le sien).
 14. **Démarrage à froid avec une Sieste en cours**, avec et sans internet : `sudo poweroff`, attendre que la LED verte ne clignote plus, débrancher la prise, la rebrancher. La Sieste est gardée. Noter `systemctl cat systemd-timesyncd`.
 15. **Une vraie sieste**, ou 2 h de Sieste : **aucun** message de panne.
@@ -249,6 +252,7 @@ Pour revenir à la version d'avant, l'ordre s'inverse, depuis cette version : `j
 - Les messages arrivent seulement en service : hors Sieste et Surveillance, les pannes se lisent dans l'app.
 - Les pannes s'additionnent sur 10 min : espacer les essais, sinon « instable » apparaît.
 - Ne jamais brancher ni débrancher un fil du Pi sous tension.
+- `journalctl -p warning` cache les lignes de nos programmes (écrites sur la sortie d'erreur, sans priorité). Pour la détection et les notifications, filtrer avec `grep -iE "warning|error"` (sans tenir compte des majuscules : un plantage finit par `ValueError`, sans niveau). Le web n'écrit pas le niveau de ses messages : `journalctl -u marmotte-web | grep -v "INFO:"`.
 
 ## Références
 

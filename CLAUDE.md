@@ -160,6 +160,7 @@ Tout bug, problème d'architecture ou remarque repéré en passant et **hors du 
 - Un `curl` sur l'API demande le cookie d'un appareil appairé, et `-H 'Sec-Fetch-Site: same-origin'` pour une écriture (sinon 401 puis 403) : `docs/features/appairage.md`, « Appeler l'API à la main ».
 - Un `Phone` créé à la main sans personne casse `GET /api/phones` : en test et en essai, utiliser `make_phone` (`notifications/tests/factories.py`), avec `endpoint=` explicite dans un `shell` (son compteur repart à 1 à chaque processus : doublon refusé).
 
+- Journal du Pi : `journalctl -p warning` cache les lignes de nos programmes (stderr sans priorité) ; détection et notifications : `grep -iE "warning|error"` ; le web n'écrit pas le niveau : `grep -v "INFO:"` ; seul le démarrage en cours est gardé (`journalctl -b -1` ne trouve rien).
 - Sur le Pi, les trois programmes tournent en services : `systemctl stop marmotte-<nom>` (sans `sudo`) avant d'en lancer un à la main ; un `pkill` ne suffit pas, le service repart.
 - `nmcli connection edit` garde les lignes tapées, mot de passe compris, dans `$XDG_CACHE_HOME/nmcli-history` : viser un dossier privé de `RUN_DIR`, effacé aussitôt.
 - `nmcli connection edit` rend 0 même sans rien enregistrer : chercher « Error: » dans sa sortie, qui répète le mot de passe (jamais journalisée).

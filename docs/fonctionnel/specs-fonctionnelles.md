@@ -272,7 +272,7 @@ Si un téléphone ne peut plus recevoir de notifications (app désinstallée, au
 **F-38 Mesures** (D17, D41, D43, P30)
 Une mesure **au démarrage du mode Sieste**, puis **une par minute**, en Sieste comme en Surveillance silencieuse.
 *Critère* : la valeur affichée se met à jour chaque minute.
-*Amendé le 2026-12-29 (lot 10)* : la mesure est **permanente**, dès le démarrage du web et hors service aussi, toutes les **55 s** ; rien n'est gardé. La température de la puce du Pi est mesurée au même rythme, et un avertissement s'affiche à partir de 80 °C. Construit, pas encore essayé sur le Pi (`docs/features/temperature.md`).
+*Amendé le 2026-12-29 (lot 10)* : la mesure est **permanente**, dès le démarrage du web et hors service aussi, toutes les **55 s** ; rien n'est gardé. La température de la puce du Pi est mesurée au même rythme, et un avertissement s'affiche à partir de 80 °C. Construit et essayé en partie sur le Pi le 2026-12-29 (`docs/features/temperature.md`).
 
 **F-39 Affichage en couleurs** (D43, P31)
 Température et humidité sont **seulement affichées** (pas d'alerte ni de courbe en V1), avec un code **vert / jaune / orange** à seuils fixes (**à sourcer**) :

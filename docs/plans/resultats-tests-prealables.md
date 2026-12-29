@@ -724,3 +724,32 @@ Fait par l'auteur le 28 décembre 2026, d'après la tâche 1 du plan `docs/plans
 - **Suite** : corrigé à la tâche 7 du plan (le web attend avant de redemander le préchargement).
 
 **Câblage relevé** : le fil L/R du micro est sur la broche **39** ; il n'avait jamais été noté.
+
+### Livrable (tâche 15, 29 décembre 2026)
+
+Fait avec l'auteur, d'après `docs/runbooks/tester-la-surveillance.md`, sur le code `63f70e7` déployé par `just deploy` puis `just prepare-pi`. Le Pi en Wi-Fi **5 GHz sur un partage de connexion** (pas de box ce jour-là), l'app installée sur un iPhone, la Sieste en cours et le live ouvert. Les heures viennent du journal du Pi et de la file des notifications.
+
+| Point | Résultat |
+|---|---|
+| Au repos | Web et notifications sans relance pendant plus de 10 min, trois services en `notify` (chien de garde 30, 15 et 15 s), `CanReboot` à `yes`, test `hardware` du capteur réussi |
+| 1. Détection tuée | De retour à l'écoute **11 s** après, aucune notification |
+| 2. Détection suspendue | Tuée par le chien de garde à **15 s**, de retour 27 s après la suspension, aucune notification, live non coupé |
+| 3. Trois pannes en 80 s | Retour en 10 s chaque fois. « Détection instable » en file 3 s après la troisième, « Détection rétablie » 10 min après le dernier retour |
+| 4. Micro impossible à ouvrir | « Détection en panne » en file **44 s** après l'arrêt. Redémarrage demandé depuis l'app : Pi injoignable **30 s**, web prêt 18 s après l'allumage, Wi-Fi rejoint seul, Sieste reprise, « Babyphone redémarré » sans heure (celle du Pi ne s'est réglée qu'à 37 s) |
+| 5. Notifications arrêtées | « Envoi des notifications en panne » en file **49 s** après, envoyée par le web. Un pleur envoyé par la détection en **3 s**, une seule fois. Service relancé : « Notifications rétablies » 1 min après |
+| 6. Web suspendu | Tué par le chien de garde à **30 s**, prêt à 38 s. L'app a retrouvé l'état seule, Sieste gardée sans nouveau compte à rebours, aucune notification |
+| 7. Caméra figée, live ouvert | go2rtc relancé par le web **15 s** après, image de retour **20 s** après, aucune notification |
+| 8. Capteur coupé (ligne SDA, `pinctrl set 2 ip pu`) | « Capteur indisponible », puis retour des valeurs ; un souffle fait bien monter l'humidité ; correction de −1 °C puis de 0 saisie sur l'iPhone |
+| go2rtc relancé dix fois, `rpicam-vid` suspendu | **10 sur 10** : une seule caméra, toujours là 15 s après, avec des images. Par l'API en 4,0 à 4,4 s, par systemd en 1,9 à 2,1 s. La caméra qui s'arrêtait au bout de 2 s (plus haut) ne se reproduit plus. « Caméra instable » est partie pendant la série, comme prévu. Ensuite, caméra passée de permanente à la demande et retour depuis l'app, aussi vite que possible (durée non relevée) : l'image est là |
+
+- **Pleur du point 5** : un fichier du banc lu sur le Pi par une seconde détection, pas le micro. Un vrai pleur, entendu par le vrai micro, a donné son alerte plus tard, le service des notifications en marche.
+- **Capteur** : 24,9 °C et 53,5 % ; toujours pas comparé à un thermomètre.
+- **Chaleur** : puce à 51 °C au plus pendant 5 min relevées, live ouvert une partie du temps. D'après l'auteur, des lives de plus d'une heure n'ont jamais atteint 80 °C (sans relevé). L'avertissement de chaleur n'a donc jamais été vu sur le Pi.
+- **Quatre messages partis au second essai**, avec 2 à 6 s de retard. Pour trois d'entre eux, le programme n'avait rien envoyé depuis au moins 5 min ; les envois faits juste après un démarrage ou un autre envoi sont passés du premier coup. Relevé une fois : échec en 52 ms, sans réponse. Sans doute une connexion gardée ouverte que le réseau avait oubliée (déduit, pas prouvé ; vu sur un partage de connexion, pas essayé sur une box).
+- **Vu une fois** : « ALSA input overflowed » deux minutes après le redémarrage, pendant une copie de fichier vers le Pi. À surveiller.
+
+**Pas encore essayé sur le Pi** :
+
+- avec une box : démarrer sans internet (point 9), la box sans internet, le câble mort, une vraie sieste sans message de panne, dix redémarrages demandés par l'app ;
+- « Caméra rétablie » (le redémarrage du point 4 est venu avant les 10 min qui suivent « Caméra instable ») et « Caméra en panne » ;
+- le pleur entendu par le vrai micro, service des notifications arrêté.
