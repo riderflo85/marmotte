@@ -40,6 +40,10 @@ function textOfRefusalCode(code: RefusalCode): string {
       return "Le micro démarre, encore quelques secondes.";
     case RefusalCode.CAMERA_NOT_FAILED:
       return "La caméra n'est pas en panne.";
+    case RefusalCode.REBOOT_NOT_NEEDED:
+      return "Le babyphone n'a plus rien à réparer.";
+    case RefusalCode.REBOOT_UNAVAILABLE:
+      return "Le babyphone n'a pas pu redémarrer. Débranche-le, puis rebranche-le.";
     case RefusalCode.LIVE_UNAVAILABLE:
       return "Le live est indisponible sur le babyphone.";
     case RefusalCode.NOT_PAIRED:

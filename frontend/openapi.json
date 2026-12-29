@@ -1035,6 +1035,8 @@
           "detection_unavailable",
           "detection_starting",
           "camera_not_failed",
+          "reboot_not_needed",
+          "reboot_unavailable",
           "live_unavailable",
           "not_paired",
           "cross_site",
@@ -2792,6 +2794,57 @@
         "summary": "Patch Preferences",
         "tags": [
           "preferences"
+        ]
+      }
+    },
+    "/api/reboot": {
+      "post": {
+        "description": "Restart the Pi: 202 once systemd was asked, the live then drops until the babyphone is back.\n\nRefused when nothing that a reboot may repair is failing (409, ``reboot_not_needed``) and during an update (409,\n``maintenance``); 503 (``reboot_unavailable``) when systemd could not be asked. A request that follows an accepted\none of the same boot within ``REBOOT_ONCE_S`` is 202 and asks nothing.",
+        "operationId": "post_reboot",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "DeviceKeyAuth": []
+          }
+        ],
+        "summary": "Post Reboot",
+        "tags": [
+          "status"
         ]
       }
     },

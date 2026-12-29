@@ -77,9 +77,16 @@ from marmotte.status.utils.failure_watch import FailureWatch
 from marmotte.status.utils.mic_test import MicTester
 from marmotte.status.utils.probes import CameraProbe
 from marmotte.status.utils.probes import NetworkProbe
+from marmotte.status.utils.reboot import make_reboot
+from marmotte.status.utils.systemctl import SystemctlFailed
 from marmotte.status.utils.systemctl import systemctl
 
 logger = logging.getLogger(__name__)
+
+
+async def _no_reboot() -> None:
+    """The reboot of a runtime that was given none: it fails, so that no test reboots the machine."""
+    raise SystemctlFailed("This runtime has no way to reboot")
 
 
 @dataclass
@@ -121,6 +128,10 @@ class WebRuntime:
     """When ``latest_state`` was built, on ``time.monotonic()`` of this process; ``None`` with it."""
     applied_day_night: DayNight | None = None
     """The position the loop of the web last set on the filter; ``None`` until it did, so its first round sets one."""
+    reboot: Callable[[], Awaitable[None]] = _no_reboot
+    """Way to restart the Pi, for the route; raises ``SystemctlFailed``."""
+    reboot_asked: BootReading | None = None
+    """When the last accepted reboot was asked, ``None`` before one and after a failed one."""
 
 
 _runtime: WebRuntime | None = None
@@ -268,6 +279,7 @@ def _create_runtime() -> WebRuntime:
         ),
         name_watcher=make_name_watcher(go2rtc),
         climate=climate,
+        reboot=make_reboot(settings.SIMULATION, settings.RUN_DIR, run_command),
     )
 
 

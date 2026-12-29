@@ -183,6 +183,8 @@ class RefusalCode(StrEnum):
     DETECTION_UNAVAILABLE = "detection_unavailable"
     DETECTION_STARTING = "detection_starting"
     CAMERA_NOT_FAILED = "camera_not_failed"
+    REBOOT_NOT_NEEDED = "reboot_not_needed"
+    REBOOT_UNAVAILABLE = "reboot_unavailable"
     LIVE_UNAVAILABLE = "live_unavailable"
     NOT_PAIRED = "not_paired"
     CROSS_SITE = "cross_site"

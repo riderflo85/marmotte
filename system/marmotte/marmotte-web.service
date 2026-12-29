@@ -23,6 +23,10 @@ WorkingDirectory=@HOME@/marmotte/backend
 ExecStart=@HOME@/marmotte/backend/.venv/bin/uvicorn marmotte.asgi:application --timeout-graceful-shutdown 3
 Restart=always
 RestartSec=5
+# À l'arrêt, SIGTERM va à Uvicorn seul, puis ce qui reste est tué quand il a fini. Envoyé à tous, il tuerait le
+# `systemctl reboot` que le web vient de lancer, avant sa réponse : le parent lirait « Débranche-le » pendant que le Pi
+# redémarre.
+KillMode=mixed
 
 [Install]
 WantedBy=multi-user.target

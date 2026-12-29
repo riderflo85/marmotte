@@ -19,6 +19,18 @@ polkit.addRule(function (action, subject) {
     }
 });
 
+// Et le redémarrage du Pi, qu'un parent demande depuis l'app quand une panne dure, même avec une session SSH ouverte.
+// Ni l'arrêt, ni le passage outre un verrou qui retient l'arrêt.
+polkit.addRule(function (action, subject) {
+    var actions = [
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions"
+    ];
+    if (subject.user == "@USER@" && actions.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});
+
 // Et les quatre droits sur NetworkManager que demande le réseau autonome. Jamais celui de couper la radio : le web ne
 // fait que lâcher l'interface.
 polkit.addRule(function (action, subject) {

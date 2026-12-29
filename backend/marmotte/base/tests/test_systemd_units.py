@@ -57,6 +57,24 @@ class TestUnits:
         assert fields <= {"@USER@", "@GROUP@", "@HOME@"}
 
 
+class TestStopOfTheWeb:
+    def test_only_uvicorn_is_told_to_stop(self) -> None:
+        """A ``systemctl reboot`` run by the web is not killed by the stop that it asks for."""
+        # GIVEN
+        text = (SYSTEM_DIR / "marmotte" / "marmotte-web.service").read_text()
+        # WHEN
+        service = text.split("[Service]")[1].split("[Install]")[0].splitlines()
+        # THEN
+        assert "KillMode=mixed" in service
+
+
+def quoted_actions(rule: str) -> list[str]:
+    """The actions listed in ``var actions`` of a polkit rule, sorted."""
+    listed = re.search(r"var actions = \[([^\]]*)\]", rule)
+    assert listed is not None
+    return sorted(re.findall(r'"([^"]+)"', listed[1]))
+
+
 @pytest.mark.parametrize(("name", "watchdog_s"), WATCHDOGS.items())
 class TestWatchdog:
     def test_is_restarted_when_it_gives_no_sign_of_life(self, name: str, watchdog_s: int) -> None:
@@ -86,10 +104,12 @@ class TestPolkitRule:
         assert sorted(units) == sorted(f"{name}.service" for name in COMMANDS)
         assert verbs is not None
         assert re.findall(r'"([^"]+)"', verbs[1]) == ["start", "stop", "restart"]
-        assert 'subject.user == "@USER@"' in text
-        assert 'action.id == "org.freedesktop.systemd1.manage-units"' in text
-        assert 'units.indexOf(action.lookup("unit")) >= 0' in text
-        assert 'verbs.indexOf(action.lookup("verb")) >= 0' in text
+        rule = " ".join(text.split("polkit.addRule(")[1].split("});")[0].split())
+        assert (
+            'if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "@USER@" && '
+            'units.indexOf(action.lookup("unit")) >= 0 && verbs.indexOf(action.lookup("verb")) >= 0) {'
+        ) in rule
+        assert rule.count("polkit.Result.YES") == 1
 
     def test_polkit_rule_lets_go2rtc_be_restarted_and_nothing_else(self) -> None:
         """The web service restarts a stuck go2rtc: that verb on that unit, neither stop nor start."""
@@ -112,12 +132,34 @@ class TestPolkitRule:
         # GIVEN
         text = (SYSTEM_DIR / "polkit" / "50-marmotte.rules").read_text()
         # WHEN
-        rights = re.findall(r'"org\.freedesktop\.NetworkManager\.([\w.-]+)"', text)
+        rules = [rule for rule in text.split("polkit.addRule(")[1:] if "org.freedesktop.NetworkManager" in rule]
         # THEN
-        assert sorted(rights) == ["network-control", "settings.modify.system", "wifi.scan", "wifi.share.protected"]
+        assert len(rules) == 1
+        assert quoted_actions(rules[0]) == [
+            f"org.freedesktop.NetworkManager.{right}"
+            for right in ("network-control", "settings.modify.system", "wifi.scan", "wifi.share.protected")
+        ]
         assert "enable-disable-wifi" not in text
-        assert text.count("polkit.addRule(") == 3
-        assert 'if (subject.user == "@USER@" && actions.indexOf(action.id) >= 0) {' in text
+        assert text.count("polkit.addRule(") == 4
+        assert 'if (subject.user == "@USER@" && actions.indexOf(action.id) >= 0) {' in rules[0]
+        assert rules[0].count("polkit.Result.YES") == 1
+
+    def test_polkit_rule_lets_the_pi_be_rebooted_and_nothing_else_of_logind(self) -> None:
+        """The web service may reboot the Pi, even with an SSH session open: never power it off, nor pass a lock."""
+        # GIVEN
+        text = (SYSTEM_DIR / "polkit" / "50-marmotte.rules").read_text()
+        # WHEN
+        rules = [rule for rule in text.split("polkit.addRule(")[1:] if "org.freedesktop.login1" in rule]
+        # THEN
+        assert len(rules) == 1
+        assert quoted_actions(rules[0]) == [
+            "org.freedesktop.login1.reboot",
+            "org.freedesktop.login1.reboot-multiple-sessions",
+        ]
+        assert text.count("org.freedesktop.login1.") == 2
+        rule = " ".join(rules[0].split("});")[0].split())
+        assert 'if (subject.user == "@USER@" && actions.indexOf(action.id) >= 0) {' in rule
+        assert rule.count("polkit.Result.YES") == 1
 
 
 class TestSetupWifiDns:
