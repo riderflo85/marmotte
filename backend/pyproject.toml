@@ -24,8 +24,9 @@ dependencies = [
 ]
 
 [tool.uv]
-# Same uv on the PC, the Pi and in CI (setup-uv reads this range).
-required-version = ">=0.13,<0.14"
+# Oldest uv accepted on the PC, the Pi and in CI (setup-uv installs the newest one that fits).
+# No upper bound: Dependabot runs a single version of uv, and stops updating the backend when the range excludes it.
+required-version = ">=0.13"
 
 [dependency-groups]
 dev = [
