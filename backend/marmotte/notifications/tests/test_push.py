@@ -309,6 +309,7 @@ class TestPywebpushSender:
         timeout = call["timeout"]
         assert isinstance(timeout, Timeout)
         assert timeout.total == 8.0
+        assert timeout.connect_timeout == 6.0
 
     def test_from_settings_loads_the_key_of_the_data_folder_and_the_subject(
         self, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
