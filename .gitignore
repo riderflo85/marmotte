@@ -36,3 +36,6 @@ backend/bench/local/
 # Claude Code : réglages personnels et sorties locales (relectures gardées)
 .claude/settings.local.json
 .claude/out/
+
+# Image construite (system/image/build.sh)
+system/image/out/
