@@ -8,6 +8,8 @@ import time
 from datetime import UTC
 from datetime import datetime
 from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
 
@@ -123,6 +125,29 @@ class FakeAdapterSend:
         response.request = request
         response.raw = io.BytesIO()
         return response
+
+
+class ForgetfulPushService(BaseHTTPRequestHandler):
+    """A push service that takes one message per connection, then drops the connection without an answer.
+
+    A kept connection behaves this way once the network has forgotten it: the client sees it open until it writes to it.
+    One instance serves one connection.
+    """
+
+    protocol_version = "HTTP/1.1"  # Keeps the connection open after the first answer.
+    answered = False
+
+    def do_POST(self) -> None:
+        if self.answered:
+            self.close_connection = True
+            return
+        self.answered = True
+        self.send_response(HTTPStatus.CREATED)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        """Keep the test output clean."""
 
 
 def _b64url(data: bytes) -> str:
@@ -338,21 +363,23 @@ class TestPywebpushSender:
         # THEN
         assert webpush.calls[1]["vapid_claims"] == {"sub": "https://marmotte.example"}
 
-    def test_keeps_one_session_per_thread(self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Sends from one thread share their HTTP session; another thread gets its own."""
+    def test_a_forgotten_connection_does_not_fail_the_next_send(
+        self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A send does not depend on the connection of the one before, which the network may have forgotten."""
         # GIVEN
-        webpush = FakeWebpush()
-        monkeypatch.setattr(push, "webpush", webpush)
-        # WHEN
-        sender.send(TARGET, _alert())
-        sender.send(TARGET, _alert())
-        other_thread = threading.Thread(target=sender.send, args=(TARGET, _alert()))
-        other_thread.start()
-        other_thread.join()
+        with ThreadingHTTPServer(("127.0.0.1", 0), ForgetfulPushService) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            def post_to_server(*, requests_session: requests.Session, **_: object) -> requests.Response:
+                return requests_session.post(f"http://127.0.0.1:{server.server_port}/", timeout=5)
+
+            monkeypatch.setattr(push, "webpush", post_to_server)
+            # WHEN
+            results = [sender.send(TARGET, _alert()) for _ in range(2)]
+            server.shutdown()
         # THEN
-        first, second, third = (call["requests_session"] for call in webpush.calls)
-        assert first is second
-        assert third is not first
+        assert [(result.outcome, result.error) for result in results] == [(SendOutcome.SENT, "")] * 2
 
     def test_maps_webpush_exception_to_result(self, sender: PywebpushSender, monkeypatch: pytest.MonkeyPatch) -> None:
         """A refusal of the push service gives its status, and the delay it asks for in seconds."""

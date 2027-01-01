@@ -7,7 +7,6 @@ of a subscription identifies the phone: nothing here writes it in an error beyon
 import base64
 import logging
 import re
-import threading
 import time
 from dataclasses import dataclass
 from enum import StrEnum
@@ -171,7 +170,7 @@ def send_or_retry(
 
 
 class PywebpushSender:
-    """Sends with pywebpush, signed with the VAPID key of the babyphone; one HTTP session per thread."""
+    """Sends with pywebpush, signed with the VAPID key of the babyphone; a new connection for each send."""
 
     def __init__(self, vapid_key: VapidKey, subject: str, timeout_s: float = SEND_TIMEOUT_S) -> None:
         """Load the private key once; ``subject`` is ``settings.VAPID_SUBJECT`` (the address of the app by default).
@@ -190,7 +189,6 @@ class PywebpushSender:
                 "or MARMOTTE_APP_URL without it): an https address whose host has a dot (or localhost) is expected."
             ) from error
         self._timeout_s = timeout_s
-        self._local = threading.local()
 
     @classmethod
     def from_settings(cls) -> Self:
@@ -213,25 +211,30 @@ class PywebpushSender:
             # Checked here: pywebpush raises IndexError, not WebPushException, on an empty p256dh.
             return SendResult(SendOutcome.FAILED, None, None, time.monotonic() - started, unusable)
         try:
-            # A string only with curl=True.
-            response = cast(
-                requests.Response,
-                webpush(
-                    subscription_info={
-                        "endpoint": target.endpoint,
-                        "keys": {"p256dh": target.p256dh, "auth": target.auth},
-                    },
-                    data=message.payload,
-                    vapid_private_key=self._vapid,
-                    # A new dictionary each time: pywebpush writes the "aud" of this push service and "exp" into it.
-                    vapid_claims={"sub": self._subject},
-                    ttl=message.ttl_s,
-                    headers={"Urgency": message.urgency.value, "Topic": message.topic},
-                    # requests hands a Timeout to urllib3 as it is; pywebpush annotates the parameter as a float.
-                    timeout=Timeout(total=self._timeout_s),  # pyright: ignore[reportArgumentType]
-                    requests_session=self._session(),
-                ),
-            )
+            # A new connection each time: a kept one looks open but may hang until the timeout (seen with Apple).
+            with requests.Session() as session:
+                # A redirect is never followed: the first one raises TooManyRedirects, before any request goes to the
+                # address it points to (the endpoint was checked by ``is_push_service_endpoint``, that address was not).
+                session.max_redirects = 0
+                # A string only with curl=True.
+                response = cast(
+                    requests.Response,
+                    webpush(
+                        subscription_info={
+                            "endpoint": target.endpoint,
+                            "keys": {"p256dh": target.p256dh, "auth": target.auth},
+                        },
+                        data=message.payload,
+                        vapid_private_key=self._vapid,
+                        # A new dictionary each time: pywebpush writes the "aud" of this push service and "exp" into it.
+                        vapid_claims={"sub": self._subject},
+                        ttl=message.ttl_s,
+                        headers={"Urgency": message.urgency.value, "Topic": message.topic},
+                        # requests hands a Timeout to urllib3 as it is; pywebpush annotates the parameter as a float.
+                        timeout=Timeout(total=self._timeout_s),  # pyright: ignore[reportArgumentType]
+                        requests_session=session,
+                    ),
+                )
         except WebPushException as error:
             if isinstance(error.response, requests.Response):
                 return _result_of(error.response, target, time.monotonic() - started)
@@ -256,16 +259,6 @@ class PywebpushSender:
             error_text = _without_endpoint(f"{type(error).__name__}: {error}", target)
             return SendResult(SendOutcome.FAILED, None, None, time.monotonic() - started, error_text)
         return _result_of(response, target, time.monotonic() - started)
-
-    def _session(self) -> requests.Session:
-        """Return the HTTP session of the calling thread, created on its first send (a session is not thread-safe)."""
-        session = getattr(self._local, "session", None)
-        if session is None:
-            session = self._local.session = requests.Session()
-            # A redirect is never followed: the first one raises TooManyRedirects, before any request goes to the
-            # address it points to (the endpoint was checked by ``is_push_service_endpoint``, that address was not).
-            session.max_redirects = 0
-        return session
 
 
 def _result_of(response: requests.Response, target: PushTarget, duration_s: float) -> SendResult:
