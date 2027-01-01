@@ -1,0 +1,44 @@
+# Image à flasher et fichier de mise à jour de Marmotte, construits à la main (system/image/build.sh).
+name: Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      defect:
+        description: Défaut posé exprès dans l'image, pour essayer le retour arrière
+        type: choice
+        options: [none, panic, frozen, migration]
+        default: none
+      minimal:
+        description: Raspberry Pi OS et Mender seuls, sans Marmotte
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: image
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Construire l'image
+        env:
+          DEFECT: ${{ inputs.defect }}
+          MINIMAL: ${{ inputs.minimal }}
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' backend/marmotte/__version__.py)
+          test -n "$version"
+          args=(--build-id "${version}-${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" --kind trial --defect "$DEFECT")
+          if [ "$MINIMAL" = "true" ]; then
+            args+=(--minimal)
+          fi
+          sudo system/image/build.sh "${args[@]}"
+      # Les fichiers sont déjà compressés.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: marmotte-image-${{ inputs.defect }}
+          path: system/image/out/
+          compression-level: 0
+          retention-days: 7
