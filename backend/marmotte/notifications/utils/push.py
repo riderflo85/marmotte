@@ -22,11 +22,13 @@ from py_vapid import Vapid
 from py_vapid import VapidException
 from pywebpush import WebPushException
 from pywebpush import webpush
+from requests.adapters import HTTPAdapter
 from urllib3.util import Timeout
 
 from marmotte.notifications.models import PushSubscription
 from marmotte.notifications.models import Urgency
 from marmotte.notifications.utils.endpoints import is_push_service_endpoint
+from marmotte.notifications.utils.push_connection import PushConnectionPool
 from marmotte.notifications.utils.vapid import VapidKey
 from marmotte.notifications.utils.vapid import load_or_create_vapid_key
 from marmotte.notifications.utils.vapid import read_private_key
@@ -34,13 +36,15 @@ from marmotte.notifications.utils.vapid import read_private_key
 SEND_TIMEOUT_S = 8.0
 """Longest time of a send, the connection and the answer together, in seconds.
 
-It is a total (``urllib3.util.Timeout(total=…)``): a bare number would be given to the connection and to each read
-separately, so a send could last twice as long and outlive the 10 s reservation of the delivery (``RESERVATION``),
-which another sender could then take over and send again (two copies on an iPhone). The DNS resolution of the host name
-is not covered and stays unbounded: ``getaddrinfo`` has no timeout, so a DNS server that does not answer can still hold
-a send for longer. The total is not an exact cap either: urllib3 sets the socket timeout to the time left after the
-connection, and each later read can wait that long again, so a push service that trickles bytes slowly can still exceed
-8 s a little."""
+It is a total (``urllib3.util.Timeout(total=…)``), below the 10 s reservation of the delivery (``RESERVATION``): past
+it, another sender takes the delivery over and sends it again (two copies on an iPhone). The DNS can make a send last
+longer (``getaddrinfo`` has no timeout), but then nothing is sent. Each read of the answer can wait for the time left
+again, so a push service that trickles bytes slowly can still exceed 8 s a little."""
+CONNECTION_TIMEOUT_S = 6.0
+"""Longest time to connect, in seconds: DNS, every address tried and TLS together (``PushConnection``).
+
+Past it the message does not leave. Sent earlier, it leaves 2 s at least for the answer, without which a message that
+arrived would be sent again. The addresses of a DNS that answers too late serve the next tries."""
 RAISED_ERROR_MAX_CHARS = 300
 """Characters kept of the text of an error that a sender raised (``send_or_retry``): ``Delivery.last_error`` size."""
 ERROR_BODY_MAX_CHARS = 200
@@ -216,6 +220,9 @@ class PywebpushSender:
                 # A redirect is never followed: the first one raises TooManyRedirects, before any request goes to the
                 # address it points to (the endpoint was checked by ``is_push_service_endpoint``, that address was not).
                 session.max_redirects = 0
+                adapter = HTTPAdapter()
+                adapter.poolmanager.pool_classes_by_scheme = {"https": PushConnectionPool}
+                session.mount("https://", adapter)
                 # A string only with curl=True.
                 response = cast(
                     requests.Response,
@@ -231,7 +238,7 @@ class PywebpushSender:
                         ttl=message.ttl_s,
                         headers={"Urgency": message.urgency.value, "Topic": message.topic},
                         # requests hands a Timeout to urllib3 as it is; pywebpush annotates the parameter as a float.
-                        timeout=Timeout(total=self._timeout_s),  # pyright: ignore[reportArgumentType]
+                        timeout=Timeout(total=self._timeout_s, connect=CONNECTION_TIMEOUT_S),  # pyright: ignore[reportArgumentType]
                         requests_session=session,
                     ),
                 )
