@@ -52,6 +52,18 @@ class TestRuntimeSettings:
         # THEN
         assert run_dir == str(tmp_path)
 
+    def test_system_run_dir_is_skipped_when_not_writable(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A system run folder that belongs to another user (the services') is not used."""
+        # GIVEN
+        system_run_dir = tmp_path / "system"
+        system_run_dir.mkdir(mode=0o500)
+        monkeypatch.setattr(runtime, "SYSTEM_RUN_DIR", system_run_dir)
+        monkeypatch.setenv("XDG_RUNTIME_DIR", "/x")
+        # WHEN
+        run_dir = runtime._default_run_dir()
+        # THEN
+        assert run_dir == "/x/marmotte"
+
     def test_run_dir_from_the_environment_wins(self) -> None:
         """MARMOTTE_RUN_DIR is used instead of the default."""
         # WHEN

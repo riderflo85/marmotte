@@ -15,6 +15,10 @@ PROCESS_COUNT = 3
 """Processes writing at the same time: web, detection and notifications."""
 WRITERS_TIMEOUT_S = 60
 """Seconds given to the writers before the test fails instead of hanging."""
+PRINT_DATABASE_NAME = (
+    "import django; django.setup(); from django.conf import settings; print(settings.DATABASES['default']['NAME'])"
+)
+"""Starts Django, then prints the database file."""
 
 
 def _marmotte_env(data_dir: Path) -> dict[str, str]:
@@ -56,6 +60,45 @@ class TestDatabaseSettings:
         # THEN
         assert result.returncode == 0, result.stderr
         assert data_dir.is_dir()
+
+    def test_database_path_comes_from_the_environment(self, tmp_path: Path) -> None:
+        """MARMOTTE_DATABASE_PATH chooses the database file."""
+        # GIVEN
+        database = tmp_path / "chosen.sqlite3"
+        env = {**_marmotte_env(tmp_path / "data"), "MARMOTTE_DATABASE_PATH": str(database)}
+        # WHEN
+        result = subprocess.run(
+            [sys.executable, "-c", PRINT_DATABASE_NAME], env=env, capture_output=True, text=True, check=False
+        )
+        # THEN
+        assert result.stdout.strip() == str(database), result.stderr
+
+    def test_database_path_defaults_to_the_data_folder(self, tmp_path: Path) -> None:
+        """With an empty MARMOTTE_DATABASE_PATH, the database is in the data folder."""
+        # GIVEN
+        env = {**_marmotte_env(tmp_path), "MARMOTTE_DATABASE_PATH": ""}
+        # WHEN
+        result = subprocess.run(
+            [sys.executable, "-c", PRINT_DATABASE_NAME], env=env, capture_output=True, text=True, check=False
+        )
+        # THEN
+        assert result.stdout.strip() == str(tmp_path / "marmotte.sqlite3"), result.stderr
+
+    def test_a_missing_database_folder_is_refused_not_made(self, tmp_path: Path) -> None:
+        """A database in a folder that does not exist stops the start-up, and the folder is not created."""
+        # GIVEN
+        folder = tmp_path / "missing"
+        env = {**_marmotte_env(tmp_path / "data"), "MARMOTTE_DATABASE_PATH": str(folder / "marmotte.sqlite3")}
+        # WHEN
+        result = subprocess.run(
+            [sys.executable, "-c", PRINT_DATABASE_NAME], env=env, capture_output=True, text=True, check=False
+        )
+        # THEN
+        assert result.returncode != 0
+        assert "ImproperlyConfigured" in result.stderr
+        assert "MARMOTTE_DATABASE_PATH" in result.stderr
+        assert str(folder) in result.stderr
+        assert not folder.exists()
 
 
 class TestConcurrentWriters:

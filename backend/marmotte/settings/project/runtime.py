@@ -9,13 +9,13 @@ from marmotte.settings.project.data import DATA_DIR
 
 SYSTEM_RUN_DIR = Path("/run/marmotte")
 """Run folder of the Pi, in RAM, created at each boot by systemd-tmpfiles (``system/marmotte``): shared by the services
-and the programs launched by hand."""
+and the programs launched by hand that may write in it."""
 
 
 def _default_run_dir() -> str:
-    """The system run folder if it exists, else "marmotte" in the user's runtime folder (in RAM on Linux), else "run"
-    in the data folder."""
-    if SYSTEM_RUN_DIR.is_dir():
+    """The system run folder if it exists and this user may write in it, else "marmotte" in the user's runtime folder
+    (in RAM on Linux), else "run" in the data folder."""
+    if SYSTEM_RUN_DIR.is_dir() and os.access(SYSTEM_RUN_DIR, os.W_OK):
         return str(SYSTEM_RUN_DIR)
     xdg_runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
     return str(Path(xdg_runtime_dir) / "marmotte") if xdg_runtime_dir.strip() else str(DATA_DIR / "run")

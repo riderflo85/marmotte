@@ -66,6 +66,7 @@ env = [
     "DJANGO_SECRET_KEY=test-only-secret-key",
     "DJANGO_ALLOWED_HOSTS=testserver,localhost",
     "MARMOTTE_APP_URL=https://marmotte.example",
+    "MARMOTTE_DATABASE_PATH=",
     "MARMOTTE_DNS_CREDENTIALS=",
     "MARMOTTE_DNS_ZONE=",
     "MARMOTTE_GO2RTC_URL=http://127.0.0.1:9",

@@ -109,15 +109,15 @@
 - Test: `base/tests/test_database.py`, `test_migrations.py`, `test_runtime_settings.py`
 
 **Interfaces:**
-- Produces : `MARMOTTE_DATABASE_PATH` (par défaut `DATA_DIR / "marmotte.sqlite3"` ; seul `DATA_DIR` est créé par les réglages : **un dossier absent sous `MARMOTTE_DATABASE_PATH` est une erreur**, sinon une commande d'administration créerait une base vide que l'étape « base » prendrait pour la bonne) ; `unknown_migrations() -> list[str]`, les `app.name` appliqués dans la base et absents du code ; `manage.py upgrade_database` : code 1 et rien de changé si la base est plus récente, sinon `migrate`.
+- Produces : `MARMOTTE_DATABASE_PATH` (par défaut `DATA_DIR / "marmotte.sqlite3"` ; seul `DATA_DIR` est créé par les réglages : **un dossier absent sous `MARMOTTE_DATABASE_PATH` est une erreur**, sinon une commande d'administration créerait une base vide que l'étape « base » prendrait pour la bonne) ; `unknown_migrations() -> list[str]`, les `app.name` appliqués dans la base et absents du code, sauf ceux des applications de `REMOVED_APPLICATIONS` ; `manage.py upgrade_database` : code 1 et rien de changé si la base est plus récente, sinon `migrate`.
 
 - [ ] **Step 1: Écrire les tests qui échouent**
   - `test_a_missing_database_folder_is_refused_not_made`, `test_database_path_comes_from_the_environment`, `test_database_path_defaults_to_the_data_folder`.
-  - `test_unknown_migration_is_reported` : une ligne `("preferences", "9999_future")` ajoutée par `MigrationRecorder` → `["preferences.9999_future"]`. `test_squashed_migration_is_known` (citée dans un `replaces`). `test_application_removed_from_the_code_is_ignored`.
-  - `test_newer_database_is_refused_and_left_as_it_is` : `CommandError`, `django_migrations` inchangée. `test_missing_migrations_are_applied` (`unapply_leaf_migration`).
+  - `test_unknown_migration_is_reported` : une ligne `("preferences", "9999_future")` ajoutée par `MigrationRecorder` → `["preferences.9999_future"]`. `test_squashed_migration_is_known` (citée dans un `replaces`). `test_unknown_application_is_reported`. `test_application_removed_from_the_code_is_ignored` (étiquette mise dans `REMOVED_APPLICATIONS`).
+  - `test_newer_database_is_refused_and_left_as_it_is` : `CommandError`, `django_migrations` inchangée. `test_missing_migrations_are_applied` (base migrée jusqu'à `phones`). `test_unknown_application_is_refused_on_a_database_file`.
   - `test_system_run_dir_is_skipped_when_not_writable` : les tests du vrai matériel, lancés par le développeur, ne peuvent plus écrire dans le `/run/marmotte` de `marmotte-app`.
 - [ ] **Step 2: Lancer** `cd backend && uv run pytest marmotte/base`. Expected : FAIL.
-- [ ] **Step 3: Implémenter.** `unknown_migrations` compare `loader.applied_migrations` à `loader.disk_migrations` et à leurs `replaces`, pour les seules applications de `loader.migrated_apps`.
+- [ ] **Step 3: Implémenter.** `unknown_migrations` compare `loader.applied_migrations` à `loader.disk_migrations` et à leurs `replaces`, hors des applications de `REMOVED_APPLICATIONS` (vide).
 - [ ] **Step 4: Vérifier** : `just lint`, `just test`.
 - [ ] **Step 5: Commit** : `feat(backend): choose the database file and refuse a newer one`
 
